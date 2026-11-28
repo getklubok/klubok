@@ -272,7 +272,6 @@ print_urls() {
 	printf '\n'
 	ok "Всё запущено:"
 	printf '   Приложение:  http://localhost:%s\n' "$FRONT_PORT"
-	printf '   Диаграмма:   http://localhost:%s%s\n' "$FRONT_PORT"
 	printf '   API:         http://localhost:%s/api\n' "$HTTP_PORT"
 }
 
