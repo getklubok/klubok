@@ -513,7 +513,9 @@ func TestIntegration_DiagramLifecycle(t *testing.T) {
 				require.Equal(t, http.StatusNoContent, resp.StatusCode)
 
 				resp, _ = c.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID, nil, nil)
-				assert.Equal(t, http.StatusForbidden, resp.StatusCode, "deleted diagram must be forbidden for non-owner")
+				// Участники удалены вместе с диаграммой каскадом: permission-проверка
+				// не находит запись, поэтому даже владелец получает 403, а не 404.
+				assert.Equal(t, http.StatusForbidden, resp.StatusCode, "deleted diagram must be inaccessible even for its owner")
 			},
 		},
 	}
