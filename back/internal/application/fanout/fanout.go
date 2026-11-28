@@ -22,6 +22,7 @@ const (
 	defaultReconnectDelay = time.Second
 	defaultPublishTimeout = 3 * time.Second
 	defaultChannelBuffer  = 256
+	defaultPublishQueue   = 1024
 )
 
 // Local — то, что нужно от WS-менеджера этой реплики.
@@ -63,6 +64,10 @@ type Fanout struct {
 	publish   func(ctx context.Context, payload []byte) error
 	subscribe func(ctx context.Context) (<-chan string, func())
 
+	// publishQueue — буфер публикаций: event-loop'ы WS-соединений только кладут
+	// события в очередь, а Redis-публикация выполняется в отдельной горутине.
+	publishQueue chan Envelope
+
 	presence *presenceTracker
 
 	heartbeatEvery time.Duration
@@ -103,6 +108,8 @@ func New(cfg Config) (*Fanout, error) {
 		publish:   cfg.Publish,
 		subscribe: cfg.Subscribe,
 
+		publishQueue: make(chan Envelope, defaultPublishQueue),
+
 		presence: newPresenceTracker(time.Now),
 
 		heartbeatEvery: defaultHeartbeatEvery,
@@ -113,11 +120,12 @@ func New(cfg Config) (*Fanout, error) {
 	}, nil
 }
 
-// Start запускает подписку, heartbeat и janitor.
+// Start запускает подписку, публикацию, heartbeat и janitor.
 func (f *Fanout) Start(ctx context.Context) {
 	ctx, f.cancel = context.WithCancel(ctx)
 
 	f.wg.Go(func() { f.subscribeLoop(ctx) })
+	f.wg.Go(func() { f.publishLoop(ctx) })
 	f.wg.Go(func() { f.heartbeatLoop(ctx) })
 	f.wg.Go(func() { f.janitorLoop(ctx) })
 }
@@ -142,8 +150,10 @@ func (f *Fanout) RemoteFuncs() *websocket.RemoteFuncs {
 	}
 }
 
-// BroadcastToDiagram доставляет сообщение локальным соединениям и публикует его
-// в канал для других реплик. Реализует websocket.Remote и интерфейс диаграмного сервиса.
+// BroadcastToDiagram доставляет сообщение локальным соединениям и ставит его
+// в очередь публикации для других реплик — сама публикация в Redis асинхронная
+// (см. publishLoop), чтобы не блокировать event-loop'ы WS-соединений.
+// Реализует websocket.Remote и интерфейс диаграмного сервиса.
 func (f *Fanout) BroadcastToDiagram(diagramID domain.DiagramID, msg websocket.Message, notForUserID *domain.UserID) error {
 	var errs []error
 
@@ -151,16 +161,13 @@ func (f *Fanout) BroadcastToDiagram(diagramID domain.DiagramID, msg websocket.Me
 		errs = append(errs, fmt.Errorf("broadcast local: %w", err))
 	}
 
-	pubCtx, pubCancel := context.WithTimeout(context.Background(), defaultPublishTimeout)
-	defer pubCancel()
-
-	if err := f.publishEnvelope(pubCtx, Envelope{
+	if err := f.enqueueBroadcast(Envelope{
 		Instance: f.instance,
 		Kind:     kindBroadcast,
 		Msg:      msg,
 		NotFor:   notForUserID,
 	}); err != nil {
-		errs = append(errs, fmt.Errorf("publish fanout: %w", err))
+		errs = append(errs, err)
 	}
 
 	return errors.Join(errs...)
@@ -317,6 +324,9 @@ func (f *Fanout) janitorLoop(ctx context.Context) {
 	}
 }
 
+// publishPresence публикует presence-снапшот напрямую, минуя очередь публикаций:
+// heartbeat идёт из собственной горутины, и его нельзя морить голодом
+// переполненной очередью broadcast-событий.
 func (f *Fanout) publishPresence(ctx context.Context) {
 	snap := f.localSnapshot()
 	if len(snap.Diagrams) == 0 {
@@ -351,6 +361,45 @@ func (f *Fanout) localSnapshot() PresenceSnapshot {
 	}
 
 	return snap
+}
+
+// enqueueBroadcast кладёт событие в очередь публикаций без блокировки.
+// Очередь ограничена: при переполнении событие теряется (pub/sub best-effort),
+// а ошибка возвращается вызывающему, чтобы потеря осталась в его логах.
+func (f *Fanout) enqueueBroadcast(env Envelope) error {
+	select {
+	case f.publishQueue <- env:
+		return nil
+	default:
+		return fmt.Errorf("fanout publish queue full, event dropped: type=%q diagramID=%s", env.Msg.Type, env.Msg.DiagramID)
+	}
+}
+
+// publishLoop — единственный воркер публикаций: сохраняет порядок событий
+// и держит блокирующий Redis-publish вне event-loop'ов WS-соединений.
+func (f *Fanout) publishLoop(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case env := <-f.publishQueue:
+			f.publishEvent(ctx, env)
+		}
+	}
+}
+
+// publishEvent публикует одно событие с ограничением по времени.
+func (f *Fanout) publishEvent(ctx context.Context, env Envelope) {
+	pubCtx, pubCancel := context.WithTimeout(ctx, defaultPublishTimeout)
+	defer pubCancel()
+
+	if err := f.publishEnvelope(pubCtx, env); err != nil {
+		f.log.Warn("Publish fanout envelope",
+			zap.String("kind", string(env.Kind)),
+			zap.String("diagramID", env.Msg.DiagramID.String()),
+			zap.Error(err),
+		)
+	}
 }
 
 func (f *Fanout) publishEnvelope(ctx context.Context, env Envelope) error {

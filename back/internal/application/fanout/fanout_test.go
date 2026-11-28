@@ -79,16 +79,16 @@ func (f *fakeLocal) broadcastCalls() []broadcastCall {
 }
 
 type publishedPayload struct {
-	mu      sync.Mutex
-	payload []byte
-	err     error
+	mu       sync.Mutex
+	payloads [][]byte
+	err      error
 }
 
 func (p *publishedPayload) publish(_ context.Context, payload []byte) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	p.payload = payload
+	p.payloads = append(p.payloads, payload)
 
 	return p.err
 }
@@ -97,7 +97,18 @@ func (p *publishedPayload) data() []byte {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	return p.payload
+	if len(p.payloads) == 0 {
+		return nil
+	}
+
+	return p.payloads[len(p.payloads)-1]
+}
+
+func (p *publishedPayload) count() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return len(p.payloads)
 }
 
 // newTestFanout создаёт фанаут без горутин (Start не вызывается).
@@ -121,46 +132,19 @@ func TestFanout_BroadcastToDiagram(t *testing.T) {
 	const diagramID = domain.DiagramID("d1")
 
 	errLocal := errors.New("local failed")
-	errPublish := errors.New("publish failed")
 
 	tests := []struct {
-		name        string
-		localErr    error
-		publishErr  error
-		wantErr     bool
-		wantErrIs   []error
-		wantLocal   bool
-		wantPublish bool
+		name      string
+		localErr  error
+		wantErrIs []error
 	}{
 		{
-			name:        "Local and publish succeed",
-			wantLocal:   true,
-			wantPublish: true,
+			name: "Local delivery succeeds",
 		},
 		{
-			name:        "Publish error is returned",
-			publishErr:  errPublish,
-			wantErr:     true,
-			wantErrIs:   []error{errPublish},
-			wantLocal:   true,
-			wantPublish: true,
-		},
-		{
-			name:        "Local error is returned",
-			localErr:    errLocal,
-			wantErr:     true,
-			wantErrIs:   []error{errLocal},
-			wantLocal:   true,
-			wantPublish: true,
-		},
-		{
-			name:        "Both errors are joined",
-			localErr:    errLocal,
-			publishErr:  errPublish,
-			wantErr:     true,
-			wantErrIs:   []error{errLocal, errPublish},
-			wantLocal:   true,
-			wantPublish: true,
+			name:      "Local error is returned",
+			localErr:  errLocal,
+			wantErrIs: []error{errLocal},
 		},
 	}
 
@@ -170,13 +154,15 @@ func TestFanout_BroadcastToDiagram(t *testing.T) {
 			local.broadcastErr = tt.localErr
 
 			f, payload := newTestFanout(t, local)
-			payload.err = tt.publishErr
+			defer f.Stop()
+
+			f.Start(context.Background())
 
 			msg := websocket.Message{Type: domain.WebSocketMessageTypeShapeUpserted, DiagramID: diagramID}
 			notFor := domain.UserID("user-1")
 			err := f.BroadcastToDiagram(diagramID, msg, &notFor)
 
-			if !tt.wantErr {
+			if len(tt.wantErrIs) == 0 {
 				require.NoError(t, err)
 			} else {
 				require.Error(t, err)
@@ -192,21 +178,80 @@ func TestFanout_BroadcastToDiagram(t *testing.T) {
 			require.NotNil(t, calls[0].notFor)
 			assert.Equal(t, notFor, *calls[0].notFor)
 
-			if tt.wantPublish {
-				require.NotNil(t, payload.data())
+			// Публикация асинхронная — ждём её в worker-горутине.
+			require.Eventually(t, func() bool {
+				return payload.count() == 1
+			}, 2*time.Second, 10*time.Millisecond, "ожидали публикацию события")
 
-				var env Envelope
-				require.NoError(t, json.Unmarshal(payload.data(), &env))
-				assert.Equal(t, selfInstance, env.Instance)
-				assert.Equal(t, kindBroadcast, env.Kind)
-				assert.Equal(t, msg.Type, env.Msg.Type)
-				require.NotNil(t, env.NotFor)
-				assert.Equal(t, notFor, *env.NotFor)
-			} else {
-				assert.Nil(t, payload.data())
-			}
+			var env Envelope
+			require.NoError(t, json.Unmarshal(payload.data(), &env))
+			assert.Equal(t, selfInstance, env.Instance)
+			assert.Equal(t, kindBroadcast, env.Kind)
+			assert.Equal(t, msg.Type, env.Msg.Type)
+			require.NotNil(t, env.NotFor)
+			assert.Equal(t, notFor, *env.NotFor)
 		})
 	}
+}
+
+func TestFanout_BroadcastToDiagram_PublishErrorKeepsWorkerAlive(t *testing.T) {
+	const diagramID = domain.DiagramID("d1")
+
+	local := newFakeLocal()
+
+	payload := &publishedPayload{err: errors.New("publish failed")}
+	f, err := New(Config{
+		Instance:  selfInstance,
+		Local:     local,
+		Publish:   payload.publish,
+		Subscribe: func(context.Context) (<-chan string, func()) { return make(chan string), func() {} },
+		Log:       zap.NewNop(),
+	})
+	require.NoError(t, err)
+	defer f.Stop()
+
+	f.Start(context.Background())
+
+	// Ошибка публикации не влияет на вызывающего: событие уже в очереди.
+	first := websocket.Message{Type: domain.WebSocketMessageTypeShapeUpserted, DiagramID: diagramID}
+	require.NoError(t, f.BroadcastToDiagram(diagramID, first, nil))
+
+	// Воркер переживает неудачу и обрабатывает следующее событие.
+	second := websocket.Message{Type: domain.WebSocketMessageTypeCommentAdded, DiagramID: diagramID}
+	require.NoError(t, f.BroadcastToDiagram(diagramID, second, nil))
+
+	require.Eventually(t, func() bool {
+		return payload.count() >= 2
+	}, 2*time.Second, 10*time.Millisecond, "ожидали две попытки публикации (обе неудачные)")
+
+	var env Envelope
+	require.NoError(t, json.Unmarshal(payload.data(), &env))
+	assert.Equal(t, second.Type, env.Msg.Type)
+}
+
+func TestFanout_BroadcastToDiagram_QueueFull(t *testing.T) {
+	const diagramID = domain.DiagramID("d1")
+
+	local := newFakeLocal()
+	f, payload := newTestFanout(t, local)
+
+	// Воркер не запущен — очередь не разбирается, заполняем её до предела.
+	msg := websocket.Message{Type: domain.WebSocketMessageTypeShapeUpserted, DiagramID: diagramID}
+	for range defaultPublishQueue {
+		require.NoError(t, f.BroadcastToDiagram(diagramID, msg, nil))
+	}
+
+	err := f.BroadcastToDiagram(diagramID, msg, nil)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "queue full")
+
+	// Локальная доставка выполняется и при переполнении очереди.
+	calls := local.broadcastCalls()
+	require.Len(t, calls, defaultPublishQueue+1)
+
+	// Переполненное событие в Redis не попало.
+	assert.Nil(t, payload.data())
 }
 
 func TestFanout_HandlePayload(t *testing.T) {
