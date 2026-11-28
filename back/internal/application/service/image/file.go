@@ -21,7 +21,7 @@ const (
 	VariantDownload Variant = "download"
 )
 
-// ErrNotFound возвращается, когда строки images нет или блоб отсутствует в хранилище.
+// ErrNotFound возвращается, когда строки images нет или файл отсутствует в хранилище.
 var ErrNotFound = errors.New("image not found")
 
 // File описывает открытый вариант изображения.
@@ -44,7 +44,7 @@ func ParseVariant(v string) (Variant, error) {
 	}
 }
 
-// Open открывает строку images диаграммы и соответствующий ей блоб в хранилище.
+// Open открывает строку images диаграммы и соответствующий ей файл в хранилище.
 func (s *Service) Open(
 	ctx context.Context,
 	diagramID domain.DiagramID,

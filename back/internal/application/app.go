@@ -9,12 +9,15 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/microcosm-cc/bluemonday"
 	"github.com/ogen-go/ogen/middleware"
 	"github.com/ogen-go/ogen/ogenerrors"
+	"github.com/redis/go-redis/v9"
 	"github.com/wneessen/go-mail"
 	"go.uber.org/zap"
 
+	"klubok/internal/application/fanout"
 	"klubok/internal/application/metrics"
 	"klubok/internal/application/service/cookie"
 	"klubok/internal/application/service/diagram"
@@ -88,7 +91,13 @@ func Run() error { //nolint:gocognit,gocyclo,cyclop,maintidx // It's ok
 		return fmt.Errorf("new storage: %w", err)
 	}
 
-	imageService := image.NewService(queries, imageStorage, image.Config{
+	// Advisory-лок файлов нужен только при нескольких репликах (см. WSFanout).
+	var advisoryPool *pgxpool.Pool
+	if cfg.Feature.WSFanout.Enabled {
+		advisoryPool = dbpool
+	}
+
+	imageService := image.NewService(queries, imageStorage, advisoryPool, image.Config{
 		MaxFileSizeBytes:    cfg.Images.MaxFileSizeBytes,
 		MaxPixels:           cfg.Images.MaxPixels,
 		PreviewMaxSidePx:    cfg.Images.PreviewMaxSidePx,
@@ -160,6 +169,34 @@ func Run() error { //nolint:gocognit,gocyclo,cyclop,maintidx // It's ok
 	)
 	defer wsManager.Stop()
 
+	// WSFanout: включается только при нескольких репликах.
+	// Без фичи поведение одной реплики не меняется.
+	var broadcastService diagram.WebSocketManager = wsManager
+	if cfg.Feature.WSFanout.Enabled {
+		rdb := redis.NewClient(&redis.Options{
+			Addr:     cfg.Redis.Addr,
+			Password: cfg.Redis.Password,
+		})
+		defer rdb.Close()
+
+		pub, sub := fanout.NewRedisTransport(rdb, fanout.DefaultChannel)
+		fanoutService, fanoutErr := fanout.New(fanout.Config{
+			Local:     wsManager,
+			Publish:   pub,
+			Subscribe: sub,
+			Log:       log,
+		})
+		if fanoutErr != nil {
+			return fmt.Errorf("new fanout: %w", fanoutErr)
+		}
+
+		fanoutService.Start(ctx)
+		defer fanoutService.Stop()
+
+		wsManager.SetRemote(fanoutService.RemoteFuncs())
+		broadcastService = fanoutService
+	}
+
 	mMetrics := metrics.New(
 		log,
 		func() int { return len(emailCh) },
@@ -203,7 +240,7 @@ func Run() error { //nolint:gocognit,gocyclo,cyclop,maintidx // It's ok
 		cfg.Feature.Auth.SSO.Enabled,
 	)
 
-	diagramService := diagram.NewService(queries, dbUseCase, wsManager, imageService, diagram.Config{
+	diagramService := diagram.NewService(queries, dbUseCase, broadcastService, imageService, diagram.Config{
 		MaxImageShapes: cfg.Diagram.MaxImageShapes,
 	}, log)
 	diagramHandler := handler.NewDiagram(diagramService, permissionService, wsManager, sanitizer, log)

@@ -26,6 +26,7 @@ type Configuration struct {
 	HTTP      HTTPServer
 	WebSocket WebSocketServer
 	Postgres  Postgres
+	Redis     Redis
 	Mailer    Mailer
 	Storage   Storage
 	Images    Images
@@ -33,6 +34,16 @@ type Configuration struct {
 	Metrics   Metrics
 	Tracer    Tracer
 	Feature   Feature
+}
+
+// Redis подключение к Redis. Используется только при включённом WSFanout.
+type Redis struct {
+	// Addr - адрес Redis-сервера.
+	// Пример: "localhost:6379".
+	Addr string `env:"REDIS_ADDR" envDefault:"localhost:6379"`
+
+	// Password - пароль Redis. Может быть пустым.
+	Password string `env:"REDIS_PASSWORD" envDefault:""`
 }
 
 // Log конфигурация логирования.
@@ -168,7 +179,7 @@ func (m Mailer) validate() error {
 	return nil
 }
 
-// Storage конфигурация хранилища блобов изображений.
+// Storage конфигурация хранилища файлов изображений.
 type Storage struct {
 	// Provider - провайдер хранилища.
 	// Возможные значения: "local", "s3".
@@ -334,6 +345,16 @@ type Feature struct {
 
 	// Ограничение регистрации по суффиксам доменов почты.
 	AllowedEmailDomains AllowedEmailDomains
+
+	// WSFanout рассылка WS-событий между репликами через Redis.
+	// Нужна только при запуске нескольких реплик; при одной реплике включать не надо.
+	WSFanout WSFanout
+}
+
+// WSFanout WebSocket-событий через Redis pub/sub.
+type WSFanout struct {
+	// По умолчанию: false.
+	Enabled bool `env:"FEATURE_WS_FANOUT_ENABLED" envDefault:"false"`
 }
 
 type FakeAutoAccounts struct {

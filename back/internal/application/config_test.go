@@ -35,6 +35,8 @@ var allEnvList = []string{ //nolint:gochecknoglobals // it's ok
 	"POSTGRES_POOL_MAX_OPEN_CONNS",
 	"POSTGRES_POOL_MAX_IDLE_CONNS",
 	"POSTGRES_POOL_CONN_MAX_LIFETIME",
+	"REDIS_ADDR",
+	"REDIS_PASSWORD",
 	"MAILER_HOST",
 	"MAILER_PORT",
 	"MAILER_USERNAME",
@@ -131,6 +133,9 @@ func TestLoadConfiguration(t *testing.T) {
 				t.Setenv("POSTGRES_POOL_MAX_OPEN_CONNS", "10")
 				t.Setenv("POSTGRES_POOL_MAX_IDLE_CONNS", "5")
 				t.Setenv("POSTGRES_POOL_CONN_MAX_LIFETIME", "1m")
+
+				t.Setenv("REDIS_ADDR", "redis.domain.tld:6379")
+				t.Setenv("REDIS_PASSWORD", "redis-pass")
 
 				t.Setenv("MAILER_HOST", "localhost")
 				t.Setenv("MAILER_PORT", "25")
@@ -237,6 +242,10 @@ func TestLoadConfiguration(t *testing.T) {
 						MaxIdleConns:    5,
 						ConnMaxLifetime: 1 * time.Minute,
 					},
+				},
+				Redis: Redis{
+					Addr:     "redis.domain.tld:6379",
+					Password: "redis-pass",
 				},
 				Mailer: Mailer{
 					Host:              "localhost",
@@ -368,6 +377,9 @@ func TestLoadConfiguration(t *testing.T) {
 						MaxIdleConns:    2,
 						ConnMaxLifetime: 5 * time.Minute,
 					},
+				},
+				Redis: Redis{
+					Addr: "localhost:6379",
 				},
 				Mailer: Mailer{
 					Host:              "localhost",

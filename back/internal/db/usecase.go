@@ -179,7 +179,7 @@ type ImageClone struct {
 	Mime         string
 }
 
-// ImageBlob ссылается на блоб, который освободился после удаления строки images.
+// ImageBlob ссылается на файл, который освободился после удаления строки images.
 type ImageBlob struct {
 	Hash string
 	Mime string

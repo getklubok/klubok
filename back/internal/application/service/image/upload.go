@@ -152,25 +152,34 @@ func (s *Service) save(ctx context.Context, diagramID domain.DiagramID, in uploa
 	release := s.locker.lock(in.hash)
 	defer release()
 
-	if err := putFromFile(ctx, s.storage, storage.OriginalKey(in.hash, in.ext), in.file, in.size, in.mime); err != nil {
-		return "", fmt.Errorf("put original image: %w", err)
-	}
+	// Файлы пишутся до INSERT: advisory-лок не даёт очистке другой реплики
+	// удалить их до коммита строки images.
+	err := s.advisory.withLock(ctx, in.hash, s.querier, func(q Querier) error {
+		if err := putFromFile(ctx, s.storage, storage.OriginalKey(in.hash, in.ext), in.file, in.size, in.mime); err != nil {
+			return fmt.Errorf("put original image: %w", err)
+		}
 
-	if err := s.putFullscreen(ctx, in); err != nil {
+		if err := s.putFullscreen(ctx, in); err != nil {
+			return err
+		}
+
+		if _, err := q.ImageCreate(ctx, sqlc.ImageCreateParams{
+			ID:           id,
+			DiagramID:    diagramID.String(),
+			BlobHash:     in.hash,
+			Preview:      in.preview,
+			OriginalName: in.originalName,
+			Mime:         in.mime,
+		}); err != nil {
+			s.cleaner.enqueue([]Blob{{Hash: in.hash, Mime: in.mime}})
+
+			return fmt.Errorf("create image: %w", err)
+		}
+
+		return nil
+	})
+	if err != nil {
 		return "", err
-	}
-
-	if _, err := s.querier.ImageCreate(ctx, sqlc.ImageCreateParams{
-		ID:           id,
-		DiagramID:    diagramID.String(),
-		BlobHash:     in.hash,
-		Preview:      in.preview,
-		OriginalName: in.originalName,
-		Mime:         in.mime,
-	}); err != nil {
-		s.cleaner.enqueue([]Blob{{Hash: in.hash, Mime: in.mime}})
-
-		return "", fmt.Errorf("create image: %w", err)
 	}
 
 	return id, nil

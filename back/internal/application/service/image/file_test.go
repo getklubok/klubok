@@ -134,7 +134,7 @@ func TestService_Open(t *testing.T) {
 					OriginalName: name,
 				}, tt.rowErr)
 
-			svc := NewService(querier, store, Config{}, zap.NewNop())
+			svc := NewService(querier, store, nil, Config{}, zap.NewNop())
 
 			got, err := svc.Open(context.Background(), testDiagramID, testImageID, tt.variant)
 

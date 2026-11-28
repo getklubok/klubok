@@ -541,7 +541,7 @@ func (s *Service) Import(ctx context.Context, userID domain.UserID, diagramInfo 
 	shapeIDMap := make(map[domain.ShapeID]string, len(diagramInfo.Shapes))
 	newShapes := make([]db.DiagramShapeClone, 0, len(diagramInfo.Shapes))
 	for _, shape := range diagramInfo.Shapes {
-		// Изображения при JSON-импорте не переносятся: их блобы и строки images
+		// Изображения при JSON-импорте не переносятся: их файлы и строки images
 		// остаются в исходной диаграмме, поэтому Image-шейпы отбрасываются.
 		if shape.Type == domain.DiagramShapeTypeImage {
 			continue
@@ -607,7 +607,7 @@ func (s *Service) Import(ctx context.Context, userID domain.UserID, diagramInfo 
 	return diagramToDomain(result), nil
 }
 
-// enqueueCleanup ставит в очиститель блобы, освободившиеся после коммита транзакции.
+// enqueueCleanup ставит в очиститель файлы, освободившиеся после коммита транзакции.
 func (s *Service) enqueueCleanup(blobs []db.ImageBlob) {
 	if len(blobs) == 0 {
 		return

@@ -3,6 +3,7 @@ package image
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
 
 	"klubok/internal/domain"
@@ -17,35 +18,40 @@ type Config struct {
 	FullscreenMaxSidePx int
 }
 
-// Service загружает изображения диаграмм и управляет жизненным циклом блобов.
+// Service загружает изображения диаграмм и управляет жизненным циклом файлов.
 type Service struct {
-	querier Querier
-	storage storage.Storage
-	locker  *blobLocker
-	cleaner *cleaner
-	log     *zap.Logger
-	cfg     Config
+	querier  Querier
+	storage  storage.Storage
+	locker   *blobLocker
+	advisory *advisoryLocker
+	cleaner  *cleaner
+	log      *zap.Logger
+	cfg      Config
 
 	idFunc func() string
 }
 
-// NewService создаёт сервис изображений.
-func NewService(querier Querier, store storage.Storage, cfg Config, log *zap.Logger) *Service {
+// NewService создаёт сервис изображений. advisoryPool включает межрепликаный
+// advisory-лок файлов; nil (одна реплика) оставляет только внутрипроцессный лок.
+func NewService(querier Querier, store storage.Storage, advisoryPool *pgxpool.Pool, cfg Config, log *zap.Logger) *Service {
+	advisory := newAdvisoryLocker(advisoryPool)
+
 	s := &Service{
-		querier: querier,
-		storage: store,
-		locker:  newBlobLocker(),
-		log:     log.Named("image_service"),
-		cfg:     cfg,
+		querier:  querier,
+		storage:  store,
+		locker:   newBlobLocker(),
+		advisory: advisory,
+		log:      log.Named("image_service"),
+		cfg:      cfg,
 
 		idFunc: domain.NewID,
 	}
-	s.cleaner = newCleaner(store, querier, s.locker, s.log)
+	s.cleaner = newCleaner(store, querier, s.locker, advisory, s.log)
 
 	return s
 }
 
-// Start запускает фоновый очиститель блобов.
+// Start запускает фоновый очиститель файлов.
 func (s *Service) Start(ctx context.Context) {
 	s.cleaner.start(ctx)
 }
@@ -55,7 +61,7 @@ func (s *Service) Stop() {
 	s.cleaner.stop()
 }
 
-// EnqueueCleanup ставит в очередь удаление блобов, на которые больше нет ссылок.
+// EnqueueCleanup ставит в очередь удаление файлов, на которые больше нет ссылок.
 func (s *Service) EnqueueCleanup(blobs []Blob) {
 	s.cleaner.enqueue(blobs)
 }

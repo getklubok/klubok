@@ -81,7 +81,7 @@ func TestCleaner_Process(t *testing.T) {
 				ImageExistsByBlobHash(mock.Anything, hash).
 				Return(tt.exists, tt.existsErr)
 
-			cleaner := newCleaner(store, querier, newBlobLocker(), zap.NewNop())
+			cleaner := newCleaner(store, querier, newBlobLocker(), nil, zap.NewNop())
 			cleaner.sleep = func(context.Context, time.Duration) {}
 
 			cleaner.process(context.Background(), Blob{Hash: hash, Mime: mimePNG})
@@ -94,7 +94,7 @@ func TestCleaner_Process(t *testing.T) {
 }
 
 func TestCleaner_EnqueueOverflow(t *testing.T) {
-	cleaner := newCleaner(newFakeStorage(), mocks.NewQuerierMock(t), newBlobLocker(), zap.NewNop())
+	cleaner := newCleaner(newFakeStorage(), mocks.NewQuerierMock(t), newBlobLocker(), nil, zap.NewNop())
 	cleaner.queue = make(chan []Blob, 1)
 
 	cleaner.enqueue([]Blob{{Hash: "first", Mime: mimePNG}})
@@ -116,7 +116,7 @@ func TestCleaner_RepeatedDelete(t *testing.T) {
 		ImageExistsByBlobHash(mock.Anything, hash).
 		Return(false, nil)
 
-	cleaner := newCleaner(store, querier, newBlobLocker(), zap.NewNop())
+	cleaner := newCleaner(store, querier, newBlobLocker(), nil, zap.NewNop())
 	cleaner.sleep = func(context.Context, time.Duration) {}
 
 	cleaner.process(context.Background(), Blob{Hash: hash, Mime: mimePNG})
@@ -126,7 +126,7 @@ func TestCleaner_RepeatedDelete(t *testing.T) {
 }
 
 func TestCleaner_StartStop(t *testing.T) {
-	cleaner := newCleaner(newFakeStorage(), mocks.NewQuerierMock(t), newBlobLocker(), zap.NewNop())
+	cleaner := newCleaner(newFakeStorage(), mocks.NewQuerierMock(t), newBlobLocker(), nil, zap.NewNop())
 
 	cleaner.start(context.Background())
 	cleaner.stop()

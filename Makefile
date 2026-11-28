@@ -51,3 +51,21 @@ dev-status:
 .PHONY: dev-logs
 dev-logs:
 	@bash scripts/dev.sh logs $(ARGS)
+
+# Стенд двух реплик (WSFanout через Redis): логика в scripts/dev-replicas.sh.
+# Обе реплики бэка перезапускаются с включённым WSFanout.
+.PHONY: dev-replicas
+dev-replicas:
+	@bash scripts/dev-replicas.sh start
+
+.PHONY: dev-replicas-stop
+dev-replicas-stop:
+	@bash scripts/dev-replicas.sh stop
+
+.PHONY: dev-replicas-status
+dev-replicas-status:
+	@bash scripts/dev-replicas.sh status || true
+
+.PHONY: dev-replicas-logs
+dev-replicas-logs:
+	@bash scripts/dev-replicas.sh logs $(ARGS)

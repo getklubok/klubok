@@ -7,7 +7,7 @@ type blobLockEntry struct {
 	refs int
 }
 
-// blobLocker сериализует запись и очистку одного блоба внутри процесса.
+// blobLocker защищает запись и очистку одного файла внутри процесса.
 type blobLocker struct {
 	mu      sync.Mutex
 	entries map[string]*blobLockEntry
@@ -17,7 +17,7 @@ func newBlobLocker() *blobLocker {
 	return &blobLocker{entries: make(map[string]*blobLockEntry)}
 }
 
-// lock захватывает блокировку блоба и возвращает функцию освобождения.
+// lock захватывает блокировку файла и возвращает функцию освобождения.
 func (l *blobLocker) lock(hash string) func() {
 	l.mu.Lock()
 

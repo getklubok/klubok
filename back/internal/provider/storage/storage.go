@@ -1,4 +1,4 @@
-// Package storage предоставляет единый контракт хранения блобов изображений.
+// Package storage предоставляет единый контракт хранения файлов изображений.
 package storage
 
 import (
@@ -11,7 +11,7 @@ import (
 // ErrNotFound возвращается, когда объекта нет в хранилище.
 var ErrNotFound = errors.New("storage object not found")
 
-// Storage — контракт хранилища блобов.
+// Storage — контракт хранилища файлов.
 type Storage interface {
 	Put(ctx context.Context, key string, r io.Reader, size int64, contentType string) error
 	Open(ctx context.Context, key string) (io.ReadCloser, int64, error)

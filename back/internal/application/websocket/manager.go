@@ -46,6 +46,21 @@ type ConnInfo struct {
 	ClientIP  string
 }
 
+// RemoteFuncs — доступ к другим репликам.
+type RemoteFuncs struct {
+	// Broadcast публикует событие другим репликам (WSFanout доставит его и локально).
+	Broadcast func(diagramID domain.DiagramID, msg Message, notForUserID *domain.UserID) error
+
+	// Users — пользователи диаграммы на других репликах.
+	Users func(diagramID domain.DiagramID) []domain.WebSocketUser
+
+	// Connections — число соединений диаграммы на других репликах.
+	Connections func(diagramID domain.DiagramID) int
+
+	// CursorPositions — позиции курсоров пользователей других реплик.
+	CursorPositions func(diagramID domain.DiagramID) []domain.WebSocketCursorPosition
+}
+
 // Manager менеджер WebSocket соединений.
 type Manager struct {
 	port              int
@@ -58,6 +73,8 @@ type Manager struct {
 
 	sessionCache SessionCache
 	userCache    UserCache
+
+	remote *RemoteFuncs
 
 	engine   *nbhttp.Engine
 	upgrader *ws.Upgrader
@@ -111,6 +128,11 @@ func NewManager(
 	wm.setupHandlers()
 
 	return wm
+}
+
+// SetRemote подключает WSFanout. nil возвращает поведение одной реплики.
+func (wm *Manager) SetRemote(remote *RemoteFuncs) {
+	wm.remote = remote
 }
 
 // Start запускает WebSocket сервер.
@@ -204,8 +226,34 @@ func (wm *Manager) BroadcastToDiagram(diagramID domain.DiagramID, msg Message, n
 	return nil
 }
 
-// GetDiagramUsers возвращает список пользователей для diagramID.
+// GetDiagramUsers возвращает список пользователей для diagramID:
+// подключённых к этой реплике и к другим репликам (если фанаут подключён).
 func (wm *Manager) GetDiagramUsers(diagramID domain.DiagramID) []domain.WebSocketUser {
+	users := wm.LocalDiagramUsers(diagramID)
+
+	if wm.remote == nil {
+		return users
+	}
+
+	seen := make(map[domain.UserID]struct{}, len(users))
+	for _, u := range users {
+		seen[u.ID] = struct{}{}
+	}
+
+	for _, u := range wm.remote.Users(diagramID) {
+		if _, ok := seen[u.ID]; ok {
+			continue
+		}
+
+		seen[u.ID] = struct{}{}
+		users = append(users, u)
+	}
+
+	return users
+}
+
+// LocalDiagramUsers возвращает пользователей, подключённых к этой реплике.
+func (wm *Manager) LocalDiagramUsers(diagramID domain.DiagramID) []domain.WebSocketUser {
 	wm.muConn.RLock()
 
 	conns := make([]*ws.Conn, len(wm.connections[diagramID]))
@@ -258,8 +306,21 @@ func (wm *Manager) UniqueUsersCount() int {
 	return len(wm.userConnections)
 }
 
-// GetDiagramStats возвращает статистику по diagramID.
+// GetDiagramStats возвращает статистику по diagramID:
+// по этой реплике и по другим репликам (если фанаут подключён).
 func (wm *Manager) GetDiagramStats(diagramID domain.DiagramID) domain.WebSocketStatDiagram {
+	stats := wm.LocalDiagramStats(diagramID)
+
+	if wm.remote != nil {
+		stats.Connections += wm.remote.Connections(diagramID)
+		stats.CursorPositions = mergeCursorPositions(stats.CursorPositions, wm.remote.CursorPositions(diagramID))
+	}
+
+	return stats
+}
+
+// LocalDiagramStats возвращает статистику только по соединениям этой реплики.
+func (wm *Manager) LocalDiagramStats(diagramID domain.DiagramID) domain.WebSocketStatDiagram {
 	wm.muConn.RLock()
 	connections := len(wm.connections[diagramID])
 	wm.muConn.RUnlock()
@@ -279,6 +340,43 @@ func (wm *Manager) GetDiagramStats(diagramID domain.DiagramID) domain.WebSocketS
 		Connections:     connections,
 		CursorPositions: cursorPositions,
 	}
+}
+
+// DiagramIDs возвращает diagramID, у которых есть соединения на этой реплике.
+func (wm *Manager) DiagramIDs() []domain.DiagramID {
+	wm.muConn.RLock()
+	defer wm.muConn.RUnlock()
+
+	ids := make([]domain.DiagramID, 0, len(wm.connections))
+	for id := range wm.connections {
+		ids = append(ids, id)
+	}
+
+	return ids
+}
+
+// mergeCursorPositions объединяет позиции курсоров, дедуп по userID: локальные приоритетнее.
+func mergeCursorPositions(local, remote []domain.WebSocketCursorPosition) []domain.WebSocketCursorPosition {
+	if len(remote) == 0 {
+		return local
+	}
+
+	seen := make(map[domain.UserID]struct{}, len(local)+len(remote))
+	for _, p := range local {
+		seen[p.UserID] = struct{}{}
+	}
+
+	merged := local
+	for _, p := range remote {
+		if _, ok := seen[p.UserID]; ok {
+			continue
+		}
+
+		seen[p.UserID] = struct{}{}
+		merged = append(merged, p)
+	}
+
+	return merged
 }
 
 // Устанавливаем WebSocket upgrader.
@@ -476,6 +574,20 @@ func (wm *Manager) clientIPForConn(conn *ws.Conn) string {
 	return conn.RemoteAddr().String()
 }
 
+// broadcast отправляет событие в другие реплики (если фанаут подключён),
+// а фанаут локально доставит его и своим соединениям.
+func (wm *Manager) broadcast(diagramID domain.DiagramID, msg Message, notForUserID *domain.UserID) error {
+	if wm.remote == nil {
+		return wm.BroadcastToDiagram(diagramID, msg, notForUserID)
+	}
+
+	if err := wm.remote.Broadcast(diagramID, msg, notForUserID); err != nil {
+		return fmt.Errorf("broadcast remote: %w", err)
+	}
+
+	return nil
+}
+
 // registerConnection регистрирует новое соединение.
 func (wm *Manager) registerConnection(conn *ws.Conn, diagramID domain.DiagramID, userID domain.UserID, username, ip string) error {
 	wm.muConn.Lock()
@@ -539,7 +651,7 @@ func (wm *Manager) registerConnection(conn *ws.Conn, diagramID domain.DiagramID,
 			Username: username,
 		},
 	}
-	if err := wm.BroadcastToDiagram(diagramID, connectedMsg, nil); err != nil {
+	if err := wm.broadcast(diagramID, connectedMsg, nil); err != nil {
 		wm.log.Warn("Broadcast to diagram",
 			zap.String("diagramID", diagramID.String()),
 			zap.String("userID", userID.String()),
@@ -608,7 +720,7 @@ func (wm *Manager) unregisterConnection(conn *ws.Conn) {
 			Username: cInfo.Username,
 		},
 	}
-	if err := wm.BroadcastToDiagram(cInfo.DiagramID, disconnectedMsg, nil); err != nil {
+	if err := wm.broadcast(cInfo.DiagramID, disconnectedMsg, nil); err != nil {
 		wm.log.Warn("Broadcast to diagram",
 			zap.String("diagramID", cInfo.DiagramID.String()),
 			zap.String("userID", cInfo.UserID.String()),
@@ -725,7 +837,7 @@ func (wm *Manager) handleCursorMove(conn *ws.Conn, msg Message) {
 		Timestamp: time.Now().Unix(),
 		Data:      cursorMove,
 	}
-	if err := wm.BroadcastToDiagram(msg.DiagramID, cursorMsg, &connInfo.UserID); err != nil {
+	if err := wm.broadcast(msg.DiagramID, cursorMsg, &connInfo.UserID); err != nil {
 		wm.log.Warn("Broadcast cursor move failed",
 			zap.String("diagramID", msg.DiagramID.String()),
 			zap.String("userID", connInfo.UserID.String()),

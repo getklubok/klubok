@@ -16,18 +16,19 @@ const (
 	cleanupAttempts  = 3
 )
 
-// Blob ссылается на блоб изображения, который нужно удалить после исчезновения ссылок.
+// Blob ссылается на файл изображения, который нужно удалить после исчезновения ссылок.
 type Blob struct {
 	Hash string
 	Mime string
 }
 
-// cleaner удаляет блобы без ссылок в фоновом воркере.
+// cleaner удаляет файлы без ссылок в фоновом воркере.
 type cleaner struct {
-	storage storage.Storage
-	querier Querier
-	locker  *blobLocker
-	log     *zap.Logger
+	storage  storage.Storage
+	querier  Querier
+	locker   *blobLocker
+	advisory *advisoryLocker
+	log      *zap.Logger
 
 	queue       chan []Blob
 	retryDelays []time.Duration
@@ -37,12 +38,13 @@ type cleaner struct {
 	wg     sync.WaitGroup
 }
 
-func newCleaner(store storage.Storage, querier Querier, locker *blobLocker, log *zap.Logger) *cleaner {
+func newCleaner(store storage.Storage, querier Querier, locker *blobLocker, advisory *advisoryLocker, log *zap.Logger) *cleaner {
 	return &cleaner{
-		storage: store,
-		querier: querier,
-		locker:  locker,
-		log:     log.Named("image_cleaner"),
+		storage:  store,
+		querier:  querier,
+		locker:   locker,
+		advisory: advisory,
+		log:      log.Named("image_cleaner"),
 
 		queue:       make(chan []Blob, cleanupQueueSize),
 		retryDelays: []time.Duration{time.Second, 5 * time.Second},
@@ -123,28 +125,32 @@ func (c *cleaner) deleteBlob(ctx context.Context, blob Blob) error {
 	release := c.locker.lock(blob.Hash)
 	defer release()
 
-	exists, err := c.querier.ImageExistsByBlobHash(ctx, blob.Hash)
-	if err != nil {
-		return fmt.Errorf("check image blob references: %w", err)
-	}
-	if exists {
+	// Проверка ссылок и удаление под advisory-локом: очистка не должна
+	// сработать между записью файлов и коммитом images на другой реплике.
+	return c.advisory.withLock(ctx, blob.Hash, c.querier, func(q Querier) error {
+		exists, err := q.ImageExistsByBlobHash(ctx, blob.Hash)
+		if err != nil {
+			return fmt.Errorf("check image blob references: %w", err)
+		}
+		if exists {
+			return nil
+		}
+
+		ext, err := extForMime(blob.Mime)
+		if err != nil {
+			return err
+		}
+
+		if err := c.storage.Delete(ctx, storage.OriginalKey(blob.Hash, ext)); err != nil {
+			return fmt.Errorf("delete original blob: %w", err)
+		}
+
+		if err := c.storage.Delete(ctx, storage.FullKey(blob.Hash, ext)); err != nil {
+			return fmt.Errorf("delete fullscreen blob: %w", err)
+		}
+
 		return nil
-	}
-
-	ext, err := extForMime(blob.Mime)
-	if err != nil {
-		return err
-	}
-
-	if err := c.storage.Delete(ctx, storage.OriginalKey(blob.Hash, ext)); err != nil {
-		return fmt.Errorf("delete original blob: %w", err)
-	}
-
-	if err := c.storage.Delete(ctx, storage.FullKey(blob.Hash, ext)); err != nil {
-		return fmt.Errorf("delete fullscreen blob: %w", err)
-	}
-
-	return nil
+	})
 }
 
 func sleepContext(ctx context.Context, d time.Duration) {

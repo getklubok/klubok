@@ -23,6 +23,7 @@
 | `FEATURE_IP_MASKING_V6_OCTETS`          | Количество сохраняемых групп IPv6 (1..8)                                                                                   | `7`          |
 | `FEATURE_ALLOWED_EMAIL_DOMAINS_ENABLED` | Ограничение регистрации по суффиксам доменов почты (список в `FEATURE_ALLOWED_EMAIL_DOMAINS_LIST`, суффиксы через запятую) | `false`      |
 | `FEATURE_ALLOWED_EMAIL_DOMAINS_LIST`    | Разрешённые суффиксы доменов для регистрации, например `example.com,corp.example.com`                                      | (пусто)      |
+| `FEATURE_WS_FANOUT_ENABLED`             | WebSocket-событий через Redis pub/sub. Нужен только при запуске нескольких реплик, см. [6-replicas.md](6-replicas.md)      | `false`      |
 
 ## Проверки при старте
 
@@ -34,3 +35,4 @@
 - Переменные `MAILER_*` обязательны при `FEATURE_AUTH_EMAIL_ENABLED=true`.
 - При включённой капче обязательны `FEATURE_CAPTCHA_YANDEX_SERVER_KEY` и `FEATURE_CAPTCHA_YANDEX_SITE_KEY`.
 - При включённом ограничении доменов обязателен непустой `FEATURE_ALLOWED_EMAIL_DOMAINS_LIST`.
+- При включённом WS_FANOUT обязателен доступный Redis (`REDIS_ADDR`); недоступность Redis на старте не роняет приложение — realtime-события деградируют с warn в логе.

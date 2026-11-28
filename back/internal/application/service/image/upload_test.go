@@ -135,7 +135,7 @@ func TestService_Upload(t *testing.T) {
 					return sqlc.Image{ID: arg.ID, DiagramID: arg.DiagramID, BlobHash: arg.BlobHash}, nil
 				})
 
-			svc := NewService(querier, store, tt.cfg, zap.NewNop())
+			svc := NewService(querier, store, nil, tt.cfg, zap.NewNop())
 			svc.idFunc = func() string { return "image-id" }
 
 			got, err := svc.Upload(context.Background(), domain.DiagramID("diagram-id"), tt.fileName, bytes.NewReader(file))
@@ -239,7 +239,7 @@ func TestService_Upload_Invalid(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			store := newFakeStorage()
 			querier := mocks.NewQuerierMock(t)
-			svc := NewService(querier, store, tt.cfg, zap.NewNop())
+			svc := NewService(querier, store, nil, tt.cfg, zap.NewNop())
 
 			_, err := svc.Upload(context.Background(), domain.DiagramID("diagram-id"), "image.png", bytes.NewReader(tt.file))
 			require.ErrorIs(t, err, tt.wantErr)
@@ -277,7 +277,7 @@ func TestService_Upload_PutErrors(t *testing.T) {
 			store.putErr = errPut
 
 			querier := mocks.NewQuerierMock(t)
-			svc := NewService(querier, store, Config{
+			svc := NewService(querier, store, nil, Config{
 				MaxFileSizeBytes:    1 << 20,
 				MaxPixels:           testMaxPixels,
 				PreviewMaxSidePx:    20,
@@ -308,7 +308,7 @@ func TestService_Upload_InsertErrorEnqueuesCleanup(t *testing.T) {
 		ImageCreate(mock.Anything, mock.Anything).
 		Return(sqlc.Image{}, errInsert)
 
-	svc := NewService(querier, store, Config{
+	svc := NewService(querier, store, nil, Config{
 		MaxFileSizeBytes:    1 << 20,
 		MaxPixels:           testMaxPixels,
 		PreviewMaxSidePx:    20,
