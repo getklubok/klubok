@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -54,4 +55,44 @@ func TestNewDigitCode(t *testing.T) {
 			assert.Len(t, got, tt.wantLen)
 		})
 	}
+}
+
+// Ограничение длины в fuzz-тестах: генерация строк гигантской длины не нужна,
+// а отрицательная длина вне контракта функции (panic от make).
+const fuzzMaxStringLength = 10000
+
+func FuzzNewString(f *testing.F) {
+	f.Add(0)
+	f.Add(10)
+	f.Add(64)
+
+	f.Fuzz(func(t *testing.T, length int) {
+		if length < 0 || length > fuzzMaxStringLength {
+			return
+		}
+
+		got := NewString(length)
+
+		assert.Len(t, got, length)
+		for _, r := range got {
+			assert.True(t, strings.ContainsRune(charsetString, r),
+				"symbol %q is outside the charset", r)
+		}
+	})
+}
+
+func FuzzNewDigitCode(f *testing.F) {
+	f.Add(uint8(0))
+	f.Add(uint8(1))
+	f.Add(uint8(10))
+
+	f.Fuzz(func(t *testing.T, length uint8) {
+		got := NewDigitCode(int(length))
+
+		assert.Len(t, got, int(length))
+		for _, r := range got {
+			assert.True(t, strings.ContainsRune(charsetDigitCode, r),
+				"symbol %q is not a digit", r)
+		}
+	})
 }

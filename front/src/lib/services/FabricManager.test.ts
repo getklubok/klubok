@@ -204,11 +204,13 @@ vi.mock('fabric/es', () => {
     }
 
     class FabricPolyline {
+        points: { x: number; y: number }[];
         stroke: string;
         strokeWidth: number;
         selectable: boolean;
         evented: boolean;
         constructor(_points: { x: number; y: number }[], options: Record<string, unknown>) {
+            this.points = _points;
             this.stroke = (options.stroke as string) || '';
             this.strokeWidth = (options.strokeWidth as number) || 0;
             this.selectable = (options.selectable as boolean) ?? true;
@@ -282,7 +284,13 @@ vi.mock('fabric/es', () => {
     }
 
     const util = {
-        transformPoint: vi.fn((point: FabricPoint, _matrix: unknown) => point),
+        // Реально применяет аффинную матрицу [a, b, c, d, e, f], чтобы геометрия
+        // пересечений учитывала переносы из calcTransformMatrix в тестах
+        transformPoint: vi.fn((point: FabricPoint, matrix?: number[]) => {
+            if (!matrix) return point;
+            const [a, b, c, d, e, f] = matrix;
+            return new FabricPoint(a * point.x + c * point.y + e, b * point.x + d * point.y + f);
+        }),
         radiansToDegrees: (radians: number) => (radians * 180) / Math.PI,
     };
 
@@ -375,11 +383,16 @@ function makeImageMock(width: number, height: number) {
     return { width, height, left: 0, top: 0, scaleX: 1, scaleY: 1, set: mockShapeSet };
 }
 
-function makeRectMock() {
+function makeRectMock(overrides: Record<string, unknown> = {}) {
     return {
         type: 'rect',
+        width: 80,
+        height: 60,
+        left: 0,
+        top: 0,
         getBoundingRect: mockGetBoundingRect,
         set: mockShapeSet,
+        ...overrides,
     };
 }
 
@@ -389,6 +402,8 @@ function makeEllipseMock(overrides: Record<string, unknown> = {}) {
         rx: 50,
         ry: 50,
         width: 100,
+        height: 100,
+        set: mockShapeSet,
         ...overrides,
     };
 }
@@ -402,8 +417,14 @@ function makePolygonMock(overrides: Record<string, unknown> = {}) {
             { x: 0, y: 50 },
             { x: -50, y: 0 },
         ],
+        set: mockShapeSet,
         ...overrides,
     };
+}
+
+// Объекты, переданные конструктору FabricGroup (мок сохраняет их как createdObjects)
+function createdObjectsOf(group: FabricGroup): unknown[] {
+    return (group as unknown as { createdObjects: unknown[] }).createdObjects;
 }
 
 describe('FabricManager', () => {
@@ -454,6 +475,16 @@ describe('FabricManager', () => {
 
             expect(group).toBeInstanceOf(FabricGroup);
             expect(group.name).toBe('shape-1');
+            // Ромб строится как полигон по половинам ширины/высоты (80×60)
+            expect(createdObjectsOf(group)[0]).toMatchObject({
+                type: 'polygon',
+                points: [
+                    { x: 0, y: -30 },
+                    { x: 40, y: 0 },
+                    { x: 0, y: 30 },
+                    { x: -40, y: 0 },
+                ],
+            });
         });
 
         it('должен создавать text с правильными параметрами', () => {
@@ -580,7 +611,8 @@ describe('FabricManager', () => {
             const element = makeShapeElement({ text: '' });
             const group = fabricManager.createShape(element);
 
-            expect(group).toBeInstanceOf(FabricGroup);
+            // createdObjects = [фигура, текст] — текст получает значение по умолчанию
+            expect(createdObjectsOf(group)[1]).toMatchObject({ text: 'Текст' });
         });
 
         it('должен устанавливать масштаб текста компенсирующим групповой', () => {
@@ -605,6 +637,14 @@ describe('FabricManager', () => {
         });
     });
 
+    // createdObjects соединения = [линия, стрелка]; проверяем реальную геометрию
+    function connectionParts(connection: FabricGroup) {
+        const objects = createdObjectsOf(connection);
+        const line = objects[0] as { points: { x: number; y: number }[] };
+        const arrow = objects[1] as { left: number; top: number; angle: number };
+        return { line, arrow };
+    }
+
     describe('createConnection', () => {
         it('должен создавать соединение между двумя элементами', () => {
             const fromElement = makeMockGroup({ left: 0, top: 0 });
@@ -612,15 +652,24 @@ describe('FabricManager', () => {
 
             mockGetCenterPoint.mockReturnValueOnce(new FabricPoint(0, 0)).mockReturnValueOnce(new FabricPoint(200, 0));
 
-            mockGetObjects.mockReturnValueOnce([makeRectMock()]).mockReturnValueOnce([makeRectMock()]);
-
-            mockGetBoundingRect.mockReturnValue({ left: -40, top: -30, width: 80, height: 60 });
+            // getObjects вызывается дважды на каждый элемент (тип + объект),
+            // поэтому возвращаем массив постоянно, а не через mockReturnValueOnce
+            mockGetObjects.mockReturnValue([makeRectMock()]);
+            // Матрицы трансформации: from в (0,0), to в (200,0)
+            Object.defineProperty(fromElement, 'calcTransformMatrix', { value: vi.fn(() => [1, 0, 0, 1, 0, 0]) });
+            Object.defineProperty(toElement, 'calcTransformMatrix', { value: vi.fn(() => [1, 0, 0, 1, 200, 0]) });
 
             const connection = fabricManager.createConnection(fromElement, toElement);
 
-            expect(connection).toBeInstanceOf(FabricGroup);
-            expect(connection.selectable).toBe(true);
-            expect(connection.evented).toBe(true);
+            // Прямоугольники 80×60 с центрами в (0,0) и (200,0):
+            // линии выходят из правой грани (40,0) и левой грани (160,0),
+            // конец линии смещён на половину стрелки (5px)
+            const { line, arrow } = connectionParts(connection);
+            expect(line.points).toEqual([
+                { x: 40, y: 0 },
+                { x: 155, y: 0 },
+            ]);
+            expect(arrow).toMatchObject({ left: 155, top: 0, angle: 90 });
         });
 
         it('должен создавать соединение для кругов', () => {
@@ -629,11 +678,18 @@ describe('FabricManager', () => {
 
             mockGetCenterPoint.mockReturnValueOnce(new FabricPoint(0, 0)).mockReturnValueOnce(new FabricPoint(200, 0));
 
-            mockGetObjects.mockReturnValueOnce([makeEllipseMock()]).mockReturnValueOnce([makeEllipseMock()]);
+            // getObjects вызывается дважды на каждый элемент (тип + объект)
+            mockGetObjects.mockReturnValue([makeEllipseMock()]);
 
             const connection = fabricManager.createConnection(fromElement, toElement);
 
-            expect(connection).toBeInstanceOf(FabricGroup);
+            // Радиус 50: пересечение с границей круга в (50,0) и (150,0)
+            const { line, arrow } = connectionParts(connection);
+            expect(line.points).toEqual([
+                { x: 50, y: 0 },
+                { x: 145, y: 0 },
+            ]);
+            expect(arrow).toMatchObject({ left: 145, top: 0, angle: 90 });
         });
 
         it('должен создавать соединение для полигонов (ромбов)', () => {
@@ -642,11 +698,21 @@ describe('FabricManager', () => {
 
             mockGetCenterPoint.mockReturnValueOnce(new FabricPoint(0, 0)).mockReturnValueOnce(new FabricPoint(200, 0));
 
-            mockGetObjects.mockReturnValueOnce([makePolygonMock()]).mockReturnValueOnce([makePolygonMock()]);
+            // getObjects вызывается дважды на каждый элемент (тип + объект)
+            mockGetObjects.mockReturnValue([makePolygonMock()]);
+            // Матрицы трансформации: from в (0,0), to в (200,0)
+            Object.defineProperty(fromElement, 'calcTransformMatrix', { value: vi.fn(() => [1, 0, 0, 1, 0, 0]) });
+            Object.defineProperty(toElement, 'calcTransformMatrix', { value: vi.fn(() => [1, 0, 0, 1, 200, 0]) });
 
             const connection = fabricManager.createConnection(fromElement, toElement);
 
-            expect(connection).toBeInstanceOf(FabricGroup);
+            // Вершина ромба (50,0) — точка пересечения луча с границей
+            const { line, arrow } = connectionParts(connection);
+            expect(line.points).toEqual([
+                { x: 50, y: 0 },
+                { x: 145, y: 0 },
+            ]);
+            expect(arrow).toMatchObject({ left: 145, top: 0, angle: 90 });
         });
 
         it('должен использовать fallback если нет пересечения с полигоном', () => {
@@ -659,7 +725,12 @@ describe('FabricManager', () => {
 
             const connection = fabricManager.createConnection(fromElement, toElement);
 
-            expect(connection).toBeInstanceOf(FabricGroup);
+            // Центры совпадают — пересечения нет, fallback даёт середину (0,0)
+            const { line } = connectionParts(connection);
+            expect(line.points).toEqual([
+                { x: 0, y: 0 },
+                { x: -5, y: 0 },
+            ]);
         });
     });
 
@@ -684,7 +755,8 @@ describe('FabricManager', () => {
 
             const group = fabricManager.createRemoteCursor(cursor);
 
-            expect(group).toBeInstanceOf(FabricGroup);
+            // createdObjects = [круг, текст, указатель] — текст получает верхнюю первую букву
+            expect(createdObjectsOf(group)[1]).toMatchObject({ text: 'B' });
         });
 
         it('должен использовать "?" если имя пользователя отсутствует', () => {
@@ -694,7 +766,7 @@ describe('FabricManager', () => {
 
             const group = fabricManager.createRemoteCursor(cursor);
 
-            expect(group).toBeInstanceOf(FabricGroup);
+            expect(createdObjectsOf(group)[1]).toMatchObject({ text: '?' });
         });
 
         it('должен работать с undefined userName', () => {
@@ -704,7 +776,7 @@ describe('FabricManager', () => {
 
             const group = fabricManager.createRemoteCursor(cursor);
 
-            expect(group).toBeInstanceOf(FabricGroup);
+            expect(createdObjectsOf(group)[1]).toMatchObject({ text: '?' });
         });
     });
 
@@ -715,13 +787,19 @@ describe('FabricManager', () => {
 
             mockGetCenterPoint.mockReturnValueOnce(new FabricPoint(0, 0)).mockReturnValueOnce(new FabricPoint(100, 0));
 
-            mockGetObjects.mockReturnValueOnce([makeRectMock()]).mockReturnValueOnce([makeRectMock()]);
-
-            mockGetBoundingRect.mockReturnValue({ left: -40, top: -30, width: 80, height: 60 });
+            mockGetObjects.mockReturnValue([makeRectMock()]);
+            Object.defineProperty(fromElement, 'calcTransformMatrix', { value: vi.fn(() => [1, 0, 0, 1, 0, 0]) });
+            Object.defineProperty(toElement, 'calcTransformMatrix', { value: vi.fn(() => [1, 0, 0, 1, 100, 0]) });
 
             const connection = fabricManager.createConnection(fromElement, toElement);
 
-            expect(connection).toBeInstanceOf(FabricGroup);
+            // Прямоугольники пересекаются отрезком (40,0)→(60,0) — оба конца на гранях
+            const { line, arrow } = connectionParts(connection);
+            expect(line.points).toEqual([
+                { x: 40, y: 0 },
+                { x: 55, y: 0 },
+            ]);
+            expect(arrow).toMatchObject({ left: 55, top: 0 });
         });
     });
 
@@ -732,13 +810,18 @@ describe('FabricManager', () => {
 
             mockGetCenterPoint.mockReturnValueOnce(new FabricPoint(0, 0)).mockReturnValueOnce(new FabricPoint(200, 0));
 
-            mockGetObjects.mockReturnValueOnce([makeRectMock()]).mockReturnValueOnce([makeRectMock()]);
-
-            mockGetBoundingRect.mockReturnValue({ left: -40, top: -30, width: 80, height: 60 });
+            mockGetObjects.mockReturnValue([makeRectMock()]);
+            Object.defineProperty(fromElement, 'calcTransformMatrix', { value: vi.fn(() => [1, 0, 0, 1, 0, 0]) });
+            Object.defineProperty(toElement, 'calcTransformMatrix', { value: vi.fn(() => [1, 0, 0, 1, 200, 0]) });
 
             const connection = fabricManager.createConnection(fromElement, toElement);
 
-            expect(connection).toBeInstanceOf(FabricGroup);
+            // Луч вправо: выход из правой грани (40,0), вход в левую грань (160,0)
+            const { line } = connectionParts(connection);
+            expect(line.points).toEqual([
+                { x: 40, y: 0 },
+                { x: 155, y: 0 },
+            ]);
         });
 
         it('должен работать когда луч направлен вниз', () => {
@@ -747,13 +830,21 @@ describe('FabricManager', () => {
 
             mockGetCenterPoint.mockReturnValueOnce(new FabricPoint(0, 0)).mockReturnValueOnce(new FabricPoint(0, 200));
 
-            mockGetObjects.mockReturnValueOnce([makeRectMock()]).mockReturnValueOnce([makeRectMock()]);
-
-            mockGetBoundingRect.mockReturnValue({ left: -40, top: -30, width: 80, height: 60 });
+            mockGetObjects.mockReturnValue([makeRectMock()]);
+            Object.defineProperty(fromElement, 'calcTransformMatrix', { value: vi.fn(() => [1, 0, 0, 1, 0, 0]) });
+            Object.defineProperty(toElement, 'calcTransformMatrix', { value: vi.fn(() => [1, 0, 0, 1, 0, 200]) });
 
             const connection = fabricManager.createConnection(fromElement, toElement);
 
-            expect(connection).toBeInstanceOf(FabricGroup);
+            // Луч вниз: выход из нижней грани (0,30), вход в верхнюю грань (0,170);
+            // линия укорачивается на половину стрелки (5px) по направлению луча
+            const { line, arrow } = connectionParts(connection);
+            expect(line.points[0]).toEqual({ x: 0, y: 30 });
+            expect(line.points[1].x).toBeCloseTo(0);
+            expect(line.points[1].y).toBeCloseTo(165);
+            expect(arrow.top).toBeCloseTo(165);
+            expect(arrow.left).toBeCloseTo(0);
+            expect(arrow.angle).toBeCloseTo(180);
         });
 
         it('должен использовать fallback когда нет пересечения', () => {
@@ -764,11 +855,14 @@ describe('FabricManager', () => {
 
             mockGetObjects.mockReturnValueOnce([makeRectMock()]).mockReturnValueOnce([makeRectMock()]);
 
-            mockGetBoundingRect.mockReturnValue({ left: -40, top: -30, width: 80, height: 60 });
-
             const connection = fabricManager.createConnection(fromElement, toElement);
 
-            expect(connection).toBeInstanceOf(FabricGroup);
+            // Центры совпадают — пересечения нет, fallback даёт середину (0,0)
+            const { line } = connectionParts(connection);
+            expect(line.points).toEqual([
+                { x: 0, y: 0 },
+                { x: -5, y: 0 },
+            ]);
         });
     });
 
@@ -779,26 +873,35 @@ describe('FabricManager', () => {
 
             mockGetCenterPoint.mockReturnValueOnce(new FabricPoint(0, 0)).mockReturnValueOnce(new FabricPoint(200, 0));
 
-            mockGetObjects.mockReturnValueOnce([makeEllipseMock()]).mockReturnValueOnce([makeEllipseMock()]);
+            // getObjects вызывается дважды на каждый элемент (тип + объект)
+            mockGetObjects.mockReturnValue([makeEllipseMock()]);
 
             const connection = fabricManager.createConnection(fromElement, toElement);
 
-            expect(connection).toBeInstanceOf(FabricGroup);
+            // Радиус 50: точки на границе кругов (50,0) и (150,0)
+            const { line } = connectionParts(connection);
+            expect(line.points).toEqual([
+                { x: 50, y: 0 },
+                { x: 145, y: 0 },
+            ]);
         });
 
-        it('должен использовать width/2 если radius не задан', () => {
+        it('должен использовать width/2 и height/2 как радиусы если rx/ry не заданы', () => {
             const fromElement = makeMockGroup({ left: 0, top: 0 });
             const toElement = makeMockGroup({ left: 200, top: 0 });
 
             mockGetCenterPoint.mockReturnValueOnce(new FabricPoint(0, 0)).mockReturnValueOnce(new FabricPoint(200, 0));
 
-            mockGetObjects
-                .mockReturnValueOnce([makeEllipseMock({ rx: undefined, ry: undefined, width: 100 })])
-                .mockReturnValueOnce([makeEllipseMock({ rx: undefined, ry: undefined, width: 100 })]);
+            mockGetObjects.mockReturnValue([makeEllipseMock({ rx: undefined, ry: undefined })]);
 
             const connection = fabricManager.createConnection(fromElement, toElement);
 
-            expect(connection).toBeInstanceOf(FabricGroup);
+            // Fallback-радиусы 100/2 = 50: пересечение в (50,0), без NaN
+            const { line } = connectionParts(connection);
+            expect(line.points).toEqual([
+                { x: 50, y: 0 },
+                { x: 145, y: 0 },
+            ]);
         });
 
         it('должен учитывать масштаб круга', () => {
@@ -810,11 +913,17 @@ describe('FabricManager', () => {
 
             mockGetCenterPoint.mockReturnValueOnce(new FabricPoint(0, 0)).mockReturnValueOnce(new FabricPoint(200, 0));
 
-            mockGetObjects.mockReturnValueOnce([makeEllipseMock()]).mockReturnValueOnce([makeEllipseMock()]);
+            // getObjects вызывается дважды на каждый элемент (тип + объект)
+            mockGetObjects.mockReturnValue([makeEllipseMock()]);
 
             const connection = fabricManager.createConnection(fromElement, toElement);
 
-            expect(connection).toBeInstanceOf(FabricGroup);
+            // Эффективный радиус 50*2 = 100: пересечение в (100,0)
+            const { line } = connectionParts(connection);
+            expect(line.points).toEqual([
+                { x: 100, y: 0 },
+                { x: 145, y: 0 },
+            ]);
         });
     });
 
@@ -845,6 +954,7 @@ describe('FabricManager', () => {
             const group = fabricManager.createShape(element);
 
             expect(group).toBeInstanceOf(FabricGroup);
+            expect(createdObjectsOf(group)[0]).toMatchObject({ width: 0, height: 0 });
         });
 
         it('должен обрабатывать элемент с большой толщиной обводки', () => {
@@ -852,6 +962,7 @@ describe('FabricManager', () => {
             const group = fabricManager.createShape(element);
 
             expect(group).toBeInstanceOf(FabricGroup);
+            expect(createdObjectsOf(group)[0]).toMatchObject({ strokeWidth: 10 });
         });
     });
 

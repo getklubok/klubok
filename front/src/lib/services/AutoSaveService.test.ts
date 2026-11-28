@@ -184,29 +184,46 @@ describe('AutoSaveService', () => {
             expect(deps.updateSyncStatus).not.toHaveBeenCalled();
         });
 
-        it('устанавливает статус saving и запускает таймер', () => {
+        it('устанавливает статус saving и запускает таймер', async () => {
             const deps = makeDeps();
             const service = new AutoSaveService(deps);
             service.setDiagramId('d1');
 
             service.triggerAutoSave();
 
-            expect(deps.updateSyncStatus).toHaveBeenCalledTimes(1);
+            // updateSyncStatus получает функцию, переводящую статус в saving
+            const updateSyncStatus = deps.updateSyncStatus as ReturnType<typeof vi.fn>;
+            expect(updateSyncStatus).toHaveBeenCalledWith(expect.any(Function));
+            const statusFn = updateSyncStatus.mock.calls[0][0];
+            expect(statusFn('idle')).toBe('saving');
+            expect(statusFn('saving')).toBe('saving');
+
+            // Таймер действительно запущен — по истечении debounce выполняется performSave
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(deps.setSyncStatus).toHaveBeenCalledWith('saved');
         });
 
-        it('сбрасывает предыдущий таймер при повторном вызове', () => {
+        it('сбрасывает предыдущий таймер при повторном вызове', async () => {
+            const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
             const deps = makeDeps({
                 getShapes: () => [makeShape({ id: 's1' })],
                 getConnections: () => [],
             });
             const service = new AutoSaveService(deps);
             service.setDiagramId('d1');
+            service.setInitialState([], []);
 
             service.triggerAutoSave();
             service.triggerAutoSave();
 
-            // Таймер сброшен и установлен заново — updateSyncStatus вызывается дважды
+            // updateSyncStatus вызывается дважды (по одному на каждый triggerAutoSave)
             expect(deps.updateSyncStatus).toHaveBeenCalledTimes(2);
+
+            // Оба таймера истекают в один момент: если предыдущий не был сброшен,
+            // performSave выполнится дважды и shapeBatchUpsert будет вызван два раза
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(deps.shapeBatchUpsert).toHaveBeenCalledTimes(1);
+            consoleLog.mockRestore();
         });
     });
 
@@ -247,7 +264,7 @@ describe('AutoSaveService', () => {
             expect(deps.shapeDelete).toHaveBeenCalledWith('d1', 'deleted');
         });
 
-        it('вызывает connectionUpsert для новых связей', async () => {
+        it('вызывает connectionBatchUpsert для новых связей', async () => {
             const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
             const fabricConn = {
                 fromElement: { name: 'a' } as unknown as Connection['fromElement'],
@@ -299,7 +316,8 @@ describe('AutoSaveService', () => {
             service.triggerAutoSave();
             await vi.advanceTimersByTimeAsync(2000);
 
-            expect(deps.shapeUpsert).not.toHaveBeenCalled();
+            expect(deps.shapeBatchUpsert).not.toHaveBeenCalled();
+            expect(deps.connectionBatchUpsert).not.toHaveBeenCalled();
             expect(deps.setSyncStatus).toHaveBeenCalledWith('saved');
         });
 
@@ -339,7 +357,7 @@ describe('AutoSaveService', () => {
             await vi.advanceTimersByTimeAsync(2000);
 
             // Нет валидных connections → нет операций → saved без API вызовов
-            expect(deps.connectionUpsert).not.toHaveBeenCalled();
+            expect(deps.connectionBatchUpsert).not.toHaveBeenCalled();
             expect(deps.setSyncStatus).toHaveBeenCalledWith('saved');
         });
     });

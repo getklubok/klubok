@@ -32,7 +32,6 @@ func TestImage_ImageUpload(t *testing.T) {
 		ctx     func() context.Context
 		handler func(t *testing.T) *Image
 		want    oas.ImageUploadRes
-		wantErr bool
 	}{
 		{
 			name: "Success",
@@ -146,7 +145,7 @@ func TestImage_ImageUpload(t *testing.T) {
 			want: &oas.ImageUploadForbidden{},
 		},
 		{
-			name: "Empty file",
+			name: "No file attached",
 			req:  &oas.ImageUploadReq{},
 			ctx:  claimsContext,
 			handler: func(t *testing.T) *Image {
@@ -219,12 +218,6 @@ func TestImage_ImageUpload(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := tt.handler(t).ImageUpload(tt.ctx(), tt.req, oas.ImageUploadParams{DiagramId: oas.Ulid(diagramID)})
-
-			if tt.wantErr {
-				require.Error(t, err)
-
-				return
-			}
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)

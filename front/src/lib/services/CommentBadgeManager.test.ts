@@ -130,10 +130,15 @@ describe('CommentBadgeManager', () => {
         it('ничего не делает если canvas не задан', () => {
             const deps = makeDeps();
             const manager = new CommentBadgeManager(deps);
+            const nameGetter = vi.fn(() => 'shape-1');
+            const shape = {} as import('fabric/es').Group;
+            Object.defineProperty(shape, 'name', { get: nameGetter });
 
-            manager.updatePosition(makeShape());
+            manager.updatePosition(shape);
 
-            expect(true).toBe(true);
+            // Ранний возврат: до поиска badge по name дело не доходит
+            expect(nameGetter).not.toHaveBeenCalled();
+            expect(deps.createBadge).not.toHaveBeenCalled();
         });
 
         it('обновляет позицию badge если он существует', () => {
@@ -147,9 +152,14 @@ describe('CommentBadgeManager', () => {
             const shape = makeShape();
 
             manager.upsert(shape, 1, false);
+            const badgeSet = badge.set as unknown as ReturnType<typeof vi.fn>;
+            badgeSet.mockClear();
+
             manager.updatePosition(shape);
 
-            expect(badge.set).toHaveBeenCalled();
+            // rect: offsetX = 100/2 - 10 + 20 = 60, offsetY = -100/2 + 10 - 20 = -60 → (160, 40)
+            expect(badgeSet).toHaveBeenCalledTimes(1);
+            expect(badgeSet).toHaveBeenCalledWith({ left: 160, top: 40 });
             expect(canvas.requestRenderAll).toHaveBeenCalled();
         });
 
@@ -169,10 +179,14 @@ describe('CommentBadgeManager', () => {
         it('ничего не делает если canvas не задан', () => {
             const deps = makeDeps();
             const manager = new CommentBadgeManager(deps);
+            const nameGetter = vi.fn(() => 'shape-1');
+            const shape = {} as import('fabric/es').Group;
+            Object.defineProperty(shape, 'name', { get: nameGetter });
 
-            manager.remove(makeShape());
+            manager.remove(shape);
 
-            expect(true).toBe(true);
+            // Ранний возврат: до поиска badge по name дело не доходит
+            expect(nameGetter).not.toHaveBeenCalled();
         });
 
         it('удаляет badge с canvas', () => {
@@ -210,16 +224,23 @@ describe('CommentBadgeManager', () => {
                 createBadge: vi.fn().mockReturnValue(badge),
             });
             const manager = new CommentBadgeManager(deps);
-            const canvas = makeCanvas();
-            manager.setCanvas(canvas);
+            const canvasA = makeCanvas();
+            manager.setCanvas(canvasA);
 
             const shape = makeShape();
             manager.upsert(shape, 1, false);
 
-            manager.setCanvas(makeCanvas());
+            const canvasB = makeCanvas();
+            manager.setCanvas(canvasB);
 
+            // Карта badges очищена: remove не находит badge ни на одном canvas
             manager.remove(shape);
-            expect(canvas.remove).not.toHaveBeenCalled();
+            expect(canvasA.remove).not.toHaveBeenCalled();
+            expect(canvasB.remove).not.toHaveBeenCalled();
+
+            // Повторный upsert создаёт badge заново
+            manager.upsert(shape, 1, false);
+            expect(deps.createBadge).toHaveBeenCalledTimes(2);
         });
     });
 });

@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -138,6 +139,42 @@ func TestMetrics_HTTPRequestDurationSecondsObserve(t *testing.T) {
 	}
 }
 
+func TestMetrics_HTTPRequestsTotal_CountsPerLabels(t *testing.T) {
+	m := New(zap.NewNop(), nil, nil, nil)
+
+	m.HTTPRequestsTotalInc("GET", "/api/users", "200")
+	m.HTTPRequestsTotalInc("GET", "/api/users", "200")
+	m.HTTPRequestsTotalInc("POST", "/api/users", "201")
+
+	assert.InDelta(t, 2.0,
+		gatherCounterValue(t, m.HTTPRequestsTotal, "GET", "/api/users", "200"), 0)
+	assert.InDelta(t, 1.0,
+		gatherCounterValue(t, m.HTTPRequestsTotal, "POST", "/api/users", "201"), 0)
+}
+
+func TestMetrics_HTTPRequestsCurrent_IncDec(t *testing.T) {
+	m := New(zap.NewNop(), nil, nil, nil)
+
+	m.HTTPRequestsCurrentInc()
+	m.HTTPRequestsCurrentInc()
+	_, v := gatherGauge(t, m.HTTPRequestsCurrent)
+	assert.InDelta(t, 2.0, v, 0)
+
+	m.HTTPRequestsCurrentDec()
+	_, v = gatherGauge(t, m.HTTPRequestsCurrent)
+	assert.InDelta(t, 1.0, v, 0)
+}
+
+func TestMetrics_HTTPRequestDurationSecondsObserve_Records(t *testing.T) {
+	m := New(zap.NewNop(), nil, nil, nil)
+
+	m.HTTPRequestDurationSecondsObserve("GET", "/api/users", 0.5)
+
+	count, sum := gatherHistogram(t, m.HTTPRequestDurationSeconds)
+	assert.Equal(t, uint64(1), count)
+	assert.InDelta(t, 0.5, sum, 0.0001)
+}
+
 func TestMetrics_EmailChannelSize(t *testing.T) {
 	tests := []struct {
 		name string
@@ -252,6 +289,49 @@ func gatherGauge(t *testing.T, gauge prometheus.Collector) (string, float64) {
 	require.Len(t, mfs[0].GetMetric(), 1)
 
 	return mfs[0].GetName(), mfs[0].GetMetric()[0].GetGauge().GetValue()
+}
+
+func gatherHistogram(t *testing.T, h prometheus.Collector) (uint64, float64) {
+	t.Helper()
+
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(h)
+
+	mfs, err := reg.Gather()
+	require.NoError(t, err)
+	require.Len(t, mfs, 1)
+	require.Len(t, mfs[0].GetMetric(), 1)
+
+	hist := mfs[0].GetMetric()[0].GetHistogram()
+
+	return hist.GetSampleCount(), hist.GetSampleSum()
+}
+
+// gatherCounterValue возвращает значение counter'а vec с заданными метками.
+func gatherCounterValue(t *testing.T, vec *prometheus.CounterVec, labelValues ...string) float64 {
+	t.Helper()
+
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(vec)
+
+	mfs, err := reg.Gather()
+	require.NoError(t, err)
+	require.Len(t, mfs, 1)
+
+	for _, metric := range mfs[0].GetMetric() {
+		values := make([]string, 0, len(metric.GetLabel()))
+		for _, l := range metric.GetLabel() {
+			values = append(values, l.GetValue())
+		}
+
+		if slices.Equal(values, labelValues) {
+			return metric.GetCounter().GetValue()
+		}
+	}
+
+	t.Fatalf("counter with labels %v not found", labelValues)
+
+	return 0
 }
 
 func TestMetrics_HTTPRequestsCurrentIncDec(t *testing.T) {

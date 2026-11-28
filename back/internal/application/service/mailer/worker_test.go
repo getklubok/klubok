@@ -3,6 +3,7 @@ package mailer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -162,7 +163,7 @@ func TestWorker_RespectsInterval(t *testing.T) {
 	firstTime, ok := firstCallTime.Load().(time.Time)
 	require.True(t, ok, "first call timestamp should be set")
 	elapsed := time.Since(firstTime)
-	assert.GreaterOrEqual(t, elapsed, interval/2,
+	assert.GreaterOrEqual(t, elapsed, interval,
 		"worker did not respect interval between sends")
 }
 
@@ -172,35 +173,34 @@ func TestWorker_RespectsInterval(t *testing.T) {
 
 func TestWorker_StopViaContextCancellation(t *testing.T) {
 	client := mocks.NewMailClientMock(t)
-	ch := make(chan EmailTask, 10)
+	ch := make(chan EmailTask, 4)
 
-	// The mock should never be called because we cancel before sending.
-	client.EXPECT().
-		DialAndSendWithContext(mock.Anything, mock.Anything).
-		Maybe()
-
+	// Strict mock without EXPECT: any DialAndSendWithContext call fails the test.
 	worker := newTestWorker(client, ch, time.Microsecond)
 	ctx, cancel := context.WithCancel(t.Context())
 	worker.Start(ctx)
-	cancel() // cancel immediately
+	cancel()
 
-	// Give the goroutine time to notice the cancellation.
-	time.Sleep(100 * time.Millisecond)
-
-	// Worker should have exited; this send should block because nothing reads.
+	// The goroutine must notice the parent context cancellation and exit.
 	select {
-	case ch <- EmailTask{
-		Recipients: []string{"user@example.com"},
-		Subject:    "Should not send",
-		Template:   TemplateAuthCode,
-		Data:       map[string]any{"code": "000", "timeString": "5 минут"},
-	}:
-		// channel accepted – worker may have been still running
-	default:
-		// channel full – expected if worker exited and nobody reads
+	case <-worker.done:
+	case <-time.After(testTimeout):
+		t.Fatal("worker did not exit after context cancellation")
 	}
 
-	assert.NotNil(t, worker)
+	// The goroutine has exited: tasks pushed into the buffer must stay
+	// unconsumed and no email must be sent.
+	for i := range 3 {
+		mustSendTask(t, ch, EmailTask{
+			Recipients: []string{"user@example.com"},
+			Subject:    fmt.Sprintf("Should not send %d", i),
+			Template:   TemplateAuthCode,
+			Data:       map[string]any{"code": "000", "timeString": "5 минут"},
+		})
+	}
+
+	assert.Len(t, ch, 3, "exited worker must not consume tasks")
+	assert.Empty(t, client.Calls, "exited worker must not send emails")
 }
 
 // ---------------------------------------------------------------------------
@@ -237,9 +237,20 @@ func TestWorker_StopViaStop(t *testing.T) {
 		t.Fatal("timed out waiting for send")
 	}
 
+	// Stop must block until the worker goroutine has exited.
 	worker.Stop()
-	// After Stop the worker has exited; no deadlock expected.
-	time.Sleep(50 * time.Millisecond)
+
+	// The goroutine has exited: a pushed task must stay unconsumed and
+	// no second email must be sent (the mock allows only one call).
+	mustSendTask(t, ch, EmailTask{
+		Recipients: []string{"user@example.com"},
+		Subject:    "Should not send after stop",
+		Template:   TemplateAuthCode,
+		Data:       map[string]any{"code": "000", "timeString": "5 минут"},
+	})
+
+	assert.Len(t, ch, 1, "exited worker must not consume tasks")
+	assert.Len(t, client.Calls, 1, "exited worker must not send emails")
 }
 
 // ---------------------------------------------------------------------------
@@ -276,11 +287,19 @@ func TestWorker_ChannelClosed(t *testing.T) {
 		t.Fatal("timed out waiting for send")
 	}
 
-	// Close the channel – the worker should exit its loop.
+	// Close the channel – the worker must exit its loop on the closed channel
+	// without any explicit cancellation.
 	close(ch)
-	time.Sleep(50 * time.Millisecond)
 
-	assert.NotNil(t, worker)
+	select {
+	case <-worker.done:
+	case <-time.After(testTimeout):
+		t.Fatal("worker did not exit after the channel was closed")
+	}
+
+	worker.Stop() // must return immediately: the goroutine has already exited
+
+	assert.Len(t, client.Calls, 1, "worker must send exactly one email before exit")
 }
 
 // ---------------------------------------------------------------------------
@@ -352,13 +371,21 @@ func TestWorker_SendWithTimeout_RespectsDeadline(t *testing.T) {
 	client := mocks.NewMailClientMock(t)
 	ch := make(chan EmailTask, 1)
 
-	// We capture the context passed to DialAndSendWithContext via a Run callback.
-	callCtxCh := make(chan context.Context, 1)
+	// Capture the send deadline and call time via a Run callback.
+	type callInfo struct {
+		deadline    time.Time
+		hasDeadline bool
+		when        time.Time
+	}
+
+	callCh := make(chan callInfo, 1)
 	client.EXPECT().
 		DialAndSendWithContext(mock.Anything, mock.Anything).
 		Run(func(ctx context.Context, _ ...*mail.Msg) {
+			deadline, hasDeadline := ctx.Deadline()
+
 			select {
-			case callCtxCh <- ctx:
+			case callCh <- callInfo{deadline: deadline, hasDeadline: hasDeadline, when: time.Now()}:
 			default:
 			}
 		}).
@@ -376,20 +403,25 @@ func TestWorker_SendWithTimeout_RespectsDeadline(t *testing.T) {
 		Data:       map[string]any{"code": "slow", "timeString": "5 минут"},
 	})
 
-	// Receive the context from the callback.
-	var callCtx context.Context
+	// Receive the call info from the callback.
+	var info callInfo
 	select {
-	case callCtx = <-callCtxCh:
+	case info = <-callCh:
 	case <-time.After(testTimeout):
 		t.Fatal("timed out waiting for DialAndSendWithContext call")
 	}
 
-	deadline, hasDeadline := callCtx.Deadline()
-	assert.True(t, hasDeadline, "expected a deadline on the context passed to Send")
-	assert.WithinDuration(t,
-		time.Now().Add(defaultTimeout), deadline,
-		defaultTimeout,
-		"deadline should be roughly %s from now", defaultTimeout)
+	require.True(t, info.hasDeadline, "expected a deadline on the context passed to Send")
+
+	// The deadline is set as callStart + defaultTimeout; anything noticeably
+	// shorter or longer means the send timeout is wrong.
+	sendTimeout := info.deadline.Sub(info.when)
+	assert.GreaterOrEqual(t, sendTimeout, time.Duration(0),
+		"deadline must not be in the past relative to the send call")
+	assert.LessOrEqual(t, sendTimeout, defaultTimeout,
+		"send deadline must not exceed %s", defaultTimeout)
+	assert.GreaterOrEqual(t, sendTimeout, defaultTimeout-100*time.Millisecond,
+		"send deadline must be close to %s", defaultTimeout)
 }
 
 // ---------------------------------------------------------------------------
@@ -400,22 +432,25 @@ func TestWorker_DoubleStartStop(t *testing.T) {
 	client := mocks.NewMailClientMock(t)
 	ch := make(chan EmailTask, 10)
 
-	// Mock accepts any calls.
-	client.EXPECT().
-		DialAndSendWithContext(mock.Anything, mock.Anything).
-		Return(nil).
-		Maybe()
-
+	// Strict mock without EXPECT: no email must be sent, since no task is
+	// ever pushed into the channel.
 	worker := newTestWorker(client, ch, time.Microsecond)
 
-	// Calling Start twice should not panic (only last cancel takes effect).
+	// The second Start must stop the first goroutine (no leak), and both
+	// Stop calls must complete without panic or deadlock.
 	worker.Start(t.Context())
-	worker.Start(t.Context()) // second start overrides the cancel
+	worker.Start(t.Context())
 
 	worker.Stop()
 	worker.Stop() // second stop is a no-op
 
-	assert.NotNil(t, worker)
+	select {
+	case <-worker.done:
+	default:
+		t.Fatal("worker goroutine has not exited after Stop")
+	}
+
+	assert.Empty(t, client.Calls, "worker must not send emails")
 }
 
 // ---------------------------------------------------------------------------
@@ -454,8 +489,20 @@ func TestWorker_IntervalCancellation(t *testing.T) {
 		t.Fatal("expected first send to complete")
 	}
 
-	// Now stop – this should interrupt the interval wait.
-	worker.Stop()
-	time.Sleep(50 * time.Millisecond)
-	assert.NotNil(t, worker)
+	// Now stop – this must interrupt the interval wait: Stop blocks until the
+	// goroutine exits, so if the worker ignored ctx.Done() while waiting for
+	// the interval, Stop would hang for the whole interval.
+	stopped := make(chan struct{})
+	go func() {
+		worker.Stop()
+		close(stopped)
+	}()
+
+	select {
+	case <-stopped:
+	case <-time.After(testTimeout):
+		t.Fatal("Stop did not return promptly: the interval wait was not interrupted by context cancellation")
+	}
+
+	assert.Len(t, client.Calls, 1, "worker must send exactly one email")
 }

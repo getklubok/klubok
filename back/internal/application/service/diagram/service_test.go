@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -20,6 +21,33 @@ import (
 )
 
 var errDB = errors.New("db error")
+
+// seqIDFunc возвращает генератор уникальных id с префиксом: "id-1", "id-2", ...
+func seqIDFunc(prefix string) func() string {
+	seq := 0
+
+	return func() string {
+		seq++
+
+		return fmt.Sprintf("%s-%d", prefix, seq)
+	}
+}
+
+// broadcastOfType строит аргумент-матчер для BroadcastToDiagram, сверяющий
+// тип WS-сообщения.
+func broadcastOfType(msgType domain.WebSocketMessageType) any {
+	return mock.MatchedBy(func(m websocket.Message) bool {
+		return m.Type == msgType
+	})
+}
+
+// notForUser строит аргумент-матчер третьего параметра BroadcastToDiagram:
+// исключённый из рассылки пользователь.
+func notForUser(userID domain.UserID) any {
+	return mock.MatchedBy(func(u *domain.UserID) bool {
+		return u != nil && *u == userID
+	})
+}
 
 func TestService_Create(t *testing.T) {
 	tests := []struct {
@@ -945,7 +973,7 @@ func TestService_ShapeUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), mock.Anything, mock.Anything).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeUpserted), notForUser(domain.UserID("user-1"))).
 					Return(nil)
 
 				return &Service{
@@ -1042,7 +1070,7 @@ func TestService_ShapeUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), mock.Anything, mock.Anything).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeUpserted), notForUser(domain.UserID("user-1"))).
 					Return(nil)
 
 				return &Service{
@@ -1097,7 +1125,7 @@ func TestService_ShapeUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), mock.Anything, mock.Anything).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeUpserted), notForUser(domain.UserID("user-1"))).
 					Return(nil)
 
 				return &Service{
@@ -1171,7 +1199,7 @@ func TestService_ShapeDelete(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), mock.Anything, mock.Anything).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeDeleted), notForUser(domain.UserID("user-1"))).
 					Return(nil)
 
 				cleaner := mocks.NewBlobCleanerMock(t)
@@ -1203,7 +1231,7 @@ func TestService_ShapeDelete(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), mock.Anything, mock.Anything).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeDeleted), notForUser(domain.UserID("user-1"))).
 					Return(nil)
 
 				return &Service{
@@ -1282,7 +1310,7 @@ func TestService_ConnectionUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), mock.Anything, mock.Anything).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeConnectionUpserted), notForUser(domain.UserID("user-1"))).
 					Return(nil)
 
 				return &Service{
@@ -1362,7 +1390,7 @@ func TestService_ConnectionDelete(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), mock.Anything, mock.Anything).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeConnectionDeleted), notForUser(domain.UserID("user-1"))).
 					Return(nil)
 
 				return &Service{
@@ -1434,7 +1462,13 @@ func TestService_CommentCreate(t *testing.T) {
 
 				q := mocks.NewQuerierMock(t)
 				q.EXPECT().
-					DiagramCommentCreate(mock.Anything, mock.Anything).
+					DiagramCommentCreate(mock.Anything, sqlc.DiagramCommentCreateParams{
+						ID:             "generated-id",
+						DiagramID:      "diagram-1",
+						DiagramShapeID: "shape-1",
+						UserID:         "user-1",
+						Text:           "Test comment",
+					}).
 					Return(sqlc.DiagramComment{
 						ID:             "comment-1",
 						DiagramID:      "diagram-1",
@@ -1446,7 +1480,7 @@ func TestService_CommentCreate(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), mock.Anything, mock.Anything).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeCommentAdded), notForUser(domain.UserID("user-1"))).
 					Return(nil)
 
 				return &Service{
@@ -2354,7 +2388,7 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), mock.Anything, mock.Anything).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeUpserted), notForUser(domain.UserID("user-1"))).
 					Return(nil).
 					Times(2)
 
@@ -2433,7 +2467,7 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), mock.Anything, mock.Anything).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeUpserted), notForUser(domain.UserID("user-1"))).
 					Return(nil)
 
 				return &Service{
@@ -2482,7 +2516,7 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), mock.Anything, mock.Anything).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeUpserted), notForUser(domain.UserID("user-1"))).
 					Return(nil).
 					Times(2)
 
@@ -2549,7 +2583,7 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), mock.Anything, mock.Anything).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeUpserted), notForUser(domain.UserID("user-1"))).
 					Return(nil)
 
 				return &Service{
@@ -2617,7 +2651,7 @@ func TestService_ConnectionBatchUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), mock.Anything, mock.Anything).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeConnectionUpserted), notForUser(domain.UserID("user-1"))).
 					Return(nil).
 					Times(2)
 
@@ -2678,7 +2712,7 @@ func TestService_ConnectionBatchUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), mock.Anything, mock.Anything).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeConnectionUpserted), notForUser(domain.UserID("user-1"))).
 					Return(nil)
 
 				return &Service{
@@ -2779,14 +2813,14 @@ func TestService_Import(t *testing.T) {
 				dbUC := mocks.NewDBUseCaseMock(t)
 				dbUC.EXPECT().
 					DiagramClone(mock.Anything, db.DiagramCloneParams{
-						NewDiagramID: "generated-id",
+						NewDiagramID: "id-4",
 						NewTitle:     "Original (imported 2024-02-01 00:00)",
 						OwnerUserID:  "user-1",
 						Shapes: []db.DiagramShapeClone{
 							{
-								ID: "generated-id",
+								ID: "id-1",
 								Data: domain.DiagramShape{
-									ID:     domain.ShapeID("generated-id"),
+									ID:     domain.ShapeID("id-1"),
 									Type:   "SQUARE",
 									Left:   10,
 									Top:    20,
@@ -2801,9 +2835,9 @@ func TestService_Import(t *testing.T) {
 								},
 							},
 							{
-								ID: "generated-id",
+								ID: "id-2",
 								Data: domain.DiagramShape{
-									ID:     domain.ShapeID("generated-id"),
+									ID:     domain.ShapeID("id-2"),
 									Type:   "ELLIPSE",
 									Left:   50,
 									Top:    60,
@@ -2818,9 +2852,9 @@ func TestService_Import(t *testing.T) {
 								},
 							},
 							{
-								ID: "generated-id",
+								ID: "id-3",
 								Data: domain.DiagramShape{
-									ID:     domain.ShapeID("generated-id"),
+									ID:     domain.ShapeID("id-3"),
 									Type:   "DIAMOND",
 									Left:   90,
 									Top:    90,
@@ -2837,17 +2871,17 @@ func TestService_Import(t *testing.T) {
 						},
 						Connections: []db.DiagramConnectionClone{
 							{
-								FromShapeID: "generated-id",
-								ToShapeID:   "generated-id",
+								FromShapeID: "id-1",
+								ToShapeID:   "id-2",
 							},
 							{
-								FromShapeID: "generated-id",
-								ToShapeID:   "generated-id",
+								FromShapeID: "id-2",
+								ToShapeID:   "id-3",
 							},
 						},
 					}).
 					Return(sqlc.DiagramGetByUserRow{
-						ID:         "generated-id",
+						ID:         "id-4",
 						Title:      "Original (imported 2026-05-08 12:34)",
 						Permission: domain.DiagramCollaboratorPermissionOwner,
 						CreatedAt:  time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC),
@@ -2857,12 +2891,12 @@ func TestService_Import(t *testing.T) {
 				return &Service{
 					dbUseCase: dbUC,
 					log:       zap.NewNop(),
-					idFunc:    func() string { return "generated-id" },
+					idFunc:    seqIDFunc("id"),
 					nowFunc:   func() time.Time { return time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC) },
 				}
 			},
 			want: domain.Diagram{
-				ID:         domain.DiagramID("generated-id"),
+				ID:         domain.DiagramID("id-4"),
 				Title:      "Original (imported 2026-05-08 12:34)",
 				Permission: domain.DiagramCollaboratorPermissionOwner,
 				CreatedAt:  time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC),
@@ -2906,46 +2940,46 @@ func TestService_Import(t *testing.T) {
 				dbUC := mocks.NewDBUseCaseMock(t)
 				dbUC.EXPECT().
 					DiagramClone(mock.Anything, db.DiagramCloneParams{
-						NewDiagramID: "generated-id",
+						NewDiagramID: "id-3",
 						NewTitle:     "With images (imported 2024-02-01 00:00)",
 						OwnerUserID:  "user-1",
 						Shapes: []db.DiagramShapeClone{
 							{
-								ID: "generated-id",
+								ID: "id-1",
 								Data: domain.DiagramShape{
-									ID:   domain.ShapeID("generated-id"),
+									ID:   domain.ShapeID("id-1"),
 									Type: "SQUARE",
 								},
 							},
 							{
-								ID: "generated-id",
+								ID: "id-2",
 								Data: domain.DiagramShape{
-									ID:   domain.ShapeID("generated-id"),
+									ID:   domain.ShapeID("id-2"),
 									Type: "DIAMOND",
 								},
 							},
 						},
 						Connections: []db.DiagramConnectionClone{
 							{
-								FromShapeID: "generated-id",
-								ToShapeID:   "generated-id",
+								FromShapeID: "id-1",
+								ToShapeID:   "id-2",
 							},
 						},
 					}).
 					Return(sqlc.DiagramGetByUserRow{
-						ID:    "generated-id",
+						ID:    "id-3",
 						Title: "With images (imported 2024-02-01 00:00)",
 					}, nil)
 
 				return &Service{
 					dbUseCase: dbUC,
 					log:       zap.NewNop(),
-					idFunc:    func() string { return "generated-id" },
+					idFunc:    seqIDFunc("id"),
 					nowFunc:   func() time.Time { return time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC) },
 				}
 			},
 			want: domain.Diagram{
-				ID:    domain.DiagramID("generated-id"),
+				ID:    domain.DiagramID("id-3"),
 				Title: "With images (imported 2024-02-01 00:00)",
 			},
 		},

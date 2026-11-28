@@ -36,11 +36,13 @@ func TestSSO_SSOLogin(t *testing.T) {
 
 	t.Run("Enabled redirects with state cookie", func(t *testing.T) {
 		provider := mocks.NewSSOProviderMock(t)
+		var state string
 		provider.EXPECT().
 			AuthCodeURL(mock.Anything, mock.Anything).
-			Run(func(state string, nonce string) {
-				assert.NotEmpty(t, state)
-				assert.Equal(t, state, nonce)
+			Run(func(s string, nonce string) {
+				state = s
+				assert.NotEmpty(t, s)
+				assert.Equal(t, s, nonce)
 			}).
 			Return("https://provider.example/authorize?state=xxx")
 
@@ -59,8 +61,10 @@ func TestSSO_SSOLogin(t *testing.T) {
 		assert.True(t, ok)
 		assert.Equal(t, "https://provider.example/authorize?state=xxx", found.Location)
 		assert.Contains(t, found.SetCookie, "sso_state=")
+		assert.Contains(t, found.SetCookie, "sso_state="+state, "cookie value must be the state sent to the provider")
 		assert.Contains(t, found.SetCookie, "HttpOnly")
 		assert.Contains(t, found.SetCookie, "Max-Age=300")
+		assert.Contains(t, found.SetCookie, "Secure", "CookieSecure=true must produce a Secure cookie")
 	})
 }
 

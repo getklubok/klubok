@@ -72,9 +72,11 @@ function findIntersectionPointWithEllipse(
 ): FabricPoint {
     const ellipseElement = element.getObjects()[0] as FabricEllipse;
 
-    // Получаем эффективные радиусы с учетом масштаба
-    const rx = (ellipseElement.rx || 0) * (element.scaleX || DEFAULT_SCALE);
-    const ry = (ellipseElement.ry || 0) * (element.scaleY || DEFAULT_SCALE);
+    // Получаем эффективные радиусы с учетом масштаба.
+    // Если rx/ry не заданы, используем половину размеров эллипса, чтобы
+    // не получить деление на ноль и NaN в расчёте пересечения.
+    const rx = (ellipseElement.rx || (ellipseElement.width || 0) / 2) * (element.scaleX || DEFAULT_SCALE);
+    const ry = (ellipseElement.ry || (ellipseElement.height || 0) / 2) * (element.scaleY || DEFAULT_SCALE);
 
     // Направляющий вектор от центра эллипса к другому объекту
     const dx = otherCenter.x - center.x;

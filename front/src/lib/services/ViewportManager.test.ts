@@ -80,8 +80,9 @@ describe('ViewportManager', () => {
 
             manager.fitView({ padding: defaultPadding, maxZoom: 5, minZoom: 0.1 });
 
-            const vpt = vi.mocked(canvas.setViewportTransform).mock.calls[0][0];
-            expect(vpt[0]).toBeGreaterThan(0); // scale > 0
+            // scale = min(800/200, 600/150) = 4, в пределах [0.1, 5]
+            // offset = viewportCenter - objectCenter * scale = (400-200*4, 300-175*4) = (-400, -400)
+            expect(canvas.setViewportTransform).toHaveBeenCalledWith([4, 0, 0, 4, -400, -400]);
             expect(canvas.requestRenderAll).toHaveBeenCalled();
             expect(deps.updateCoordinates).toHaveBeenCalled();
         });
@@ -167,9 +168,7 @@ describe('ViewportManager', () => {
             // center объектов: x=100+100=200, y=100+75=175
             // viewport center: 400, 300
             // offset: 400-200=200, 300-175=125
-            const vpt = vi.mocked(canvas.setViewportTransform).mock.calls[0][0];
-            expect(vpt[0]).toBe(1); // zoom=1
-            expect(vpt[3]).toBe(1);
+            expect(canvas.setViewportTransform).toHaveBeenCalledWith([1, 0, 0, 1, 200, 125]);
             expect(canvas.requestRenderAll).toHaveBeenCalled();
             expect(deps.updateCoordinates).toHaveBeenCalled();
         });

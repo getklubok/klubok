@@ -27,6 +27,8 @@ type pooledConn struct {
 	*pgxpool.Conn
 }
 
+var _ advisoryConn = (*pooledConn)(nil)
+
 func (p pooledConn) CloseConn(ctx context.Context) error {
 	if err := p.Conn.Conn().Close(ctx); err != nil {
 		return fmt.Errorf("close pooled connection: %w", err)

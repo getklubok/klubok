@@ -251,9 +251,10 @@ describe('CanvasManager', () => {
 
             manager.init(canvas);
 
-            // Проверяем через reset — если canvas не null, reset работает
-            manager.reset();
-            expect(canvas).toBeDefined();
+            // Менеджер начинает управлять переданным канвасом — ссылка сохранена
+            manager.setTemporaryPan(true);
+            expect(canvas.skipTargetFind).toBe(true);
+            expect(canvas.defaultCursor).toBe('grab');
         });
     });
 
@@ -261,13 +262,21 @@ describe('CanvasManager', () => {
         it('сбрасывает состояние если canvas задан', () => {
             const deps = makeDeps();
             const manager = new CanvasManagerClass(deps);
-            manager.init(makeCanvas());
+            const canvas = makeCanvas();
+            manager.init(canvas);
+
+            // Пан-режим переключает курсор канваса на grab
+            manager.setTemporaryPan(true);
+            expect(canvas.defaultCursor).toBe('grab');
 
             manager.reset();
 
-            // После reset upsertShape для нового shape не должен упасть
-            // (canvas = null → addShape вернёт null)
-            expect(manager.upsertShape(makeShape())).toBeNull();
+            // Сброс закрывает контекстное меню
+            expect(contextMenu.set).toHaveBeenCalledWith({ visible: false, x: 0, y: 0, target: null });
+
+            // canvas отсоединён: setTemporaryPan(false) больше не возвращает курсор
+            manager.setTemporaryPan(false);
+            expect(canvas.defaultCursor).toBe('grab');
         });
 
         it('ничего не делает если canvas не задан', () => {
@@ -276,7 +285,8 @@ describe('CanvasManager', () => {
 
             manager.reset();
 
-            expect(true).toBe(true);
+            // Ранний возврат до закрытия контекстного меню
+            expect(contextMenu.set).not.toHaveBeenCalled();
         });
     });
 
@@ -829,11 +839,18 @@ describe('CanvasManager', () => {
         it('ничего не делает если canvas не задан', () => {
             const deps = makeDeps();
             const manager = new CanvasManagerClass(deps);
+            const canvas = makeCanvas();
 
             manager.setTemporaryPan(true);
             manager.onMouseDown({ e: {} });
 
-            expect(true).toBe(true);
+            // Панорамирование не началось: после подключения канваса
+            // движение мыши не двигает viewport
+            manager.init(canvas);
+            manager.onMouseMove({ e: { clientX: 50, clientY: 50 } });
+
+            expect(canvas.viewportTransform[4]).toBe(0);
+            expect(canvas.viewportTransform[5]).toBe(0);
         });
     });
 
@@ -867,11 +884,19 @@ describe('CanvasManager', () => {
         it('ничего не делает если canvas не задан', () => {
             const deps = makeDeps();
             const manager = new CanvasManagerClass(deps);
+            const canvas = makeCanvas();
 
-            manager.setTemporaryPan(true);
+            // Без канваса переключение pan-режима не падает
+            expect(() => {
+                manager.setTemporaryPan(true);
+                manager.setTemporaryPan(false);
+            }).not.toThrow();
+
+            // Состояние не «застряло»: после подключения канваса select-режим доступен
+            manager.init(canvas);
             manager.setTemporaryPan(false);
-
-            expect(true).toBe(true);
+            expect(canvas.skipTargetFind).toBe(false);
+            expect(canvas.selection).toBe(true);
         });
     });
 
@@ -950,10 +975,18 @@ describe('CanvasManager', () => {
         it('ничего не делает если canvas не задан', () => {
             const deps = makeDeps();
             const manager = new CanvasManagerClass(deps);
+            const canvas = makeCanvas();
 
+            // Без канваса обработчик не падает
+            expect(() => manager.onMouseUp()).not.toThrow();
+
+            // И не оставляет «застрявшего» состояния: pan-режим после подключения работает
+            manager.init(canvas);
+            manager.setCurrentDrawingMode('pan');
+            manager.onMouseDown({ e: { clientX: 0, clientY: 0 } });
             manager.onMouseUp();
 
-            expect(true).toBe(true);
+            expect(canvas.defaultCursor).toBe('grab');
         });
 
         it('сбрасывает isPanning и восстанавливает курсор', () => {
@@ -998,10 +1031,18 @@ describe('CanvasManager', () => {
         it('ничего не делает если canvas не задан', () => {
             const deps = makeDeps();
             const manager = new CanvasManagerClass(deps);
+            const canvas = makeCanvas();
 
-            manager.onMouseMove({ e: {} });
+            // Без канваса обработчик не падает
+            expect(() => manager.onMouseMove({ e: { clientX: 10, clientY: 10 } })).not.toThrow();
 
-            expect(true).toBe(true);
+            // После подключения канваса перемещение мыши без панорамирования
+            // не двигает viewport
+            manager.init(canvas);
+            manager.onMouseMove({ e: { clientX: 50, clientY: 50 } });
+
+            expect(canvas.viewportTransform[4]).toBe(0);
+            expect(canvas.viewportTransform[5]).toBe(0);
         });
     });
 
@@ -1010,9 +1051,10 @@ describe('CanvasManager', () => {
             const deps = makeDeps();
             const manager = new CanvasManagerClass(deps);
 
-            manager.onMouseWheel({ e: {} });
+            manager.onMouseWheel({ e: { deltaY: -100 } });
 
-            expect(true).toBe(true);
+            // Ни масштабирования, ни обновления координат
+            expect(mockCoordinatesManager.update).not.toHaveBeenCalled();
         });
 
         it('масштабирует и обновляет координаты', () => {
@@ -1046,22 +1088,28 @@ describe('CanvasManager', () => {
             const canvas = makeCanvas();
             manager.init(canvas);
 
-            // Очень большой zoom
-            (canvas.getZoom as ReturnType<typeof vi.fn>).mockReturnValue(0.01);
+            const zoomMock = canvas.getZoom as ReturnType<typeof vi.fn>;
+            const zoomToPoint = canvas.zoomToPoint as ReturnType<typeof vi.fn>;
+            const wheel = (deltaY: number) =>
+                manager.onMouseWheel({
+                    e: {
+                        deltaY,
+                        offsetX: 0,
+                        offsetY: 0,
+                        preventDefault: vi.fn(),
+                        stopPropagation: vi.fn(),
+                    },
+                });
 
-            manager.onMouseWheel({
-                e: {
-                    deltaY: -100000,
-                    offsetX: 0,
-                    offsetY: 0,
-                    preventDefault: vi.fn(),
-                    stopPropagation: vi.fn(),
-                },
-            });
+            // Уменьшение ниже нижней границы: 0.05 - 0.1 → клэмп в 0.1
+            zoomMock.mockReturnValue(0.05);
+            wheel(100);
+            expect(zoomToPoint.mock.calls[0][1]).toBe(0.1);
 
-            const zoomArg = (canvas.zoomToPoint as ReturnType<typeof vi.fn>).mock.calls[0][1];
-            expect(zoomArg).toBeGreaterThanOrEqual(0.1);
-            expect(zoomArg).toBeLessThanOrEqual(5);
+            // Увеличение выше верхней границы: 4.99 + 0.1 → клэмп в 5
+            zoomMock.mockReturnValue(4.99);
+            wheel(-100);
+            expect(zoomToPoint.mock.calls[1][1]).toBe(5);
         });
     });
 

@@ -227,6 +227,8 @@ func TestFanout_HandlePayload(t *testing.T) {
 		Data:      map[string]any{"id": "user-1", "username": "alice"},
 	}
 
+	foreignNotFor := domain.UserID("user-1")
+
 	presenceSnap := PresenceSnapshot{Diagrams: []DiagramPresence{{
 		DiagramID:   diagramID,
 		Users:       []domain.WebSocketUser{{ID: "user-1", Username: "alice"}},
@@ -242,9 +244,11 @@ func TestFanout_HandlePayload(t *testing.T) {
 
 	tests := []struct {
 		name           string
+		pre            []string // payload'ы, обрабатываемые до основного
 		payload        string
 		wantLocalCalls int
 		wantLocalMsg   websocket.Message
+		wantNotFor     *domain.UserID
 		checkPresence  func(t *testing.T, f *Fanout)
 	}{
 		{
@@ -253,9 +257,11 @@ func TestFanout_HandlePayload(t *testing.T) {
 				Instance: peer,
 				Kind:     kindBroadcast,
 				Msg:      cursorMsg,
+				NotFor:   &foreignNotFor,
 			}),
 			wantLocalCalls: 1,
 			wantLocalMsg:   cursorMsg,
+			wantNotFor:     &foreignNotFor,
 			checkPresence: func(t *testing.T, f *Fanout) {
 				t.Helper()
 				cursors := f.CursorPositions(diagramID)
@@ -275,12 +281,20 @@ func TestFanout_HandlePayload(t *testing.T) {
 		},
 		{
 			name: "User disconnected removes cursor",
+			pre: []string{
+				// Сначала курсор того же пользователя от той же реплики.
+				makePayload(Envelope{
+					Instance: peer,
+					Kind:     kindBroadcast,
+					Msg:      cursorMsg,
+				}),
+			},
 			payload: makePayload(Envelope{
 				Instance: peer,
 				Kind:     kindBroadcast,
 				Msg:      disconnectMsg,
 			}),
-			wantLocalCalls: 1,
+			wantLocalCalls: 2, // pre-курсор доставляется локально, затем disconnect
 			wantLocalMsg:   disconnectMsg,
 			checkPresence: func(t *testing.T, f *Fanout) {
 				t.Helper()
@@ -333,6 +347,7 @@ func TestFanout_HandlePayload(t *testing.T) {
 			wantLocalMsg: websocket.Message{
 				Type:      domain.WebSocketMessageTypeCursorMove,
 				DiagramID: diagramID,
+				Data:      map[string]any{"username": "alice", "x": float64(1)},
 			},
 			checkPresence: func(t *testing.T, f *Fanout) {
 				t.Helper()
@@ -346,13 +361,25 @@ func TestFanout_HandlePayload(t *testing.T) {
 			local := newFakeLocal()
 			f, _ := newTestFanout(t, local)
 
+			for _, p := range tt.pre {
+				f.handlePayload(p)
+			}
 			f.handlePayload(tt.payload)
 
 			calls := local.broadcastCalls()
 			assert.Len(t, calls, tt.wantLocalCalls)
 			if tt.wantLocalCalls > 0 {
-				assert.Equal(t, tt.wantLocalMsg.Type, calls[0].msg.Type)
-				assert.Equal(t, diagramID, calls[0].diagramID)
+				// Сравниваем последний вызов — он соответствует основному payload'у.
+				last := calls[tt.wantLocalCalls-1]
+				assert.Equal(t, tt.wantLocalMsg, last.msg)
+				assert.Equal(t, diagramID, last.diagramID)
+
+				if tt.wantNotFor == nil {
+					assert.Nil(t, last.notFor)
+				} else {
+					require.NotNil(t, last.notFor)
+					assert.Equal(t, *tt.wantNotFor, *last.notFor)
+				}
 			}
 
 			if tt.checkPresence != nil {

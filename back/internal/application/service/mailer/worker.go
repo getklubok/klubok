@@ -24,6 +24,7 @@ type Worker struct {
 	interval time.Duration
 	log      *zap.Logger
 	cancel   context.CancelFunc
+	done     chan struct{}
 }
 
 // NewWorker creates a new email worker.
@@ -33,23 +34,34 @@ func NewWorker(emailSvc *Mailer, ch <-chan EmailTask, interval time.Duration, lo
 		ch:       ch,
 		interval: interval,
 		log:      log.Named("email_worker"),
+		done:     make(chan struct{}),
 	}
 }
 
 // Start launches the worker goroutine. Call Stop to shut it down.
+// Repeated Start stops the previous goroutine before launching a new one.
 func (w *Worker) Start(ctx context.Context) {
+	if w.cancel != nil {
+		w.cancel()
+		<-w.done
+	}
+
 	ctx, w.cancel = context.WithCancel(ctx)
+	w.done = make(chan struct{})
 	go w.run(ctx)
 }
 
 // Stop signals the worker to shut down and waits for completion.
+// Safe to call multiple times and without a prior Start.
 func (w *Worker) Stop() {
 	if w.cancel != nil {
 		w.cancel()
+		<-w.done
 	}
 }
 
 func (w *Worker) run(ctx context.Context) {
+	defer close(w.done)
 	for {
 		select {
 		case <-ctx.Done():

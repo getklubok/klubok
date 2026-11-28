@@ -511,6 +511,33 @@ describe('ExporterManager', () => {
             setStores();
         });
 
+        // Выполняет toFile и возвращает разобранный JSON из созданного Blob.
+        // jsdom Blob не реализует text(), а FileReader не работает под fake timers,
+        // поэтому содержимое берём из аргумента конструктора Blob.
+        function toFileJson(): Record<string, unknown> {
+            const mockLink = {
+                download: '',
+                href: '',
+                click: vi.fn(),
+            } as unknown as HTMLAnchorElement;
+            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
+                if (tagName === 'a') return mockLink;
+                return document.createElement(tagName);
+            });
+            const blobSpy = vi.spyOn(window, 'Blob');
+            const createObjectURLSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+
+            manager.toFile();
+
+            const json = JSON.parse(blobSpy.mock.calls[0]![0]![0] as string) as Record<string, unknown>;
+
+            clickSpy.mockRestore();
+            blobSpy.mockRestore();
+            createObjectURLSpy.mockRestore();
+
+            return json;
+        }
+
         it('создаёт файл с правильной структурой', () => {
             const shape1 = makeShape({
                 id: 's1',
@@ -549,6 +576,8 @@ describe('ExporterManager', () => {
                 if (tagName === 'a') return mockLink;
                 return document.createElement(tagName);
             });
+            const createObjectURLSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+            const blobSpy = vi.spyOn(window, 'Blob');
             const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
 
             manager.toFile();
@@ -557,8 +586,48 @@ describe('ExporterManager', () => {
             expect(mockLink.click).toHaveBeenCalled();
             expect(revokeSpy).toHaveBeenCalled();
 
+            // Проверяем полную структуру сериализованного файла
+            const data = JSON.parse(blobSpy.mock.calls[0]![0]![0] as string);
+
+            expect(data).toEqual({
+                source: 'https://github.com/getklubok/klubok',
+                type: 'klubok',
+                version: 1,
+                title: 'Test Diagram',
+                shapes: [
+                    {
+                        id: 1,
+                        type: 'square',
+                        left: 10,
+                        top: 20,
+                        width: 100,
+                        height: 50,
+                        fill: '#fff',
+                        stroke: '#000',
+                        text: 'Hello',
+                        order: '1',
+                    },
+                    {
+                        id: 2,
+                        type: 'ellipse',
+                        left: 30,
+                        top: 40,
+                        width: 80,
+                        height: 80,
+                        fill: '#000',
+                        stroke: '#fff',
+                        text: 'World',
+                        order: '2',
+                        rx: 40,
+                        ry: 40,
+                    },
+                ],
+                connections: [],
+            });
+
             clickSpy.mockRestore();
             revokeSpy.mockRestore();
+            createObjectURLSpy.mockRestore();
         });
 
         it('учитывает соединения между фигурами', () => {
@@ -567,22 +636,10 @@ describe('ExporterManager', () => {
             const conn = makeConnection({ fromElement: { name: 's1' }, toElement: { name: 's2' } });
             setStores([shape1, shape2], [conn]);
 
-            const mockLink = {
-                download: '',
-                href: '',
-                click: vi.fn(),
-            } as unknown as HTMLAnchorElement;
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') return mockLink;
-                return document.createElement(tagName);
-            });
+            const json = toFileJson();
 
-            manager.toFile();
-
-            expect(mockLink.download).toMatch(/^\d{4}-\d{2}-\d{2}-\d{4}\.klubok$/);
-            expect(mockLink.click).toHaveBeenCalled();
-
-            clickSpy.mockRestore();
+            // Связи сериализуются через числовые id из idMap
+            expect(json.connections).toEqual([[1, 2]]);
         });
 
         it('пропускает соединения с отсутствующими фигурами', () => {
@@ -593,21 +650,10 @@ describe('ExporterManager', () => {
             });
             setStores([shape1], [conn]);
 
-            const mockLink = {
-                download: '',
-                href: '',
-                click: vi.fn(),
-            } as unknown as HTMLAnchorElement;
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') return mockLink;
-                return document.createElement(tagName);
-            });
+            const json = toFileJson();
 
-            manager.toFile();
-
-            expect(mockLink.click).toHaveBeenCalled();
-
-            clickSpy.mockRestore();
+            expect(json.shapes).toHaveLength(1);
+            expect(json.connections).toEqual([]);
         });
 
         it('пропускает соединения без имен фигур', () => {
@@ -616,21 +662,9 @@ describe('ExporterManager', () => {
             const conn = makeConnection({ fromElement: { name: '' }, toElement: { name: 's2' } });
             setStores([shape1, shape2], [conn]);
 
-            const mockLink = {
-                download: '',
-                href: '',
-                click: vi.fn(),
-            } as unknown as HTMLAnchorElement;
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') return mockLink;
-                return document.createElement(tagName);
-            });
+            const json = toFileJson();
 
-            manager.toFile();
-
-            expect(mockLink.click).toHaveBeenCalled();
-
-            clickSpy.mockRestore();
+            expect(json.connections).toEqual([]);
         });
 
         it('использует текущее время в имени файла', () => {

@@ -43,30 +43,21 @@ func TestAdvisoryKey(t *testing.T) {
 			assert.Equal(t, tt.want, advisoryKey(tt.hash))
 		})
 	}
-}
 
-func TestAdvisoryKey_Stable(t *testing.T) {
+	// Разные хэши дают разные ключи (для пёрплекса достаточно, что совпадения не массовые).
 	hashes := []string{
 		"a94a8fe5ccb19ba61c4c0873d391e987982fbbd3",
 		"2c26b46b68ffc68ff99b453c1d30413413422d70",
 		"e5fa44f2b31c1fb553b6021e7360d07d5d91ff5e",
 	}
 
-	for _, hash := range hashes {
-		t.Run(hash, func(t *testing.T) {
-			first := advisoryKey(hash)
-			second := advisoryKey(hash)
-
-			assert.Equal(t, first, second)
-		})
-	}
-
-	// Разные хэши дают разные ключи (для пёрплекса достаточно, что совпадения не массовые).
-	distinct := make(map[int64]struct{}, len(hashes))
-	for _, hash := range hashes {
-		distinct[advisoryKey(hash)] = struct{}{}
-	}
-	assert.Len(t, distinct, len(hashes))
+	t.Run("Distinct hashes produce distinct keys", func(t *testing.T) {
+		distinct := make(map[int64]struct{}, len(hashes))
+		for _, hash := range hashes {
+			distinct[advisoryKey(hash)] = struct{}{}
+		}
+		assert.Len(t, distinct, len(hashes))
+	})
 }
 
 func TestAdvisoryLocker_NilPoolRunsFnDirectly(t *testing.T) {

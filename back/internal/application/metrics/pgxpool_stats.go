@@ -80,6 +80,10 @@ func (c *pgxpoolStatsCollector) Describe(ch chan<- *prometheus.Desc) {
 }
 
 func (c *pgxpoolStatsCollector) Collect(ch chan<- prometheus.Metric) {
+	if c.pool == nil {
+		return
+	}
+
 	stat := c.pool.Stat()
 
 	ch <- prometheus.MustNewConstMetric(c.maxOpenConnections, prometheus.GaugeValue, float64(stat.MaxConns()))

@@ -1,8 +1,12 @@
 package websocket
 
 import (
+	"bytes"
 	"errors"
+	"net"
+	"sync"
 	"testing"
+	"time"
 
 	ws "github.com/lesismal/nbio/nbhttp/websocket"
 	"github.com/stretchr/testify/assert"
@@ -11,6 +15,9 @@ import (
 
 	"klubok/internal/domain"
 )
+
+// testDeliveryTimeout — максимум ожидания асинхронной доставки в тестах.
+const testDeliveryTimeout = 5 * time.Second
 
 func TestManager_mergeCursorPositions(t *testing.T) {
 	local := []domain.WebSocketCursorPosition{
@@ -239,11 +246,6 @@ func TestManager_broadcast(t *testing.T) {
 		wantCalls int
 	}{
 		{
-			name:      "No remote falls back to local broadcast",
-			remote:    nil,
-			wantCalls: 0,
-		},
-		{
 			name: "Remote receives the message once",
 			remote: func(calls *[]remoteCall) *RemoteFuncs {
 				return &RemoteFuncs{
@@ -276,11 +278,8 @@ func TestManager_broadcast(t *testing.T) {
 			var calls []remoteCall
 
 			wm := &Manager{
-				remote: nil,
+				remote: tt.remote(&calls),
 				log:    zap.NewNop(),
-			}
-			if tt.remote != nil {
-				wm.remote = tt.remote(&calls)
 			}
 
 			msg := Message{Type: domain.WebSocketMessageTypeCursorMove, DiagramID: diagramID}
@@ -302,6 +301,79 @@ func TestManager_broadcast(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestManager_broadcast_LocalDeliveryWithoutRemote проверяет fallback: без
+// фанаута broadcast доставляет сообщение локальным соединениям. Эффект виден
+// по реальному websocket-кадру, записанному в net.Pipe (сервер не маскирует
+// payload, поэтому JSON виден в сырых байтах кадра).
+func TestManager_broadcast_LocalDeliveryWithoutRemote(t *testing.T) {
+	const diagramID = domain.DiagramID("diagram-1")
+
+	server, client := net.Pipe()
+	t.Cleanup(func() { _ = client.Close() })
+
+	// net.Pipe синхронный: handshake-запись сервера блокируется, пока клиент
+	// не читает. Собираем всё прочитанное и ищем в буфере payload события.
+	var (
+		mu      sync.Mutex
+		got     []byte
+		markOne sync.Once
+	)
+	received := make(chan struct{})
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, err := client.Read(buf)
+			if n > 0 {
+				mu.Lock()
+				got = append(got, buf[:n]...)
+				found := bytes.Contains(got, []byte(`"cursor:move"`))
+				mu.Unlock()
+
+				if found {
+					markOne.Do(func() { close(received) })
+
+					return
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	wm := &Manager{log: zap.NewNop()}
+	wm.setupUpgrader()
+	wm.setupHandlers()
+
+	wsc := upgradeConn(t, wm.upgrader, "127.0.0.1:5678", server)
+	wm.connections = map[domain.DiagramID][]*ws.Conn{diagramID: {wsc}}
+	wm.connInfo = map[*ws.Conn]ConnInfo{
+		wsc: {DiagramID: diagramID, UserID: domain.UserID("user-2")},
+	}
+
+	// notFor указывает на другого пользователя — сообщение должно дойти до user-2.
+	notFor := domain.UserID("user-1")
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- wm.broadcast(diagramID, Message{Type: domain.WebSocketMessageTypeCursorMove, DiagramID: diagramID}, &notFor)
+	}()
+
+	select {
+	case <-received:
+	case <-time.After(testDeliveryTimeout):
+		mu.Lock()
+		defer mu.Unlock()
+		t.Fatalf("локальная доставка не выполнена: кадр не получен, прочитано %d байт", len(got))
+	}
+
+	mu.Lock()
+	assert.Contains(t, string(got), `"cursor:move"`)
+	mu.Unlock()
+
+	require.NoError(t, <-errCh)
 }
 
 func TestManager_broadcast_NoLocalDeliveryWhenRemoteSet(t *testing.T) {

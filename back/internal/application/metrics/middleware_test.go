@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -180,6 +181,18 @@ func TestMiddleware(t *testing.T) {
 			})
 
 			assert.Equal(t, tt.handlerStatus, rec.Code)
+
+			// Middleware должен зафиксировать метрики запроса.
+			path := cleanPath(tt.path)
+			assert.InDelta(t, 1.0,
+				gatherCounterValue(t, m.HTTPRequestsTotal, tt.method, path, strconv.Itoa(tt.handlerStatus)), 0,
+				"request must be counted with method/path/status labels")
+			_, inflight := gatherGauge(t, m.HTTPRequestsCurrent)
+			assert.InDelta(t, 0.0, inflight, 0,
+				"inflight gauge must return to zero after the request")
+
+			count, _ := gatherHistogram(t, m.HTTPRequestDurationSeconds)
+			assert.Equal(t, uint64(1), count, "request duration must be observed")
 		})
 	}
 }

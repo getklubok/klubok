@@ -53,9 +53,11 @@ function msg(type: string, data: unknown = null, diagramId = 'd1') {
 }
 
 describe('WebSocketManager', () => {
+    let consoleInfoSpy: ReturnType<typeof vi.spyOn>;
+
     beforeEach(() => {
         vi.useFakeTimers();
-        vi.spyOn(console, 'info').mockImplementation(() => {});
+        consoleInfoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
         vi.spyOn(console, 'log').mockImplementation(() => {});
         vi.spyOn(console, 'error').mockImplementation(() => {});
         vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -131,9 +133,14 @@ describe('WebSocketManager', () => {
             await manager.connect('d1');
             ws.onopen!(new Event('open'));
 
+            // После onopen интервал heartbeat активен
+            const internals = manager as unknown as { heartbeatTimer: number | null };
+            expect(internals.heartbeatTimer).not.toBeNull();
+
             await manager.disconnect();
 
-            // Пинг не отправляется после disconnect
+            // stopHeartbeat очистил интервал — пингов больше нет
+            expect(internals.heartbeatTimer).toBeNull();
             vi.advanceTimersByTime(60000);
             expect(ws.send).not.toHaveBeenCalled();
         });
@@ -143,13 +150,24 @@ describe('WebSocketManager', () => {
         it('сбрасывает attemptCount и isManualClose', async () => {
             const { deps, ws } = makeDeps();
             const manager = new WebSocketManager(deps);
+            const internals = manager as unknown as { attemptCount: number; isManualClose: boolean };
 
             await manager.connect('d1');
             ws.onopen!(new Event('open'));
 
-            // heartbeat должен запуститься — проверяем пинг
-            vi.advanceTimersByTime(60000);
-            expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('ws:ping'));
+            // Неожиданное закрытие увеличивает attemptCount и планирует reconnect
+            ws.onclose!(new CloseEvent('close', { code: 1006 }));
+            expect(internals.attemptCount).toBe(1);
+            await vi.advanceTimersByTimeAsync(2000);
+
+            // Ручное закрытие ставит isManualClose
+            await manager.disconnect();
+            expect(internals.isManualClose).toBe(true);
+
+            // onopen нового соединения сбрасывает оба флага
+            ws.onopen!(new Event('open'));
+            expect(internals.attemptCount).toBe(0);
+            expect(internals.isManualClose).toBe(false);
         });
 
         it('запускает heartbeat', async () => {
@@ -214,8 +232,9 @@ describe('WebSocketManager', () => {
             // Понг не приходит — через 10s таймаут
             vi.advanceTimersByTime(10000);
 
-            // close + новый connect
+            // close + новый connect: pong-таймаут переустанавливает соединение
             expect(ws.close).toHaveBeenCalled();
+            expect(deps.wsFactory).toHaveBeenCalledTimes(2);
         });
     });
 
@@ -237,11 +256,16 @@ describe('WebSocketManager', () => {
         });
 
         it('не переподключается при ручном закрытии (код 1000)', async () => {
-            const { deps } = makeDeps();
+            const { deps, ws } = makeDeps();
             const manager = new WebSocketManager(deps);
 
             await manager.connect('d1');
             await manager.disconnect();
+
+            // Сервер подтверждает закрытие: даже неожиданный код 1006 не должен
+            // вызвать reconnect, т.к. соединение закрыто вручную (isManualClose)
+            ws.onclose!(new CloseEvent('close', { code: 1006 }));
+            vi.advanceTimersByTime(60000);
 
             // Не должно быть второго соединения
             expect(deps.wsFactory).toHaveBeenCalledTimes(1);
@@ -309,8 +333,11 @@ describe('WebSocketManager', () => {
 
             send(ws, 'ws:connected');
 
-            // Не падает — логирует
-            expect(true).toBe(true);
+            // Сообщение логируется как успешное подключение к диаграмме
+            expect(consoleInfoSpy).toHaveBeenCalledWith(
+                expect.stringMatching(/^\[/),
+                expect.stringContaining('Connected to diagram d1'),
+            );
         });
 
         it('обрабатывает ws:ping → отправляет ws:pong', async () => {

@@ -2,7 +2,7 @@ package session
 
 import (
 	"context"
-	"errors"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -240,14 +240,14 @@ func TestService_FindByID(t *testing.T) {
 				q := mocks.NewQuerierMock(t)
 				q.EXPECT().
 					SessionFindByID(mock.Anything, mock.Anything).
-					Return(sqlc.Session{}, domain.ErrSessionNotFound)
+					Return(sqlc.Session{}, sql.ErrNoRows)
 
 				return &Service{
 					querier: q,
 					log:     zap.NewNop(),
 				}
 			},
-			wantErr: errors.New("find session: session not found"),
+			wantErr: domain.ErrSessionNotFound,
 		},
 	}
 	for _, tt := range tests {
@@ -309,14 +309,14 @@ func TestService_FindByCID(t *testing.T) {
 				q := mocks.NewQuerierMock(t)
 				q.EXPECT().
 					SessionFindByCID(mock.Anything, mock.Anything).
-					Return(sqlc.Session{}, domain.ErrSessionNotFound)
+					Return(sqlc.Session{}, sql.ErrNoRows)
 
 				return &Service{
 					querier: q,
 					log:     zap.NewNop(),
 				}
 			},
-			wantErr: errors.New("find session: session not found"),
+			wantErr: domain.ErrSessionNotFound,
 		},
 	}
 	for _, tt := range tests {

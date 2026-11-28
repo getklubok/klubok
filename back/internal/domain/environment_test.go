@@ -28,7 +28,7 @@ func TestEnvironmentFromString(t *testing.T) {
 			want: EnvironmentProd,
 		},
 		{
-			name: "should return Environment - PROD",
+			name: "should return Environment - PROD for unknown string",
 			s:    "UNKNOWN",
 			want: EnvironmentProd,
 		},

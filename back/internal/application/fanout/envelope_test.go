@@ -79,6 +79,12 @@ func TestEnvelope_Roundtrip(t *testing.T) {
 			assert.Equal(t, tt.env.Msg.Type, decoded.Msg.Type)
 			assert.Equal(t, tt.env.Msg.DiagramID, decoded.Msg.DiagramID)
 
+			if tt.env.Msg.Data == nil {
+				assert.Nil(t, decoded.Msg.Data)
+			} else {
+				assert.Equal(t, tt.env.Msg.Data, decoded.Msg.Data, "Msg.Data must survive the JSON roundtrip")
+			}
+
 			if tt.env.NotFor == nil {
 				assert.Nil(t, decoded.NotFor)
 			} else {

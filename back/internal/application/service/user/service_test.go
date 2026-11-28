@@ -309,8 +309,18 @@ func TestService_Register(t *testing.T) {
 					UserFindByEmail(mock.Anything, "test@example.com").
 					Return(sqlc.User{}, sql.ErrNoRows)
 
+				activateCode := "generated-code"
 				dbUC.EXPECT().
-					UserCreate(mock.Anything, mock.Anything, mock.Anything).
+					UserCreate(mock.Anything, sqlc.UserCreateParams{
+						ID:           "generated-id",
+						Email:        "test@example.com",
+						Username:     "testuser",
+						ActivateCode: &activateCode,
+					}, sqlc.PrivacyLogCreateParams{
+						UserID:         "generated-id",
+						Ip:             "127.0.0.1",
+						PrivacyVersion: privacyVersion,
+					}).
 					Return(sqlc.User{
 						ID:        "generated-id",
 						Email:     "test@example.com",
@@ -635,7 +645,12 @@ func TestService_Login(t *testing.T) {
 					}, nil)
 
 				q.EXPECT().
-					AuthCodeUpsert(mock.Anything, mock.Anything).
+					AuthCodeUpsert(mock.Anything, sqlc.AuthCodeUpsertParams{
+						ID:        "generated-id",
+						UserID:    "user-1",
+						UserEmail: "test@example.com",
+						Code:      "123456",
+					}).
 					Return(nil)
 
 				return &Service{
@@ -757,8 +772,14 @@ func TestService_LoginVerify(t *testing.T) {
 						Code:      "123456",
 					}, nil)
 
+				// Сессия создаётся с UserID из найденного auth-code и сгенерированными ID.
 				sess.EXPECT().
-					Create(mock.Anything, mock.Anything).
+					Create(mock.Anything, domain.Session{
+						ID:        domain.SessionID("generated-id"),
+						CookieID:  domain.CookieID("generated-cookie-id"),
+						UserID:    domain.UserID("user-1"),
+						CheckedAt: time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
+					}).
 					Return(domain.Session{}, nil)
 
 				q.EXPECT().
@@ -908,8 +929,14 @@ func TestService_Activate(t *testing.T) {
 						ActivateCode: &activateCode,
 					}, nil)
 
+				// Сессия создаётся для активируемого пользователя с его UserID.
 				sess.EXPECT().
-					Create(mock.Anything, mock.Anything).
+					Create(mock.Anything, domain.Session{
+						ID:        domain.SessionID("generated-id"),
+						CookieID:  domain.CookieID("generated-cookie-id"),
+						UserID:    domain.UserID("user-1"),
+						CheckedAt: time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
+					}).
 					Return(domain.Session{}, nil)
 
 				q.EXPECT().
