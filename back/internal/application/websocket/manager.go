@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hashicorp/golang-lru/v2/expirable"
@@ -93,6 +94,10 @@ type Manager struct {
 
 	heartbeatTicker *time.Ticker
 	heartbeatStop   chan struct{}
+
+	// started — движок реально запущен: nbio.Shutdown паникует на
+	// незапущенном движке (пустой список поллеров).
+	started atomic.Bool
 }
 
 // NewManager создает новый менеджер WebSocket.
@@ -144,6 +149,7 @@ func (wm *Manager) Start() error {
 	if err := wm.engine.Start(); err != nil {
 		return fmt.Errorf("nbio.Start failed: %w", err)
 	}
+	wm.started.Store(true)
 
 	wm.log.Info("WebSocket started",
 		zap.Int("port", wm.port),
@@ -163,10 +169,12 @@ func (wm *Manager) Stop() {
 		wm.heartbeatTicker.Stop()
 	}
 
-	if err := wm.engine.Shutdown(ctx); err != nil {
-		wm.log.Error("Shutdown failed",
-			zap.Error(err),
-		)
+	if wm.started.Load() {
+		if err := wm.engine.Shutdown(ctx); err != nil {
+			wm.log.Error("Shutdown failed",
+				zap.Error(err),
+			)
+		}
 	}
 
 	wm.log.Info("WebSocket stopped")

@@ -72,11 +72,6 @@ jobs:
         run: go mod tidy -diff
         working-directory: ./back
 
-      - name: Set up Docker Compose
-        uses: docker/setup-compose-action@54042514f505b273907334ae2b9cdbb9a0213c1a # v2.4.0
-        with:
-          version: v5.7.0
-
       - name: Run mocks check
         run: |
           make mocks
@@ -108,19 +103,10 @@ jobs:
         run: go test -race -failfast -count 1 ./...
         working-directory: ./back
 
+      # Контейнер postgres поднимает сам testcontainers; на раннере
+      # ubuntu-24.04 Docker предустановлен.
       - name: Run integration test
-        env:
-          GOOSE_DRIVER: "postgres"
-          GOOSE_MIGRATION_DIR: "./migrations"
-          TEST_INTEGRATION_PG_PORT: "5432"
-          TEST_INTEGRATION_PG_DATABASE: "postgres"
-          TEST_INTEGRATION_PG_USER: "postgres"
-          TEST_INTEGRATION_PG_PASSWORD: "postgres"
-          TEST_INTEGRATION_GOOSE_DBSTRING: "host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres sslmode=disable"
-        run: |
-          make tool-database-goose
-          export PATH="$(pwd)/bin:${PATH}"
-          ./tests/integration/run-in-docker-compose.sh
+        run: make integration-postgres
         working-directory: ./back
 
       - name: Build image

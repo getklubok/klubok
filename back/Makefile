@@ -52,11 +52,7 @@ test:
 
 .PHONY: integration-postgres
 integration-postgres:
-	@go test -tags "integration postgres" ./internal/db/... -v -p 1 -count=1 -run $(or $(RUN),TestIntegration)
-
-.PHONY: docker-compose-integration-tests
-docker-compose-integration-tests:
-	@export PATH="$(shell pwd)/bin:$(PATH)"; ./tests/integration/run-in-docker-compose.sh $(RUN)
+	@go test -tags "integration postgres" ./internal/application/... ./internal/db/... -v -p 1 -count=1 -run $(or $(RUN),TestIntegration)
 
 .PHONY: docker-create
 docker-create:

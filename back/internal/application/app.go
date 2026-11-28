@@ -39,7 +39,7 @@ import (
 	"klubok/internal/restapi/oas"
 )
 
-func Run() error { //nolint:gocognit,gocyclo,cyclop,maintidx // It's ok
+func Run() error {
 	ctx := context.Background()
 
 	cfg, err := LoadConfiguration()
@@ -69,6 +69,99 @@ func Run() error { //nolint:gocognit,gocyclo,cyclop,maintidx // It's ok
 	}
 	defer dbpool.Close()
 
+	stack, err := buildApp(ctx, cfg, log, dbpool)
+	if err != nil {
+		return err
+	}
+	defer stack.stop()
+
+	go func() {
+		if err := stack.wsStart(); err != nil {
+			panic(fmt.Errorf("start websocket: %w", err))
+		}
+	}()
+
+	addr := fmt.Sprintf(":%d", cfg.HTTP.Port)
+
+	s := &http.Server{
+		Addr:              addr,
+		Handler:           stack.mux,
+		ReadTimeout:       cfg.HTTP.ReadTimeout,
+		ReadHeaderTimeout: cfg.HTTP.ReadHeaderTimeout,
+		WriteTimeout:      cfg.HTTP.WriteTimeout,
+		IdleTimeout:       cfg.HTTP.IdleTimeout,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		log.Info("HTTP server listen", zap.String("addr", addr))
+		if err := s.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			errCh <- fmt.Errorf("listen: %w", err)
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-quit:
+		log.Info("Shutting down HTTP server...")
+	}
+
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), cfg.HTTP.WriteTimeout)
+	defer shutdownCancel()
+
+	if err := s.Shutdown(shutdownCtx); err != nil {
+		log.Error("HTTP server shutdown failed", zap.Error(err))
+	}
+
+	log.Info("HTTP server stopped")
+
+	return nil
+}
+
+// appStack — собранный стек приложения: HTTP-mux, запуск WS-сервера и функция
+// остановки фоновых сервисов. Собирается buildApp; используется Run() и
+// интеграционными E2E-тестами.
+type appStack struct {
+	mux http.Handler
+
+	// wsStart запускает отдельный WebSocket-сервер. В E2E-тестах не вызывается —
+	// WS-подключения там не проверяются.
+	wsStart func() error
+
+	// stop гасит фоновые сервисы в порядке, обратном их созданию.
+	stop func()
+}
+
+// buildApp собирает всё, что не зависит от сетевого транспорта: хранилище,
+// доменные сервисы, обработчики, ogen-сервер и mux. Порядок остановки в stop
+// обратен порядку создания сервисов — как раньше делали defer в Run.
+func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка всего стека приложения
+	ctx context.Context,
+	cfg *Configuration,
+	log *zap.Logger,
+	dbpool *pgxpool.Pool,
+) (*appStack, error) {
+	var stack *appStack
+
+	// Порядок совпадает с прежним порядком defer в Run: добавляем в момент
+	// создания сервиса, выполняем в обратном направлении.
+	var stops []func()
+
+	defer func() {
+		if stack != nil {
+			return
+		}
+
+		// Ошибка сборки — гасим уже запущенные сервисы.
+		for i := len(stops) - 1; i >= 0; i-- {
+			stops[i]()
+		}
+	}()
+
 	queries := sqlc.New(dbpool)
 	dbUseCase := db.NewUseCase(dbpool, queries)
 
@@ -88,7 +181,7 @@ func Run() error { //nolint:gocognit,gocyclo,cyclop,maintidx // It's ok
 		},
 	})
 	if err != nil {
-		return fmt.Errorf("new storage: %w", err)
+		return nil, fmt.Errorf("new storage: %w", err)
 	}
 
 	// Advisory-лок файлов нужен только при нескольких репликах (см. WSFanout).
@@ -104,7 +197,7 @@ func Run() error { //nolint:gocognit,gocyclo,cyclop,maintidx // It's ok
 		FullscreenMaxSidePx: cfg.Images.FullscreenMaxSidePx,
 	}, log)
 	imageService.Start(ctx)
-	defer imageService.Stop()
+	stops = append(stops, imageService.Stop)
 
 	var emailCh chan mailer.EmailTask
 	if cfg.Feature.Auth.Email.Enabled {
@@ -118,7 +211,7 @@ func Run() error { //nolint:gocognit,gocyclo,cyclop,maintidx // It's ok
 			mail.WithPassword(cfg.Mailer.Password),
 		)
 		if err != nil {
-			return fmt.Errorf("new mail client: %w", err)
+			return nil, fmt.Errorf("new mail client: %w", err)
 		}
 
 		emailService := mailer.New(cfg.Mailer.From, emailClient, map[string]any{
@@ -128,15 +221,15 @@ func Run() error { //nolint:gocognit,gocyclo,cyclop,maintidx // It's ok
 		emailCh = make(chan mailer.EmailTask, cfg.Mailer.ChannelBufferSize)
 		emailWorker := mailer.NewWorker(emailService, emailCh, cfg.Mailer.SendInterval, log)
 		emailWorker.Start(ctx)
-		defer emailWorker.Stop()
+		stops = append(stops, emailWorker.Stop)
 	}
 
 	tracerMiddleware, tracerCleanup, err := initTracer(ctx, cfg, log)
 	if err != nil {
-		return fmt.Errorf("init tracer: %w", err)
+		return nil, fmt.Errorf("init tracer: %w", err)
 	}
 	if tracerCleanup != nil {
-		defer tracerCleanup()
+		stops = append(stops, tracerCleanup)
 	}
 
 	cookieService := cookie.NewService(domain.CookieConfig{
@@ -147,8 +240,9 @@ func Run() error { //nolint:gocognit,gocyclo,cyclop,maintidx // It's ok
 	})
 
 	sessionService := session.NewService(queries, log)
+	//nolint:contextcheck // saveLoop управляет собственным контекстом, как и раньше в Run
 	sessionUpdater := session.NewUpdater(sessionService, cfg.HTTP.Cookie.ExpiresDays, log)
-	defer sessionUpdater.Stop()
+	stops = append(stops, sessionUpdater.Stop)
 
 	ipMasker := domain.IPMasker{
 		Enabled:  cfg.Feature.IPMasking.Enabled,
@@ -167,7 +261,7 @@ func Run() error { //nolint:gocognit,gocyclo,cyclop,maintidx // It's ok
 		ipMasker,
 		log,
 	)
-	defer wsManager.Stop()
+	stops = append(stops, wsManager.Stop)
 
 	// WSFanout: включается только при нескольких репликах.
 	// Без фичи поведение одной реплики не меняется.
@@ -177,7 +271,9 @@ func Run() error { //nolint:gocognit,gocyclo,cyclop,maintidx // It's ok
 			Addr:     cfg.Redis.Addr,
 			Password: cfg.Redis.Password,
 		})
-		defer rdb.Close()
+		stops = append(stops, func() {
+			_ = rdb.Close()
+		})
 
 		pub, sub := fanout.NewRedisTransport(rdb, fanout.DefaultChannel)
 		fanoutService, fanoutErr := fanout.New(fanout.Config{
@@ -187,11 +283,11 @@ func Run() error { //nolint:gocognit,gocyclo,cyclop,maintidx // It's ok
 			Log:       log,
 		})
 		if fanoutErr != nil {
-			return fmt.Errorf("new fanout: %w", fanoutErr)
+			return nil, fmt.Errorf("new fanout: %w", fanoutErr)
 		}
 
 		fanoutService.Start(ctx)
-		defer fanoutService.Stop()
+		stops = append(stops, fanoutService.Stop)
 
 		wsManager.SetRemote(fanoutService.RemoteFuncs())
 		broadcastService = fanoutService
@@ -221,13 +317,7 @@ func Run() error { //nolint:gocognit,gocyclo,cyclop,maintidx // It's ok
 		},
 		log,
 	)
-	defer metricsServer.Stop()
-
-	go func() {
-		if err := wsManager.Start(); err != nil {
-			panic(fmt.Errorf("start websocket: %w", err))
-		}
-	}()
+	stops = append(stops, metricsServer.Stop)
 
 	sanitizer := bluemonday.UGCPolicy()
 
@@ -281,7 +371,7 @@ func Run() error { //nolint:gocognit,gocyclo,cyclop,maintidx // It's ok
 			RedirectURL:  cfg.Feature.Auth.SSO.RedirectURL,
 		})
 		if err != nil {
-			return fmt.Errorf("init sso provider: %w", err)
+			return nil, fmt.Errorf("init sso provider: %w", err)
 		}
 		ssoProvider = oidcProvider
 	}
@@ -329,7 +419,7 @@ func Run() error { //nolint:gocognit,gocyclo,cyclop,maintidx // It's ok
 	middlewareManager := NewMiddlewareManager(cfg, metrics.Middleware(mMetrics), tracerMiddleware)
 	srv, err := newOASServer(apiHandler, securityHandler, middlewareManager)
 	if err != nil {
-		return fmt.Errorf("create server: %w", err)
+		return nil, fmt.Errorf("create server: %w", err)
 	}
 
 	mux := newMux(srv, muxMiddlewares{
@@ -338,45 +428,19 @@ func Run() error { //nolint:gocognit,gocyclo,cyclop,maintidx // It's ok
 		web:   middlewareManager.SetupWebMiddlewares,
 	}, imageStaticDir, imagePrivacyPath)
 
-	addr := fmt.Sprintf(":%d", cfg.HTTP.Port)
-
-	s := &http.Server{
-		Addr:              addr,
-		Handler:           mux,
-		ReadTimeout:       cfg.HTTP.ReadTimeout,
-		ReadHeaderTimeout: cfg.HTTP.ReadHeaderTimeout,
-		WriteTimeout:      cfg.HTTP.WriteTimeout,
-		IdleTimeout:       cfg.HTTP.IdleTimeout,
+	stack = &appStack{
+		mux: mux,
+		wsStart: func() error {
+			return wsManager.Start()
+		},
+		stop: func() {
+			for i := len(stops) - 1; i >= 0; i-- {
+				stops[i]()
+			}
+		},
 	}
 
-	errCh := make(chan error, 1)
-	go func() {
-		log.Info("HTTP server listen", zap.String("addr", addr))
-		if err := s.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			errCh <- fmt.Errorf("listen: %w", err)
-		}
-	}()
-
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-
-	select {
-	case err := <-errCh:
-		return err
-	case <-quit:
-		log.Info("Shutting down HTTP server...")
-	}
-
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), cfg.HTTP.WriteTimeout)
-	defer shutdownCancel()
-
-	if err := s.Shutdown(shutdownCtx); err != nil {
-		log.Error("HTTP server shutdown failed", zap.Error(err))
-	}
-
-	log.Info("HTTP server stopped")
-
-	return nil
+	return stack, nil
 }
 
 // initTracer initializes the OpenTelemetry tracer if enabled.
