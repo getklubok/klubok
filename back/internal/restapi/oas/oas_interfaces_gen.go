@@ -141,6 +141,10 @@ type UserActivateRes interface {
 	userActivateRes()
 }
 
+type UserDevLoginRes interface {
+	userDevLoginRes()
+}
+
 type UserFakeRes interface {
 	userFakeRes()
 }

@@ -79,9 +79,8 @@ var allEnvList = []string{ //nolint:gochecknoglobals // it's ok
 	"FEATURE_CAPTCHA_PROVIDER",
 	"FEATURE_CAPTCHA_YANDEX_SERVER_KEY",
 	"FEATURE_CAPTCHA_YANDEX_SITE_KEY",
-	"FEATURE_STATIC_CLAIMS_ENABLED",
-	"FEATURE_STATIC_CLAIMS_SESSION_ID",
-	"FEATURE_STATIC_CLAIMS_USER_ID",
+	"FEATURE_DEV_LOGIN_ENABLED",
+	"FEATURE_DEV_LOGIN_EMAILS",
 	"FEATURE_IP_MASKING_ENABLED",
 	"FEATURE_IP_MASKING_V4_OCTETS",
 	"FEATURE_IP_MASKING_V6_OCTETS",
@@ -190,9 +189,8 @@ func TestLoadConfiguration(t *testing.T) {
 				t.Setenv("FEATURE_CAPTCHA_YANDEX_SERVER_KEY", "key")
 				t.Setenv("FEATURE_CAPTCHA_YANDEX_SITE_KEY", "site-key")
 
-				t.Setenv("FEATURE_STATIC_CLAIMS_ENABLED", "true")
-				t.Setenv("FEATURE_STATIC_CLAIMS_SESSION_ID", "session_id")
-				t.Setenv("FEATURE_STATIC_CLAIMS_USER_ID", "user_id")
+				t.Setenv("FEATURE_DEV_LOGIN_ENABLED", "true")
+				t.Setenv("FEATURE_DEV_LOGIN_EMAILS", "user1@example.com,user2@example.com")
 
 				t.Setenv("FEATURE_IP_MASKING_ENABLED", "true")
 				t.Setenv("FEATURE_IP_MASKING_V4_OCTETS", "2")
@@ -319,10 +317,9 @@ func TestLoadConfiguration(t *testing.T) {
 							SiteKey:   "site-key",
 						},
 					},
-					StaticClaims: StaticClaims{
-						Enabled:   true,
-						SessionID: "session_id",
-						UserID:    "user_id",
+					DevLogin: DevLogin{
+						Enabled: true,
+						Emails:  []string{"user1@example.com", "user2@example.com"},
 					},
 					IPMasking: IPMasking{
 						Enabled:  true,
@@ -1253,59 +1250,44 @@ func TestCaptcha_Validate(t *testing.T) {
 	}
 }
 
-func TestStaticClaims_Validate(t *testing.T) {
+func TestDevLogin_Validate(t *testing.T) {
 	tests := []struct {
 		name    string
-		srvFunc func(t *testing.T) StaticClaims
+		srvFunc func(t *testing.T) DevLogin
 		wantErr error
 	}{
 		{
-			name: "Should validate static claims - enabled",
-			srvFunc: func(t *testing.T) StaticClaims {
+			name: "Should validate dev login - enabled with emails",
+			srvFunc: func(t *testing.T) DevLogin {
 				t.Helper()
 
-				return StaticClaims{
-					Enabled:   true,
-					SessionID: "01JHHXTVAMTYVE7Q3H6VRP7206",
-					UserID:    "01KPDB4VR5B34RB62YXDVMYK4S",
+				return DevLogin{
+					Enabled: true,
+					Emails:  []string{"user1@example.com", "user2@example.com"},
 				}
 			},
 			wantErr: nil,
 		},
 		{
-			name: "Should validate static claims - disabled",
-			srvFunc: func(t *testing.T) StaticClaims {
+			name: "Should validate dev login - disabled",
+			srvFunc: func(t *testing.T) DevLogin {
 				t.Helper()
 
-				return StaticClaims{}
+				return DevLogin{}
 			},
 			wantErr: nil,
 		},
 		{
-			name: "Should not validate static claims - session id is empty",
-			srvFunc: func(t *testing.T) StaticClaims {
+			name: "Should not validate dev login - emails is empty",
+			srvFunc: func(t *testing.T) DevLogin {
 				t.Helper()
 
-				return StaticClaims{
-					Enabled:   true,
-					SessionID: "",
-					UserID:    "01KPDB4VR5B34RB62YXDVMYK4S",
+				return DevLogin{
+					Enabled: true,
+					Emails:  nil,
 				}
 			},
-			wantErr: errors.New("session id is empty"),
-		},
-		{
-			name: "Should not validate static claims - user id is empty",
-			srvFunc: func(t *testing.T) StaticClaims {
-				t.Helper()
-
-				return StaticClaims{
-					Enabled:   true,
-					SessionID: "01JHHXTVAMTYVE7Q3H6VRP7206",
-					UserID:    "",
-				}
-			},
-			wantErr: errors.New("user id is empty"),
+			wantErr: errors.New("FEATURE_DEV_LOGIN_EMAILS is empty while FEATURE_DEV_LOGIN_ENABLED=true"),
 		},
 	}
 	for _, tt := range tests {

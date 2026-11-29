@@ -36,6 +36,17 @@
 3. Выполните `make init` — команда установит зависимости и сгенерирует API-клиент из OpenAPI.
 4. Выполните `make run` — команда запустит Vite dev server.
 
+## Вход без кода для локальной разработки
+
+Чтобы входить под существующими пользователями без email-кода (например, чтобы одновременно тестировать нескольких участников), включите в `back/.envrc`:
+
+```bash
+export FEATURE_DEV_LOGIN_ENABLED=true
+export FEATURE_DEV_LOGIN_EMAILS="user1@example.com,user2@example.com"
+```
+
+Работает только при `ENVIRONMENT=local`. После перезапуска backend в форме входа появится блок «Dev-вход без кода». Подробнее см. [фича-флаги](../2-administration/2-feature-flags.md).
+
 ## AI-ассистент
 
 1. Инициализируйте CodeGraph:

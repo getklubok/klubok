@@ -765,6 +765,145 @@ func TestUser_UserFake(t *testing.T) {
 	}
 }
 
+func TestUser_UserDevLogin(t *testing.T) {
+	tests := []struct {
+		name    string
+		req     *oas.UserDevLoginRequest
+		handler func(t *testing.T) *User
+		want    oas.UserDevLoginRes
+		wantErr error
+	}{
+		{
+			name: "Disabled flag returns NotFound",
+			req:  &oas.UserDevLoginRequest{Email: "user1@dimns.ru"},
+			handler: func(t *testing.T) *User {
+				t.Helper()
+				return &User{
+					cfg: UserConfig{DevLoginEnabled: false},
+					log: zap.NewNop(),
+				}
+			},
+			want: &oas.UserDevLoginNotFound{
+				Message: oas.NewOptString("dev login disabled"),
+			},
+		},
+		{
+			name: "Email not in allow list returns NotFound",
+			req:  &oas.UserDevLoginRequest{Email: "stranger@dimns.ru"},
+			handler: func(t *testing.T) *User {
+				t.Helper()
+				return &User{
+					cfg: UserConfig{
+						DevLoginEnabled: true,
+						DevLoginEmails:  []string{"user1@dimns.ru", "user2@dimns.ru"},
+					},
+					log: zap.NewNop(),
+				}
+			},
+			want: &oas.UserDevLoginNotFound{
+				Message: oas.NewOptString("dev login disabled"),
+			},
+		},
+		{
+			name: "Email from allow list in different case logs in and sets cookie",
+			req:  &oas.UserDevLoginRequest{Email: "User1@DIMNS.ru"},
+			handler: func(t *testing.T) *User {
+				t.Helper()
+
+				userSvc := mocks.NewUserServiceMock(t)
+				userSvc.EXPECT().
+					DevLogin(mock.Anything, "User1@DIMNS.ru").
+					Return(domain.User{
+						ID:       "user-1",
+						Email:    "user1@dimns.ru",
+						Username: "alice",
+					}, domain.CookieID("cookie-1"), nil)
+
+				cookieSvc := mocks.NewCookieServiceMock(t)
+				cookieSvc.EXPECT().
+					Create(domain.CookieID("cookie-1")).
+					Return(http.Cookie{Name: "session", Value: "cookie-1", MaxAge: 31536000})
+
+				return &User{
+					cfg: UserConfig{
+						DevLoginEnabled: true,
+						DevLoginEmails:  []string{" user1@dimns.ru ", "user2@dimns.ru"},
+					},
+					userService:   userSvc,
+					cookieService: cookieSvc,
+					log:           zap.NewNop(),
+				}
+			},
+			want: &oas.UserMeResponseHeaders{
+				SetCookie: oas.NewOptString("session=cookie-1; Max-Age=31536000"),
+				Response: oas.UserMeResponse{
+					ID:       oas.Ulid("user-1"),
+					Email:    oas.Email("user1@dimns.ru"),
+					Username: oas.Username("alice"),
+					IsFake:   false,
+				},
+			},
+		},
+		{
+			name: "Unknown user returns NotFound",
+			req:  &oas.UserDevLoginRequest{Email: "user1@dimns.ru"},
+			handler: func(t *testing.T) *User {
+				t.Helper()
+
+				userSvc := mocks.NewUserServiceMock(t)
+				userSvc.EXPECT().
+					DevLogin(mock.Anything, "user1@dimns.ru").
+					Return(domain.User{}, domain.CookieID(""), domain.ErrUserNotFound)
+
+				return &User{
+					cfg: UserConfig{
+						DevLoginEnabled: true,
+						DevLoginEmails:  []string{"user1@dimns.ru"},
+					},
+					userService: userSvc,
+					log:         zap.NewNop(),
+				}
+			},
+			want: &oas.UserDevLoginNotFound{
+				Message: oas.NewOptString(domain.ErrUserNotFound.Error()),
+			},
+		},
+		{
+			name: "Not activated user returns BadRequest",
+			req:  &oas.UserDevLoginRequest{Email: "user1@dimns.ru"},
+			handler: func(t *testing.T) *User {
+				t.Helper()
+
+				userSvc := mocks.NewUserServiceMock(t)
+				userSvc.EXPECT().
+					DevLogin(mock.Anything, "user1@dimns.ru").
+					Return(domain.User{}, domain.CookieID(""), domain.NewFailedPreconditionError("user not activated"))
+
+				return &User{
+					cfg: UserConfig{
+						DevLoginEnabled: true,
+						DevLoginEmails:  []string{"user1@dimns.ru"},
+					},
+					userService: userSvc,
+					log:         zap.NewNop(),
+				}
+			},
+			want: &oas.UserDevLoginBadRequest{
+				Message: oas.NewOptString("user not activated"),
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := tt.handler(t)
+			got, err := h.UserDevLogin(context.Background(), tt.req)
+			assert.Equal(t, tt.wantErr, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestUser_UserMe(t *testing.T) {
 	tests := []struct {
 		name    string

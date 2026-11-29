@@ -41,6 +41,7 @@ const (
 	ShapeDeleteOperation           OperationName = "ShapeDelete"
 	ShapeUpsertOperation           OperationName = "ShapeUpsert"
 	UserActivateOperation          OperationName = "UserActivate"
+	UserDevLoginOperation          OperationName = "UserDevLogin"
 	UserFakeOperation              OperationName = "UserFake"
 	UserLoginOperation             OperationName = "UserLogin"
 	UserLoginVerifyOperation       OperationName = "UserLoginVerify"

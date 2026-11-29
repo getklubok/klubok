@@ -4178,6 +4178,91 @@ func (s *Server) handleUserActivateRequest(args [0]string, argsEscaped bool, w h
 	}
 }
 
+// handleUserDevLoginRequest handles UserDevLogin operation.
+//
+// Login as an existing user without email code. Available only when the dev login feature is enabled
+// and only in the local environment.
+//
+// POST /users/dev-login
+func (s *Server) handleUserDevLoginRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	statusWriter := &codeRecorder{ResponseWriter: w}
+	w = statusWriter
+	ctx := r.Context()
+
+	var (
+		err          error
+		opErrContext = ogenerrors.OperationContext{
+			Name: UserDevLoginOperation,
+			ID:   "UserDevLogin",
+		}
+	)
+
+	var rawBody []byte
+	request, rawBody, close, err := s.decodeUserDevLoginRequest(r)
+	if err != nil {
+		err = &ogenerrors.DecodeRequestError{
+			OperationContext: opErrContext,
+			Err:              err,
+		}
+		defer recordError("DecodeRequest", err)
+		s.cfg.ErrorHandler(ctx, w, r, err)
+		return
+	}
+	defer func() {
+		if err := close(); err != nil {
+			recordError("CloseRequest", err)
+		}
+	}()
+
+	var response UserDevLoginRes
+	if m := s.cfg.Middleware; m != nil {
+		mreq := middleware.Request{
+			Context:          ctx,
+			OperationName:    UserDevLoginOperation,
+			OperationSummary: "Dev login without email code.",
+			OperationID:      "UserDevLogin",
+			Body:             request,
+			RawBody:          rawBody,
+			Params:           middleware.Parameters{},
+			Raw:              r,
+		}
+
+		type (
+			Request  = *UserDevLoginRequest
+			Params   = struct{}
+			Response = UserDevLoginRes
+		)
+		response, err = middleware.HookMiddleware[
+			Request,
+			Params,
+			Response,
+		](
+			m,
+			mreq,
+			nil,
+			func(ctx context.Context, request Request, params Params) (response Response, err error) {
+				response, err = s.h.UserDevLogin(ctx, request)
+				return response, err
+			},
+		)
+	} else {
+		response, err = s.h.UserDevLogin(ctx, request)
+	}
+	if err != nil {
+		defer recordError("Internal", err)
+		s.cfg.ErrorHandler(ctx, w, r, err)
+		return
+	}
+
+	if err := encodeUserDevLoginResponse(response, w); err != nil {
+		defer recordError("EncodeResponse", err)
+		if !errors.Is(err, ht.ErrInternalServerErrorResponse) {
+			s.cfg.ErrorHandler(ctx, w, r, err)
+		}
+		return
+	}
+}
+
 // handleUserFakeRequest handles UserFake operation.
 //
 // Create fake user.

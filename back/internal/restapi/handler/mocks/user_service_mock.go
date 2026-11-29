@@ -144,6 +144,70 @@ func (_c *UserServiceMock_CreateFake_Call) RunAndReturn(run func(context.Context
 	return _c
 }
 
+// DevLogin provides a mock function with given fields: ctx, email
+func (_m *UserServiceMock) DevLogin(ctx context.Context, email string) (domain.User, domain.CookieID, error) {
+	ret := _m.Called(ctx, email)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DevLogin")
+	}
+
+	var r0 domain.User
+	var r1 domain.CookieID
+	var r2 error
+	if rf, ok := ret.Get(0).(func(context.Context, string) (domain.User, domain.CookieID, error)); ok {
+		return rf(ctx, email)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string) domain.User); ok {
+		r0 = rf(ctx, email)
+	} else {
+		r0 = ret.Get(0).(domain.User)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string) domain.CookieID); ok {
+		r1 = rf(ctx, email)
+	} else {
+		r1 = ret.Get(1).(domain.CookieID)
+	}
+
+	if rf, ok := ret.Get(2).(func(context.Context, string) error); ok {
+		r2 = rf(ctx, email)
+	} else {
+		r2 = ret.Error(2)
+	}
+
+	return r0, r1, r2
+}
+
+// UserServiceMock_DevLogin_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DevLogin'
+type UserServiceMock_DevLogin_Call struct {
+	*mock.Call
+}
+
+// DevLogin is a helper method to define mock.On call
+//   - ctx context.Context
+//   - email string
+func (_e *UserServiceMock_Expecter) DevLogin(ctx interface{}, email interface{}) *UserServiceMock_DevLogin_Call {
+	return &UserServiceMock_DevLogin_Call{Call: _e.mock.On("DevLogin", ctx, email)}
+}
+
+func (_c *UserServiceMock_DevLogin_Call) Run(run func(ctx context.Context, email string)) *UserServiceMock_DevLogin_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string))
+	})
+	return _c
+}
+
+func (_c *UserServiceMock_DevLogin_Call) Return(_a0 domain.User, _a1 domain.CookieID, _a2 error) *UserServiceMock_DevLogin_Call {
+	_c.Call.Return(_a0, _a1, _a2)
+	return _c
+}
+
+func (_c *UserServiceMock_DevLogin_Call) RunAndReturn(run func(context.Context, string) (domain.User, domain.CookieID, error)) *UserServiceMock_DevLogin_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // FindByID provides a mock function with given fields: ctx, id
 func (_m *UserServiceMock) FindByID(ctx context.Context, id domain.UserID) (*domain.User, error) {
 	ret := _m.Called(ctx, id)

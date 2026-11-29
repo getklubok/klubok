@@ -34,6 +34,7 @@ type UserService interface {
 	Activate(ctx context.Context, userID domain.UserID, code string) (cookieID domain.CookieID, err error)
 	Login(ctx context.Context, email string) error
 	LoginVerify(ctx context.Context, email string, code string) (cookieID domain.CookieID, err error)
+	DevLogin(ctx context.Context, email string) (domain.User, domain.CookieID, error)
 	LoginSSO(ctx context.Context, issuer string, sub string, email string, preferredUsername string, ip domain.IP) (domain.CookieID, error)
 	FindByID(ctx context.Context, id domain.UserID) (*domain.User, error)
 	FindByName(ctx context.Context, name string) (*domain.User, error)

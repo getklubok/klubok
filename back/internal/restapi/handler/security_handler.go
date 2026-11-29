@@ -22,8 +22,6 @@ type Security struct {
 	sessionService SessionService
 	sessionUpdater SessionUpdater
 
-	staticClaims *domain.Claims
-
 	log *zap.Logger
 
 	sessionCache SessionCache
@@ -32,14 +30,11 @@ type Security struct {
 func NewSecurity(
 	sessionService SessionService,
 	sessionUpdater SessionUpdater,
-	staticClaims *domain.Claims,
 	log *zap.Logger,
 ) *Security {
 	return &Security{
 		sessionService: sessionService,
 		sessionUpdater: sessionUpdater,
-
-		staticClaims: staticClaims,
 
 		log: log.Named("security_handler"),
 
@@ -49,10 +44,6 @@ func NewSecurity(
 
 func (s *Security) HandleSessionCookie(ctx context.Context, _ oas.OperationName, t oas.SessionCookie) (context.Context, error) {
 	apiKey := t.GetAPIKey()
-
-	if apiKey == "" && s.staticClaims != nil {
-		return s.staticClaims.Context(ctx), nil
-	}
 
 	session, err := s.getSession(ctx, domain.CookieID(apiKey))
 	if err != nil {

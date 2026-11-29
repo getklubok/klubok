@@ -331,13 +331,12 @@ type Feature struct {
 	// Способы входа
 	Auth Auth
 
+	// DevLogin вход без email-кода под указанных пользователей.
+	// Срабатывает только при environment=local.
+	DevLogin DevLogin
+
 	// Капча
 	Captcha Captcha
-
-	// Статичный claims
-	// Срабатывает только при environment=local
-	// Необходим для отладки визуальной части с помощью ИИ, чтобы он смог сам увидеть что происходит
-	StaticClaims StaticClaims
 
 	// Маскировка IP-адресов при записи в сохраняемые места
 	// (privacy_log, логи WebSocket, атрибуты трейсера).
@@ -423,6 +422,29 @@ func (s AuthSSO) validate() error {
 	return nil
 }
 
+// DevLogin вход без email-кода под указанных пользователей.
+// Работает только при ENVIRONMENT=local.
+type DevLogin struct {
+	// По умолчанию: false.
+	Enabled bool `env:"FEATURE_DEV_LOGIN_ENABLED" envDefault:"false"`
+
+	// Emails - список email'ов существующих пользователей (через запятую),
+	// под которыми разрешён вход без кода.
+	Emails []string `env:"FEATURE_DEV_LOGIN_EMAILS"`
+}
+
+func (d DevLogin) validate() error {
+	if !d.Enabled {
+		return nil
+	}
+
+	if len(d.Emails) == 0 {
+		return errors.New("FEATURE_DEV_LOGIN_EMAILS is empty while FEATURE_DEV_LOGIN_ENABLED=true")
+	}
+
+	return nil
+}
+
 func validateHTTPURL(raw string) error {
 	u, err := url.ParseRequestURI(raw)
 	if err != nil {
@@ -477,27 +499,6 @@ func (c Captcha) validate() error {
 
 	if c.Provider == "yandex" && c.Yandex.SiteKey == "" {
 		return errors.New("yandex site key is empty")
-	}
-
-	return nil
-}
-
-type StaticClaims struct {
-	// По умолчанию: false.
-	Enabled bool `env:"FEATURE_STATIC_CLAIMS_ENABLED" envDefault:"false"`
-
-	SessionID string `env:"FEATURE_STATIC_CLAIMS_SESSION_ID" envDefault:""`
-	UserID    string `env:"FEATURE_STATIC_CLAIMS_USER_ID" envDefault:""`
-}
-
-func (f StaticClaims) validate() error {
-	if f.Enabled {
-		if f.SessionID == "" {
-			return errors.New("session id is empty")
-		}
-		if f.UserID == "" {
-			return errors.New("user id is empty")
-		}
 	}
 
 	return nil
@@ -593,10 +594,6 @@ func LoadConfiguration() (*Configuration, error) {
 		return nil, fmt.Errorf("validate captcha: %w", err)
 	}
 
-	if err := config.Feature.StaticClaims.validate(); err != nil {
-		return nil, fmt.Errorf("validate static claims: %w", err)
-	}
-
 	if err := config.Feature.IPMasking.validate(); err != nil {
 		return nil, fmt.Errorf("validate ip masking: %w", err)
 	}
@@ -608,6 +605,10 @@ func LoadConfiguration() (*Configuration, error) {
 
 	if err := config.Feature.Auth.SSO.validate(); err != nil {
 		return nil, fmt.Errorf("validate auth sso: %w", err)
+	}
+
+	if err := config.Feature.DevLogin.validate(); err != nil {
+		return nil, fmt.Errorf("validate dev login: %w", err)
 	}
 
 	if err := validateAuthEnvironment(&config); err != nil {

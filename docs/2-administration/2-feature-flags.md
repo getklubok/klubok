@@ -15,9 +15,8 @@
 | `FEATURE_CAPTCHA_PROVIDER`              | Провайдер капчи (`yandex`)                                                                                                 | `yandex`     |
 | `FEATURE_CAPTCHA_YANDEX_SERVER_KEY`     | Серверный ключ капчи Yandex (обязателен при включённой капче)                                                              | (пусто)      |
 | `FEATURE_CAPTCHA_YANDEX_SITE_KEY`       | Публичный ключ сайта капчи Yandex (обязателен при включённой капче, отдаётся фронтенду через API)                          | (пусто)      |
-| `FEATURE_STATIC_CLAIMS_ENABLED`         | Статичные claims. Срабатывает только при `environment=local`                                                               | `false`      |
-| `FEATURE_STATIC_CLAIMS_SESSION_ID`      | Session ID для статичных claims                                                                                            | (пусто)      |
-| `FEATURE_STATIC_CLAIMS_USER_ID`         | User ID для статичных claims                                                                                               | (пусто)      |
+| `FEATURE_DEV_LOGIN_ENABLED`             | Вход без email-кода для указанных пользователей (только при `environment=local`)                                           | `false`      |
+| `FEATURE_DEV_LOGIN_EMAILS`              | Белый список email существующих пользователей для входа без кода, например `user1@example.com,user2@example.com`           | (пусто)      |
 | `FEATURE_IP_MASKING_ENABLED`            | Маскировка IP-адресов при записи в сохраняемые места (`privacy_log`, логи WebSocket, атрибуты трейсера)                    | `false`      |
 | `FEATURE_IP_MASKING_V4_OCTETS`          | Количество сохраняемых октетов IPv4 (1..4)                                                                                 | `3`          |
 | `FEATURE_IP_MASKING_V6_OCTETS`          | Количество сохраняемых групп IPv6 (1..8)                                                                                   | `7`          |
@@ -35,4 +34,5 @@
 - Переменные `MAILER_*` обязательны при `FEATURE_AUTH_EMAIL_ENABLED=true`.
 - При включённой капче обязательны `FEATURE_CAPTCHA_YANDEX_SERVER_KEY` и `FEATURE_CAPTCHA_YANDEX_SITE_KEY`.
 - При включённом ограничении доменов обязателен непустой `FEATURE_ALLOWED_EMAIL_DOMAINS_LIST`.
+- При включённом `FEATURE_DEV_LOGIN_ENABLED` обязателен непустой `FEATURE_DEV_LOGIN_EMAILS`; сам эндпоинт входа без кода работает только при `environment=local`, а логиниться можно только под email из списка.
 - При включённом WS_FANOUT обязателен доступный Redis (`REDIS_ADDR`); недоступность Redis на старте не роняет приложение — realtime-события деградируют с warn в логе.

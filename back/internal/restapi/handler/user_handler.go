@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"go.uber.org/zap"
 
@@ -16,6 +17,8 @@ type UserConfig struct {
 	FakeAutoAccountsEnabled     bool
 	AuthEmailEnabled            bool
 	CaptchaEnabled              bool
+	DevLoginEnabled             bool
+	DevLoginEmails              []string
 	AllowedEmailDomainsEnabled  bool
 	AllowedEmailDomainsSuffixes []string
 }
@@ -297,6 +300,60 @@ func (h *User) UserFake(ctx context.Context) (oas.UserFakeRes, error) { //nolint
 	}, nil
 }
 
+// Dev login without email code.
+//
+// POST /users/dev-login.
+func (h *User) UserDevLogin(ctx context.Context, req *oas.UserDevLoginRequest) (oas.UserDevLoginRes, error) { //nolint:unparam // It's ok
+	log := zapctx.Grasp(ctx, h.log)
+
+	if !h.cfg.DevLoginEnabled {
+		log.Info("Dev login disabled")
+		return &oas.UserDevLoginNotFound{
+			Message: oas.NewOptString("dev login disabled"),
+		}, nil
+	}
+
+	email := string(req.Email)
+
+	if !h.isDevLoginAllowed(email) {
+		log.Info("Dev login email is not allowed", zap.String("email", email))
+		return &oas.UserDevLoginNotFound{
+			Message: oas.NewOptString("dev login disabled"),
+		}, nil
+	}
+
+	user, cookieID, err := h.userService.DevLogin(ctx, email)
+	if err != nil {
+		if errors.Is(err, domain.ErrUserNotFound) {
+			log.Warn("User not found")
+			return &oas.UserDevLoginNotFound{
+				Message: oas.NewOptString(domain.ErrUserNotFound.Error()),
+			}, nil
+		}
+
+		if domain.IsFailedPreconditionError(err) {
+			log.Warn("Failed precondition",
+				zap.Error(err),
+			)
+			return &oas.UserDevLoginBadRequest{
+				Message: oas.NewOptString(err.Error()),
+			}, nil
+		}
+
+		log.Error("Dev login user",
+			zap.Error(err),
+		)
+		return &oas.UserDevLoginInternalServerError{}, nil
+	}
+
+	cookie := h.cookieService.Create(cookieID)
+
+	return &oas.UserMeResponseHeaders{
+		SetCookie: oas.NewOptString(cookie.String()),
+		Response:  *meResponseFromDomain(user),
+	}, nil
+}
+
 // Get current user.
 //
 // GET /users/me.
@@ -369,4 +426,15 @@ func (h *User) UserLogout(ctx context.Context) (oas.UserLogoutRes, error) { //no
 	return &oas.UserLogoutNoContent{
 		SetCookie: oas.NewOptString(cookie.String()),
 	}, nil
+}
+
+// isDevLoginAllowed проверяет, что email разрешён для входа без кода.
+func (h *User) isDevLoginAllowed(email string) bool {
+	for _, allowed := range h.cfg.DevLoginEmails {
+		if strings.EqualFold(strings.TrimSpace(allowed), email) {
+			return true
+		}
+	}
+
+	return false
 }

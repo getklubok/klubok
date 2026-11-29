@@ -144,7 +144,7 @@ func setTestEnv(pg *integrationtest.Postgres) {
 		"FEATURE_AUTH_EMAIL_ENABLED":            "false",
 		"FEATURE_AUTH_SSO_ENABLED":              "false",
 		"FEATURE_CAPTCHA_ENABLED":               "false",
-		"FEATURE_STATIC_CLAIMS_ENABLED":         "false",
+		"FEATURE_DEV_LOGIN_ENABLED":             "false",
 		"FEATURE_IP_MASKING_ENABLED":            "false",
 		"FEATURE_ALLOWED_EMAIL_DOMAINS_ENABLED": "false",
 		"FEATURE_WS_FANOUT_ENABLED":             "false",

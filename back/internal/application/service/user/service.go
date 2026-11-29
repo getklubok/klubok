@@ -236,6 +236,39 @@ func (s *Service) LoginVerify(ctx context.Context, email string, code string) (c
 	return cookieID, nil
 }
 
+// DevLogin находит пользователя по email без проверки кода и открывает сессию.
+// Вызывается только из локального окружения, список разрешённых email
+// проверяется в обработчике.
+func (s *Service) DevLogin(ctx context.Context, email string) (domain.User, domain.CookieID, error) {
+	log := s.log.With(
+		zap.String("email", email),
+	)
+
+	user, err := s.FindByEmail(ctx, email)
+	if err != nil {
+		return domain.User{}, "", fmt.Errorf("find by email: %w", err)
+	}
+
+	if user.ActivateCode != nil {
+		log.Warn("User not activated")
+		return domain.User{}, "", domain.NewFailedPreconditionError("user not activated") //nolint:wrapcheck // It's ok
+	}
+
+	cookieID := domain.CookieID(s.randLetterFunc(cookieIDLength))
+
+	session := domain.Session{
+		ID:        domain.SessionID(s.idFunc()),
+		CookieID:  cookieID,
+		UserID:    user.ID,
+		CheckedAt: s.nowFunc(),
+	}
+	if _, err := s.sessionService.Create(ctx, session); err != nil {
+		return domain.User{}, "", fmt.Errorf("create session: %w", err)
+	}
+
+	return *user, cookieID, nil
+}
+
 // LoginSSO находит или создаёт пользователя по данным SSO и открывает сессию.
 func (s *Service) LoginSSO(
 	ctx context.Context,

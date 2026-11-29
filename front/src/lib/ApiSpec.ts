@@ -115,6 +115,7 @@ export interface FeaturesResponse {
   captcha: FeaturesCaptcha;
   authEmail: FeaturesAuthEmail;
   authSso: FeaturesAuthSso;
+  devLogin: FeaturesDevLogin;
 }
 
 export interface DiagramResponse {
@@ -257,6 +258,11 @@ export interface UserLoginVerifyRequest {
   code: string;
 }
 
+export interface UserDevLoginRequest {
+  /** User email address */
+  email: Email;
+}
+
 export interface UserMeResponse {
   /** ID */
   id: Ulid;
@@ -282,6 +288,11 @@ export interface FeaturesAuthEmail {
 
 export interface FeaturesAuthSso {
   /** SSO login is enabled. */
+  enabled: boolean;
+}
+
+export interface FeaturesDevLogin {
+  /** Dev login without email code is enabled. */
   enabled: boolean;
 }
 
@@ -1576,6 +1587,30 @@ export class ApiSpec<SecurityDataType extends unknown> {
       this.http.request<UserMeResponse, GeneralError>({
         path: `/users/fake`,
         method: "POST",
+        format: "json",
+        ...params,
+      }),
+
+    /**
+     * @description Login as an existing user without email code. Available only when the dev login feature is enabled and only in the local environment.
+     *
+     * @tags UserService
+     * @name UserDevLogin
+     * @summary Dev login without email code.
+     * @request POST:/users/dev-login
+     * @response `200` `UserMeResponse` A successful response.
+     * @response `400` `GeneralError`
+     * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
+     * @response `429` `GeneralError`
+     * @response `500` `GeneralError`
+     */
+    userDevLogin: (data: UserDevLoginRequest, params: RequestParams = {}) =>
+      this.http.request<UserMeResponse, GeneralError>({
+        path: `/users/dev-login`,
+        method: "POST",
+        body: data,
+        type: "application/json",
         format: "json",
         ...params,
       }),

@@ -897,6 +897,114 @@ func TestService_LoginVerify(t *testing.T) {
 	}
 }
 
+func TestService_DevLogin(t *testing.T) {
+	tests := []struct {
+		name    string
+		email   string
+		svc     func(t *testing.T) *Service
+		want    domain.CookieID
+		wantErr error
+	}{
+		{
+			name:  "Success",
+			email: "test@example.com",
+			svc: func(t *testing.T) *Service {
+				t.Helper()
+				q := mocks.NewQuerierMock(t)
+				sess := mocks.NewSessionServiceMock(t)
+
+				q.EXPECT().
+					UserFindByEmail(mock.Anything, "test@example.com").
+					Return(sqlc.User{
+						ID:       "user-1",
+						Email:    "test@example.com",
+						Username: "testuser",
+					}, nil)
+
+				// Сессия создаётся с UserID найденного пользователя и сгенерированными ID.
+				sess.EXPECT().
+					Create(mock.Anything, domain.Session{
+						ID:        domain.SessionID("generated-id"),
+						CookieID:  domain.CookieID("generated-cookie-id"),
+						UserID:    domain.UserID("user-1"),
+						CheckedAt: time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
+					}).
+					Return(domain.Session{}, nil)
+
+				return &Service{
+					querier:        q,
+					sessionService: sess,
+					log:            zap.NewNop(),
+					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
+					idFunc:         func() string { return "generated-id" },
+					randLetterFunc: func(l int) string { return "generated-cookie-id" },
+				}
+			},
+			want: domain.CookieID("generated-cookie-id"),
+		},
+		{
+			name:  "User not found",
+			email: "test@example.com",
+			svc: func(t *testing.T) *Service {
+				t.Helper()
+				q := mocks.NewQuerierMock(t)
+
+				q.EXPECT().
+					UserFindByEmail(mock.Anything, "test@example.com").
+					Return(sqlc.User{}, sql.ErrNoRows)
+
+				return &Service{
+					querier:        q,
+					log:            zap.NewNop(),
+					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
+					idFunc:         func() string { return "generated-id" },
+					randLetterFunc: func(l int) string { return "generated-cookie-id" },
+				}
+			},
+			wantErr: errors.New("find by email: user not found"),
+		},
+		{
+			name:  "User not activated",
+			email: "test@example.com",
+			svc: func(t *testing.T) *Service {
+				t.Helper()
+				q := mocks.NewQuerierMock(t)
+
+				activateCode := "some-code"
+				q.EXPECT().
+					UserFindByEmail(mock.Anything, "test@example.com").
+					Return(sqlc.User{
+						ID:           "user-1",
+						Email:        "test@example.com",
+						Username:     "testuser",
+						ActivateCode: &activateCode,
+					}, nil)
+
+				return &Service{
+					querier:        q,
+					log:            zap.NewNop(),
+					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
+					idFunc:         func() string { return "generated-id" },
+					randLetterFunc: func(l int) string { return "generated-cookie-id" },
+				}
+			},
+			wantErr: errors.New("user not activated"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := tt.svc(t)
+			_, got, err := svc.DevLogin(context.Background(), tt.email)
+			if tt.wantErr != nil {
+				assert.EqualError(t, err, tt.wantErr.Error())
+			} else {
+				assert.NoError(t, err)
+			}
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestService_Activate(t *testing.T) {
 	tests := []struct {
 		name    string

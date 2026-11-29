@@ -30,9 +30,10 @@ export FEATURE_CAPTCHA_ENABLED=false
 export FEATURE_CAPTCHA_PROVIDER="yandex"
 export FEATURE_CAPTCHA_YANDEX_SERVER_KEY="server_key"
 
-export FEATURE_STATIC_CLAIMS_ENABLED=false
-export FEATURE_STATIC_CLAIMS_SESSION_ID=""
-export FEATURE_STATIC_CLAIMS_USER_ID=""
+# Вход без email-кода для указанных пользователей.
+# Работает только при ENVIRONMENT=local.
+export FEATURE_DEV_LOGIN_ENABLED=false
+export FEATURE_DEV_LOGIN_EMAILS=""
 
 export FEATURE_IP_MASKING_ENABLED=false
 export FEATURE_IP_MASKING_V4_OCTETS=3

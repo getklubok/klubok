@@ -174,6 +174,7 @@ export interface FeaturesState {
     captchaSiteKey: string;
     authEmailEnabled: boolean;
     authSsoEnabled: boolean;
+    devLoginEnabled: boolean;
     loaded: boolean;
 }
 
@@ -182,6 +183,7 @@ export const features = writable<FeaturesState>({
     captchaSiteKey: '',
     authEmailEnabled: true,
     authSsoEnabled: false,
+    devLoginEnabled: false,
     loaded: false,
 });
 
@@ -204,6 +206,7 @@ export function loadFeaturesOnce(): Promise<FeaturesState> {
                 captchaSiteKey: f?.captcha?.siteKey ?? '',
                 authEmailEnabled: f?.authEmail?.enabled ?? true,
                 authSsoEnabled: f?.authSso?.enabled ?? false,
+                devLoginEnabled: Boolean(f?.devLogin?.enabled),
                 loaded: true,
             };
             features.set(state);
@@ -215,6 +218,7 @@ export function loadFeaturesOnce(): Promise<FeaturesState> {
                 captchaSiteKey: '',
                 authEmailEnabled: true,
                 authSsoEnabled: false,
+                devLoginEnabled: false,
                 loaded: true,
             };
             features.set(fallback);

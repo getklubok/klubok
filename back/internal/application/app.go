@@ -321,6 +321,10 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 
 	sanitizer := bluemonday.UGCPolicy()
 
+	environment := domain.EnvironmentFromString(cfg.Environment)
+	// ВАЖНО: вход без кода разрешён только в локальном окружении
+	devLoginEnabled := environment == domain.EnvironmentLocal && cfg.Feature.DevLogin.Enabled
+
 	indexHandler := handler.NewIndex()
 	healthHandler := handler.NewHealth(dbpool)
 	featuresHandler := handler.NewFeatures(
@@ -328,6 +332,7 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 		cfg.Feature.Captcha.Yandex.SiteKey,
 		cfg.Feature.Auth.Email.Enabled,
 		cfg.Feature.Auth.SSO.Enabled,
+		devLoginEnabled,
 	)
 
 	diagramService := diagram.NewService(queries, dbUseCase, broadcastService, imageService, diagram.Config{
@@ -351,6 +356,8 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 			FakeAutoAccountsEnabled:     cfg.Feature.FakeAutoAccounts.Enabled,
 			AuthEmailEnabled:            cfg.Feature.Auth.Email.Enabled,
 			CaptchaEnabled:              cfg.Feature.Captcha.Enabled,
+			DevLoginEnabled:             devLoginEnabled,
+			DevLoginEmails:              cfg.Feature.DevLogin.Emails,
 			AllowedEmailDomainsEnabled:  cfg.Feature.AllowedEmailDomains.Enabled,
 			AllowedEmailDomainsSuffixes: cfg.Feature.AllowedEmailDomains.AllowedSuffixes,
 		},
@@ -404,17 +411,7 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 		imageHandler,
 	)
 
-	environment := domain.EnvironmentFromString(cfg.Environment)
-	var staticClaims *domain.Claims
-	// ВАЖНО: только в случае локального окружения включаем статичный claims
-	if environment == domain.EnvironmentLocal && cfg.Feature.StaticClaims.Enabled {
-		staticClaims = &domain.Claims{
-			SessionID: domain.SessionID(cfg.Feature.StaticClaims.SessionID),
-			UserID:    domain.UserID(cfg.Feature.StaticClaims.UserID),
-		}
-	}
-
-	securityHandler := handler.NewSecurity(sessionService, sessionUpdater, staticClaims, log)
+	securityHandler := handler.NewSecurity(sessionService, sessionUpdater, log)
 
 	middlewareManager := NewMiddlewareManager(cfg, metrics.Middleware(mMetrics), tracerMiddleware)
 	srv, err := newOASServer(apiHandler, securityHandler, middlewareManager)

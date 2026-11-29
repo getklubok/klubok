@@ -1688,6 +1688,22 @@ func (s *FeaturesCaptcha) SetSiteKey(val string) {
 	s.SiteKey = val
 }
 
+// Ref: #/components/schemas/FeaturesDevLogin
+type FeaturesDevLogin struct {
+	// Dev login without email code is enabled.
+	Enabled bool `json:"enabled"`
+}
+
+// GetEnabled returns the value of Enabled.
+func (s *FeaturesDevLogin) GetEnabled() bool {
+	return s.Enabled
+}
+
+// SetEnabled sets the value of Enabled.
+func (s *FeaturesDevLogin) SetEnabled(val bool) {
+	s.Enabled = val
+}
+
 type FeaturesInternalServerError GeneralError
 
 func (*FeaturesInternalServerError) featuresRes() {}
@@ -1697,6 +1713,7 @@ type FeaturesResponse struct {
 	Captcha   FeaturesCaptcha   `json:"captcha"`
 	AuthEmail FeaturesAuthEmail `json:"authEmail"`
 	AuthSso   FeaturesAuthSso   `json:"authSso"`
+	DevLogin  FeaturesDevLogin  `json:"devLogin"`
 }
 
 // GetCaptcha returns the value of Captcha.
@@ -1714,6 +1731,11 @@ func (s *FeaturesResponse) GetAuthSso() FeaturesAuthSso {
 	return s.AuthSso
 }
 
+// GetDevLogin returns the value of DevLogin.
+func (s *FeaturesResponse) GetDevLogin() FeaturesDevLogin {
+	return s.DevLogin
+}
+
 // SetCaptcha sets the value of Captcha.
 func (s *FeaturesResponse) SetCaptcha(val FeaturesCaptcha) {
 	s.Captcha = val
@@ -1727,6 +1749,11 @@ func (s *FeaturesResponse) SetAuthEmail(val FeaturesAuthEmail) {
 // SetAuthSso sets the value of AuthSso.
 func (s *FeaturesResponse) SetAuthSso(val FeaturesAuthSso) {
 	s.AuthSso = val
+}
+
+// SetDevLogin sets the value of DevLogin.
+func (s *FeaturesResponse) SetDevLogin(val FeaturesDevLogin) {
+	s.DevLogin = val
 }
 
 func (*FeaturesResponse) featuresRes() {}
@@ -2583,6 +2610,41 @@ type UserActivateTooManyRequests GeneralError
 
 func (*UserActivateTooManyRequests) userActivateRes() {}
 
+type UserDevLoginBadRequest GeneralError
+
+func (*UserDevLoginBadRequest) userDevLoginRes() {}
+
+type UserDevLoginForbidden GeneralError
+
+func (*UserDevLoginForbidden) userDevLoginRes() {}
+
+type UserDevLoginInternalServerError GeneralError
+
+func (*UserDevLoginInternalServerError) userDevLoginRes() {}
+
+type UserDevLoginNotFound GeneralError
+
+func (*UserDevLoginNotFound) userDevLoginRes() {}
+
+// Ref: #/components/schemas/UserDevLoginRequest
+type UserDevLoginRequest struct {
+	Email Email `json:"email"`
+}
+
+// GetEmail returns the value of Email.
+func (s *UserDevLoginRequest) GetEmail() Email {
+	return s.Email
+}
+
+// SetEmail sets the value of Email.
+func (s *UserDevLoginRequest) SetEmail(val Email) {
+	s.Email = val
+}
+
+type UserDevLoginTooManyRequests GeneralError
+
+func (*UserDevLoginTooManyRequests) userDevLoginRes() {}
+
 type UserFakeInternalServerError GeneralError
 
 func (*UserFakeInternalServerError) userFakeRes() {}
@@ -2829,7 +2891,8 @@ func (s *UserMeResponseHeaders) SetResponse(val UserMeResponse) {
 	s.Response = val
 }
 
-func (*UserMeResponseHeaders) userFakeRes() {}
+func (*UserMeResponseHeaders) userDevLoginRes() {}
+func (*UserMeResponseHeaders) userFakeRes()     {}
 
 type UserMeTooManyRequests GeneralError
 

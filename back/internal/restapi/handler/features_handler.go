@@ -11,14 +11,16 @@ type Features struct {
 	captchaSiteKey   string
 	authEmailEnabled bool
 	authSsoEnabled   bool
+	devLoginEnabled  bool
 }
 
-func NewFeatures(captchaEnabled bool, captchaSiteKey string, authEmailEnabled bool, authSsoEnabled bool) *Features {
+func NewFeatures(captchaEnabled bool, captchaSiteKey string, authEmailEnabled bool, authSsoEnabled bool, devLoginEnabled bool) *Features {
 	return &Features{
 		captchaEnabled:   captchaEnabled,
 		captchaSiteKey:   captchaSiteKey,
 		authEmailEnabled: authEmailEnabled,
 		authSsoEnabled:   authSsoEnabled,
+		devLoginEnabled:  devLoginEnabled,
 	}
 }
 
@@ -36,6 +38,9 @@ func (h *Features) Features(_ context.Context) (oas.FeaturesRes, error) { //noli
 		},
 		AuthSso: oas.FeaturesAuthSso{
 			Enabled: h.authSsoEnabled,
+		},
+		DevLogin: oas.FeaturesDevLogin{
+			Enabled: h.devLoginEnabled,
 		},
 	}, nil
 }

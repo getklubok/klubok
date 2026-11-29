@@ -309,6 +309,13 @@ type UserHandler interface {
 	//
 	// POST /users/activate
 	UserActivate(ctx context.Context, req *UserActivateRequest) (UserActivateRes, error)
+	// UserDevLogin implements UserDevLogin operation.
+	//
+	// Login as an existing user without email code. Available only when the dev login feature is enabled
+	// and only in the local environment.
+	//
+	// POST /users/dev-login
+	UserDevLogin(ctx context.Context, req *UserDevLoginRequest) (UserDevLoginRes, error)
 	// UserFake implements UserFake operation.
 	//
 	// Create fake user.

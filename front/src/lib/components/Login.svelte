@@ -11,9 +11,13 @@
     let code = $state('');
     let loading = $state(false);
     let error = $state('');
+    let devEmail = $state('');
+    let devError = $state('');
+    let devLoading = $state(false);
     let captchaEnabled = $derived($features.captchaEnabled);
     let authEmailEnabled = $derived($features.authEmailEnabled);
     let authSsoEnabled = $derived($features.authSsoEnabled);
+    let devLoginEnabled = $derived($features.devLoginEnabled);
     const ssoLoginUrl = getSsoLoginUrl();
 
     const loginCaptchaContainerId = 'js-login-captcha-container';
@@ -76,6 +80,28 @@
         step = 'email';
         code = '';
         error = '';
+    }
+
+    async function handleDevLogin(event: Event) {
+        event.preventDefault();
+
+        if (!devEmail) {
+            devError = 'Введите email';
+            return;
+        }
+
+        devLoading = true;
+        devError = '';
+
+        try {
+            await api.userService.userDevLogin({ email: devEmail });
+            // После успешного dev-входа диспатчим событие success
+            onSuccess();
+        } catch (err) {
+            devError = (err as RespDataMsg)?.response?.data?.message || 'Ошибка dev-входа';
+        } finally {
+            devLoading = false;
+        }
     }
 </script>
 
@@ -155,6 +181,30 @@
                 {/if}
             {:else if !authSsoEnabled}
                 <div class="alert alert-warning" role="alert">Нет доступных способов входа</div>
+            {/if}
+            {#if devLoginEnabled}
+                <hr />
+                <form onsubmit={handleDevLogin}>
+                    <div class="mb-2 text-body-secondary small">
+                        Dev-вход без кода (только для локальной разработки)
+                    </div>
+                    <div class="input-group">
+                        <input
+                            type="email"
+                            class="form-control"
+                            id="login-dev-email"
+                            bind:value={devEmail}
+                            placeholder="user@example.com"
+                            aria-label="Dev login email"
+                        />
+                        <button type="submit" class="btn btn-outline-success" disabled={devLoading}> Войти </button>
+                    </div>
+                    {#if devError}
+                        <div class="alert alert-danger mt-2 mb-0" role="alert">
+                            {devError}
+                        </div>
+                    {/if}
+                </form>
             {/if}
         </div>
     </div>

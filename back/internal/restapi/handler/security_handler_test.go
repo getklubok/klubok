@@ -33,24 +33,6 @@ func TestHandleSessionCookie(t *testing.T) {
 		err           error
 	}{
 		{
-			name: "returns static claims when staticClaims is set",
-			srv: func() *Security {
-				return &Security{
-					staticClaims: &domain.Claims{
-						SessionID: "static-session",
-						UserID:    "static-user",
-					},
-					log: zap.NewNop(),
-				}
-			},
-			sessionCookie: oas.SessionCookie{},
-			want: &domain.Claims{
-				SessionID: "static-session",
-				UserID:    "static-user",
-			},
-			err: nil,
-		},
-		{
 			name: "returns session from cache",
 			srv: func() *Security {
 				sessionService := mocks.NewSessionServiceMock(t)

@@ -900,6 +900,49 @@ paths:
           $ref: "#/components/responses/StatusInternalServerError"
       tags:
         - UserService
+  /users/dev-login:
+    x-ogen-operation-group: User
+    post:
+      security: []
+      summary: Dev login without email code.
+      description: >
+        Login as an existing user without email code. Available only when the
+        dev login feature is enabled and only in the local environment.
+      operationId: UserDevLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserDevLoginRequest"
+      responses:
+        "200":
+          description: A successful response.
+          headers:
+            Set-Cookie:
+              description: Set user session cookie.
+              schema:
+                type: string
+                example:
+                  "GIG_CID=01JHHXTVAMTYVE7Q3H6VRP7206; Path=/; Domain=localhost;
+                  Expires=Thu, 19 Dec 2024 14:15:00 GMT; HttpOnly; Secure;
+                  SameSite=Strict"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserMeResponse"
+        "400":
+          $ref: "#/components/responses/StatusBadRequest"
+        "403":
+          $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
+        "429":
+          $ref: "#/components/responses/StatusTooManyRequests"
+        "500":
+          $ref: "#/components/responses/StatusInternalServerError"
+      tags:
+        - UserService
   /auth/sso/login:
     x-ogen-operation-group: SSO
     get:
@@ -1402,10 +1445,13 @@ components:
           $ref: "#/components/schemas/FeaturesAuthEmail"
         authSso:
           $ref: "#/components/schemas/FeaturesAuthSso"
+        devLogin:
+          $ref: "#/components/schemas/FeaturesDevLogin"
       required:
         - captcha
         - authEmail
         - authSso
+        - devLogin
 
     DiagramResponse:
       type: object
@@ -1653,6 +1699,13 @@ components:
       required:
         - email
         - code
+    UserDevLoginRequest:
+      type: object
+      properties:
+        email:
+          $ref: "#/components/schemas/email"
+      required:
+        - email
     UserMeResponse:
       type: object
       properties:
@@ -1703,6 +1756,16 @@ components:
         enabled:
           type: boolean
           description: SSO login is enabled.
+          x-nullable: false
+      required:
+        - enabled
+
+    FeaturesDevLogin:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          description: Dev login without email code is enabled.
           x-nullable: false
       required:
         - enabled
