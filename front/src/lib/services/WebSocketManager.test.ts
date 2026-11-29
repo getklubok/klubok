@@ -39,6 +39,7 @@ function makeDeps(overrides: Partial<WebSocketManagerDependencies> = {}) {
             markShapeDeleted: vi.fn(),
             markConnectionSaved: vi.fn(),
             markConnectionDeleted: vi.fn(),
+            invalidateHistory: vi.fn(),
             upsertShape: vi.fn(),
             removeShape: vi.fn(),
             upsertConnection: vi.fn(),
@@ -384,6 +385,8 @@ describe('WebSocketManager', () => {
             // upsertShape выполнен внутри applyRemoteUpdate (глушение автосейва)
             expect(deps.upsertShape).toHaveBeenCalledWith({ id: 'mapped-shape' });
             expect(deps.markShapeSaved).toHaveBeenCalledWith('mapped-shape');
+            // Чужая правка инвалидирует undo-записи этой фигуры
+            expect(deps.invalidateHistory).toHaveBeenCalledWith(['mapped-shape'], []);
         });
 
         it('обрабатывает shape:deleted → вызывает removeShape', async () => {
@@ -397,6 +400,7 @@ describe('WebSocketManager', () => {
             expect(deps.applyRemoteUpdate).toHaveBeenCalledTimes(1);
             expect(deps.removeShape).toHaveBeenCalledWith('grp');
             expect(deps.markShapeDeleted).toHaveBeenCalledWith('s1');
+            expect(deps.invalidateHistory).toHaveBeenCalledWith(['s1'], []);
         });
 
         it('shape:deleted → ничего если shape не найден', async () => {
@@ -425,6 +429,7 @@ describe('WebSocketManager', () => {
                 fromShapeId: 'a',
                 toShapeId: 'b',
             });
+            expect(deps.invalidateHistory).toHaveBeenCalledWith([], ['a-b']);
         });
 
         it('обрабатывает connection:deleted', async () => {
@@ -440,6 +445,7 @@ describe('WebSocketManager', () => {
                 fromShapeId: 'a',
                 toShapeId: 'b',
             });
+            expect(deps.invalidateHistory).toHaveBeenCalledWith([], ['a-b']);
         });
 
         it('обрабатывает comment:added → вызывает commentBadgeUpsert', async () => {

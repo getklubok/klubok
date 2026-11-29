@@ -4,6 +4,7 @@ import { ulid } from 'ulid';
 import { canvasManager } from '../services/CanvasManager';
 import { textEditorManager } from '../services/TextEditorManager';
 import { shapeStoreManager } from '../services/ShapeStoreManager';
+import { historyManager } from '../services/HistoryManager';
 
 import { PAGE_GRID_STEP } from '../constants';
 import { commentsSelectedGroup, commentsShow, selectedObject, type ShapeElement } from '../stores';
@@ -22,6 +23,7 @@ export interface GroupActionManagerDependencies {
     isShapeGroup: (obj: FabricGroup) => boolean;
     confirm: typeof confirm;
     bringCursorsToFront: () => void;
+    runHistory: <T>(name: string, fn: () => T) => T;
 }
 
 const defaultDeps: GroupActionManagerDependencies = {
@@ -34,6 +36,7 @@ const defaultDeps: GroupActionManagerDependencies = {
     isShapeGroup,
     confirm,
     bringCursorsToFront: () => canvasManager.bringCursorsToFront(),
+    runHistory: (name, fn) => historyManager.run(name, fn),
 };
 
 export class GroupActionManager {
@@ -81,7 +84,7 @@ export class GroupActionManager {
                 order: newOrder,
             };
 
-            const cloned = this.deps.upsertShape(clonedShape);
+            const cloned = this.deps.runHistory('clone-shape', () => this.deps.upsertShape(clonedShape));
             if (cloned) {
                 cloned.order = newOrder;
                 selectedObject.update((el) => {
@@ -105,7 +108,9 @@ export class GroupActionManager {
         });
         if (!confirmed) return;
 
-        this.deps.removeShape(obj);
+        this.deps.runHistory('delete-shape', () => {
+            this.deps.removeShape(obj);
+        });
     }
 }
 

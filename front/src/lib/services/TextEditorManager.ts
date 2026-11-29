@@ -8,6 +8,7 @@ import {
 import { type ShapeElement } from '../stores';
 
 import { shapeStoreManager } from './ShapeStoreManager';
+import { historyManager } from './HistoryManager';
 
 import { isShapeGroup } from '../utils/isShapeGroup';
 import { calcBoxLine, calcBoxText } from '../utils/calcBox';
@@ -16,11 +17,13 @@ import { applyTextHorizontalAlign } from '../utils/textAlign';
 export interface TextEditorManagerDependencies {
     getById: (id: string) => ShapeElement | undefined;
     update: (element: ShapeElement) => void;
+    runHistory: <T>(name: string, fn: () => T) => T;
 }
 
 const defaultDeps: TextEditorManagerDependencies = {
     getById: (id) => shapeStoreManager.getById(id),
     update: (element) => shapeStoreManager.update(element),
+    runHistory: (name, fn) => historyManager.run(name, fn),
 };
 
 interface IGroupParams {
@@ -41,7 +44,7 @@ export class TextEditorManager {
     private groupItems: FabricObject[] | null = null;
     private groupShape: ShapeElement | null = null;
     private groupParams: IGroupParams | null = null;
-    private isEditing: boolean = false;
+    private isEditingFlag: boolean = false;
     private readonly deps: TextEditorManagerDependencies;
 
     constructor(deps: TextEditorManagerDependencies = defaultDeps) {
@@ -50,6 +53,11 @@ export class TextEditorManager {
 
     public setCanvas(canvas: FabricCanvas) {
         this.canvas = canvas;
+    }
+
+    /** Идёт ли редактирование текста: глобальные hotkeys (Ctrl+Z) не должны мешать IText. */
+    public get isEditing(): boolean {
+        return this.isEditingFlag;
     }
 
     public startEditing(group: FabricGroup) {
@@ -104,7 +112,7 @@ export class TextEditorManager {
             controls: group.controls,
             sourceGroup: group,
         };
-        this.isEditing = true;
+        this.isEditingFlag = true;
 
         this.canvas.remove(group);
         for (let i = 0; i < this.groupItems.length; i++) {
@@ -118,7 +126,7 @@ export class TextEditorManager {
 
     public finishEditing() {
         if (!this.canvas) return;
-        if (!this.isEditing || !this.groupItems || !this.groupName) return;
+        if (!this.isEditingFlag || !this.groupItems || !this.groupName) return;
 
         const items: FabricObject[] = [];
         this.groupItems.forEach((obj) => {
@@ -157,7 +165,10 @@ export class TextEditorManager {
                 text: textObj.text?.trim() || 'Текст',
                 fabricGroup: newGroup,
             };
-            this.deps.update(updatedShape);
+            // Правка текста — одна запись истории, включая побочные изменения размеров группы.
+            this.deps.runHistory('text-edit', () => {
+                this.deps.update(updatedShape);
+            });
         }
 
         this.canvas.add(newGroup);
@@ -167,7 +178,7 @@ export class TextEditorManager {
         this.groupItems = null;
         this.groupShape = null;
         this.groupParams = null;
-        this.isEditing = false;
+        this.isEditingFlag = false;
     }
 }
 

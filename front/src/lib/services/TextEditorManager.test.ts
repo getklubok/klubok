@@ -49,6 +49,7 @@ function makeDeps(overrides: Partial<TextEditorManagerDependencies> = {}): TextE
     return {
         getById: () => undefined,
         update: vi.fn(),
+        runHistory: (_name, fn) => fn(),
         ...overrides,
     };
 }

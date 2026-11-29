@@ -32,3 +32,6 @@ export const SELECTION_BORDER_DARK: string = '#333';
 export const IMAGE_TEXT = 'i';
 // Длинная сторона нового Image-шейпа в пикселях.
 export const IMAGE_INSERT_SIZE = 320;
+
+// Глубина истории undo/redo (в памяти вкладки, не переживает перезагрузку страницы).
+export const HISTORY_LIMIT = 25;

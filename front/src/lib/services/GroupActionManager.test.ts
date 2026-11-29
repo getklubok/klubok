@@ -86,6 +86,7 @@ function makeDeps(overrides: Partial<GroupActionManagerDependencies> = {}): Grou
         isShapeGroup,
         confirm,
         bringCursorsToFront: mockCanvasManager.bringCursorsToFront,
+        runHistory: (_name, fn) => fn(),
         ...overrides,
     };
 }

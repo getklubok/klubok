@@ -146,6 +146,10 @@ export const commentsSelectedGroup = writable<FabricGroup | null>(null);
 export type SyncStatus = 'idle' | 'saving' | 'saved' | 'error';
 export const syncStatus = writable<SyncStatus>('idle');
 
+//Stores для доступности undo/redo (история живёт в HistoryManager)
+export const canUndo = writable<boolean>(false);
+export const canRedo = writable<boolean>(false);
+
 // Store для текущего пользователя
 export const currentUser = writable<UserMeResponse | null>(null);
 
@@ -239,4 +243,6 @@ export function clearState() {
     selectedObject.set(null);
     contextMenu.set({ visible: false, x: 0, y: 0, target: null });
     imageViewerUrl.set(null);
+    canUndo.set(false);
+    canRedo.set(false);
 }

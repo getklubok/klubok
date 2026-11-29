@@ -57,6 +57,7 @@ import { commentBadgeManager } from './CommentBadgeManager';
 import { controlsManager } from './ControlsManager';
 import { webSocketManager } from './WebSocketManager';
 import { autoSaveService } from './AutoSaveService';
+import { historyManager } from './HistoryManager';
 
 import type { DiagramCollaboratorPermissionEnum, DiagramInfo, ImageUploadResponse, OnlineUser } from '../ApiSpec';
 import { getBoundingBox } from '../utils/getBoundingBox';
@@ -172,6 +173,7 @@ export class CanvasManager {
         this.activeObjectBeforePan = null;
         this.remoteCursors = {};
         this.cancelLongPress();
+        historyManager.reset();
 
         contextMenu.set({
             visible: false,
@@ -484,14 +486,16 @@ export class CanvasManager {
         // Обновляем данные в store
         const shape = shapeStoreManager.getById(obj.name || '');
         if (shape) {
-            shapeStoreManager.update({
-                ...shape,
-                left: obj.left || shape.left,
-                top: obj.top || shape.top,
-                width: obj.width || shape.width,
-                height: obj.height || shape.height,
-                scaleX: obj.scaleX || shape.scaleX,
-                scaleY: obj.scaleY || shape.scaleY,
+            historyManager.run('update-shape', () => {
+                shapeStoreManager.update({
+                    ...shape,
+                    left: obj.left || shape.left,
+                    top: obj.top || shape.top,
+                    width: obj.width || shape.width,
+                    height: obj.height || shape.height,
+                    scaleX: obj.scaleX || shape.scaleX,
+                    scaleY: obj.scaleY || shape.scaleY,
+                });
             });
         }
     };
@@ -509,19 +513,22 @@ export class CanvasManager {
 
     /** Сохраняет абсолютные координаты всех фигур из мультивыделения (запускает автосохранение). */
     private persistSelection(selection: FabricActiveSelection) {
-        selection.getObjects().forEach((obj) => {
-            if (!isShapeGroup(obj)) return;
+        // Весь сдвиг мультивыделения — одна запись истории.
+        historyManager.run('move-selection', () => {
+            selection.getObjects().forEach((obj) => {
+                if (!isShapeGroup(obj)) return;
 
-            const shapeObj = obj as FabricGroup;
-            const shape = shapeStoreManager.getById(shapeObj.name || '');
-            if (!shape) return;
+                const shapeObj = obj as FabricGroup;
+                const shape = shapeStoreManager.getById(shapeObj.name || '');
+                if (!shape) return;
 
-            // В ActiveSelection left/top фигуры относительны выделения, поэтому берём абсолютный центр.
-            const center = shapeObj.getXY();
-            shapeStoreManager.update({ ...shape, left: center.x, top: center.y });
+                // В ActiveSelection left/top фигуры относительны выделения, поэтому берём абсолютный центр.
+                const center = shapeObj.getXY();
+                shapeStoreManager.update({ ...shape, left: center.x, top: center.y });
 
-            this.updateConnectionByShapeId(shapeObj.name || '');
-            commentBadgeManager.updatePosition(shapeObj);
+                this.updateConnectionByShapeId(shapeObj.name || '');
+                commentBadgeManager.updatePosition(shapeObj);
+            });
         });
 
         this.syncLayers();
@@ -633,14 +640,29 @@ export class CanvasManager {
         const existShape = shapeStoreManager.getById(upsertedShape.id);
         if (existShape) {
             const fabricObj = existShape.fabricGroup as FabricGroup;
+
+            const geometryChanged =
+                existShape.width !== upsertedShape.width || existShape.height !== upsertedShape.height;
+
             fabricObj.set({
                 order: upsertedShape.order,
                 left: upsertedShape.left,
                 top: upsertedShape.top,
+                width: upsertedShape.width,
+                height: upsertedShape.height,
                 scaleX: upsertedShape.scaleX,
                 scaleY: upsertedShape.scaleY,
+                fill: upsertedShape.fill,
+                stroke: upsertedShape.stroke,
                 strokeWidth: DEFAULT_STROKE_WIDTH,
             });
+
+            // При изменившихся размерах (undo ресайза/правки текста) подгоняем
+            // внутреннюю геометрию группы под новые width/height.
+            if (geometryChanged) {
+                this.resizeInnerShape(fabricObj, fabricObj.item(0), upsertedShape.width, upsertedShape.height);
+                fabricObj.setCoords();
+            }
 
             const textObj = fabricObj.getObjects()[1] as FabricIText;
             textObj.set({
@@ -663,8 +685,12 @@ export class CanvasManager {
                 order: upsertedShape.order,
                 left: upsertedShape.left,
                 top: upsertedShape.top,
+                width: upsertedShape.width,
+                height: upsertedShape.height,
                 scaleX: upsertedShape.scaleX,
                 scaleY: upsertedShape.scaleY,
+                fill: upsertedShape.fill,
+                stroke: upsertedShape.stroke,
                 text: upsertedShape.text,
                 textAlign: upsertedShape.textAlign ?? 'center',
             });
@@ -721,8 +747,10 @@ export class CanvasManager {
             pv: uploaded.pv,
         };
 
-        this.addShape(element);
-        this.canvas.requestRenderAll();
+        historyManager.run('create-image', () => {
+            this.addShape(element);
+            this.canvas?.requestRenderAll();
+        });
     }
 
     private getViewportCenter(): ClientPoint {
@@ -746,7 +774,9 @@ export class CanvasManager {
         fabricObj.set('dirty', true);
         this.canvas?.requestRenderAll();
 
-        shapeStoreManager.update({ ...shape, textAlign });
+        historyManager.run('text-align', () => {
+            shapeStoreManager.update({ ...shape, textAlign });
+        });
     }
 
     public removeShape(shape: FabricGroup): boolean {
@@ -792,12 +822,22 @@ export class CanvasManager {
         const targetConn = connectionStoreManager.getByConnectionObject(connectionObject);
         if (!targetConn) return false;
 
-        this.canvas.remove(connectionObject);
-        connectionStoreManager.removeByConnectionObject(connectionObject);
+        historyManager.run('delete-connection', () => {
+            this.canvas?.remove(connectionObject);
+            connectionStoreManager.removeByConnectionObject(connectionObject);
+        });
         this.canvas.discardActiveObject();
         this.canvas.requestRenderAll();
 
         return true;
+    }
+
+    /** Сбрасывает выделение: используется перед применением undo/redo. */
+    public discardActiveObject() {
+        if (!this.canvas) return;
+
+        this.canvas.discardActiveObject();
+        this.canvas.requestRenderAll();
     }
 
     /**
@@ -898,125 +938,132 @@ export class CanvasManager {
     public moveObject(name: string, direction: 'up' | 'down' | 'front' | 'back') {
         if (!this.canvas) return;
 
-        const userObjects = this.canvas.getObjects().filter((o) => isShapeGroup(o));
+        // Смена z-порядка — одна запись истории (дифф по store увидит изменение order).
+        historyManager.run(
+            'z-order',
+            // eslint-disable-next-line complexity
+            () => {
+                const userObjects = this.canvas?.getObjects().filter((o) => isShapeGroup(o)) ?? [];
 
-        const currentIndex = userObjects.findIndex((o) => o.name === name);
-        if (currentIndex === -1) return;
+                const currentIndex = userObjects.findIndex((o) => o.name === name);
+                if (currentIndex === -1) return;
 
-        const shape = shapeStoreManager.getById(name);
-        if (!shape) return;
+                const shape = shapeStoreManager.getById(name);
+                if (!shape) return;
 
-        const fabricObj = shape.fabricGroup as FabricGroup;
+                const fabricObj = shape.fabricGroup as FabricGroup;
 
-        switch (direction) {
-            // Переместить вперёд
-            case 'up': {
-                if (currentIndex < userObjects.length - 1) {
-                    const beforeIndex = currentIndex + 1;
-                    const afterIndex = currentIndex + 2 < userObjects.length ? currentIndex + 2 : -1;
+                switch (direction) {
+                    // Переместить вперёд
+                    case 'up': {
+                        if (currentIndex < userObjects.length - 1) {
+                            const beforeIndex = currentIndex + 1;
+                            const afterIndex = currentIndex + 2 < userObjects.length ? currentIndex + 2 : -1;
 
-                    const beforeObj = userObjects[beforeIndex] as FabricGroup;
-                    const afterObj = afterIndex >= 0 ? (userObjects[afterIndex] as FabricGroup) : null;
+                            const beforeObj = userObjects[beforeIndex] as FabricGroup;
+                            const afterObj = afterIndex >= 0 ? (userObjects[afterIndex] as FabricGroup) : null;
 
-                    const before = beforeObj.order || null;
-                    const after = afterObj?.order || null;
+                            const before = beforeObj.order || null;
+                            const after = afterObj?.order || null;
 
-                    const newOrder = calculateOrderKey(before, after);
+                            const newOrder = calculateOrderKey(before, after);
 
-                    shapeStoreManager.update({
-                        ...shape,
-                        order: newOrder,
-                    });
-                    fabricObj.order = newOrder;
-                    selectedObject.update((el) => {
-                        if (!el) return el;
-                        el.order = newOrder;
-                        return el;
-                    });
+                            shapeStoreManager.update({
+                                ...shape,
+                                order: newOrder,
+                            });
+                            fabricObj.order = newOrder;
+                            selectedObject.update((el) => {
+                                if (!el) return el;
+                                el.order = newOrder;
+                                return el;
+                            });
 
-                    this.canvas.bringObjectForward(fabricObj);
-                    this.syncLayers();
+                            this.canvas?.bringObjectForward(fabricObj);
+                            this.syncLayers();
+                        }
+                        break;
+                    }
+
+                    // Переместить назад
+                    case 'down': {
+                        if (currentIndex > 0) {
+                            const afterIndex = currentIndex - 1;
+                            const beforeIndex = currentIndex - 2 >= 0 ? currentIndex - 2 : -1;
+
+                            const afterObj = userObjects[afterIndex] as FabricGroup;
+                            const beforeObj = beforeIndex >= 0 ? (userObjects[beforeIndex] as FabricGroup) : null;
+
+                            const before = beforeObj?.order || null;
+                            const after = afterObj.order || null;
+
+                            const newOrder = calculateOrderKey(before, after);
+
+                            shapeStoreManager.update({
+                                ...shape,
+                                order: newOrder,
+                            });
+                            fabricObj.order = newOrder;
+                            selectedObject.update((el) => {
+                                if (!el) return el;
+                                el.order = newOrder;
+                                return el;
+                            });
+
+                            this.canvas?.sendObjectBackwards(fabricObj);
+                            this.syncLayers();
+                        }
+                        break;
+                    }
+
+                    // На передний план
+                    case 'front': {
+                        const afterObj = userObjects[userObjects.length - 1] as FabricGroup;
+                        const before = afterObj.order || null;
+
+                        const newOrder = calculateOrderKey(before, null);
+
+                        shapeStoreManager.update({
+                            ...shape,
+                            order: newOrder,
+                        });
+                        fabricObj.order = newOrder;
+                        selectedObject.update((el) => {
+                            if (!el) return el;
+                            el.order = newOrder;
+                            return el;
+                        });
+
+                        this.canvas?.bringObjectToFront(fabricObj);
+                        this.syncLayers();
+                        break;
+                    }
+
+                    // На задний план
+                    case 'back': {
+                        const beforeObj = userObjects[0] as FabricGroup;
+                        const after = beforeObj.order || null;
+
+                        const newOrder = calculateOrderKey(null, after);
+
+                        shapeStoreManager.update({
+                            ...shape,
+                            order: newOrder,
+                        });
+                        fabricObj.order = newOrder;
+                        selectedObject.update((el) => {
+                            if (!el) return el;
+                            el.order = newOrder;
+                            return el;
+                        });
+
+                        this.canvas?.sendObjectToBack(fabricObj);
+                        this.syncLayers();
+                        break;
+                    }
                 }
-                break;
-            }
-
-            // Переместить назад
-            case 'down': {
-                if (currentIndex > 0) {
-                    const afterIndex = currentIndex - 1;
-                    const beforeIndex = currentIndex - 2 >= 0 ? currentIndex - 2 : -1;
-
-                    const afterObj = userObjects[afterIndex] as FabricGroup;
-                    const beforeObj = beforeIndex >= 0 ? (userObjects[beforeIndex] as FabricGroup) : null;
-
-                    const before = beforeObj?.order || null;
-                    const after = afterObj.order || null;
-
-                    const newOrder = calculateOrderKey(before, after);
-
-                    shapeStoreManager.update({
-                        ...shape,
-                        order: newOrder,
-                    });
-                    fabricObj.order = newOrder;
-                    selectedObject.update((el) => {
-                        if (!el) return el;
-                        el.order = newOrder;
-                        return el;
-                    });
-
-                    this.canvas.sendObjectBackwards(fabricObj);
-                    this.syncLayers();
-                }
-                break;
-            }
-
-            // На передний план
-            case 'front': {
-                const afterObj = userObjects[userObjects.length - 1] as FabricGroup;
-                const before = afterObj.order || null;
-
-                const newOrder = calculateOrderKey(before, null);
-
-                shapeStoreManager.update({
-                    ...shape,
-                    order: newOrder,
-                });
-                fabricObj.order = newOrder;
-                selectedObject.update((el) => {
-                    if (!el) return el;
-                    el.order = newOrder;
-                    return el;
-                });
-
-                this.canvas.bringObjectToFront(fabricObj);
-                this.syncLayers();
-                break;
-            }
-
-            // На задний план
-            case 'back': {
-                const beforeObj = userObjects[0] as FabricGroup;
-                const after = beforeObj.order || null;
-
-                const newOrder = calculateOrderKey(null, after);
-
-                shapeStoreManager.update({
-                    ...shape,
-                    order: newOrder,
-                });
-                fabricObj.order = newOrder;
-                selectedObject.update((el) => {
-                    if (!el) return el;
-                    el.order = newOrder;
-                    return el;
-                });
-
-                this.canvas.sendObjectToBack(fabricObj);
-                this.syncLayers();
-                break;
-            }
-        }
+            },
+        );
     }
 
     private restoreState() {
@@ -1026,6 +1073,7 @@ export class CanvasManager {
         logger.log('CanvasManager restoreState');
 
         this.deps.clearState();
+        historyManager.reset();
         this.canvas.clear();
 
         let shapesData: ShapeElement[] = [];
@@ -1201,7 +1249,9 @@ export class CanvasManager {
         newElement.left = snapped.left;
         newElement.top = snapped.top;
 
-        this.addShape(newElement);
+        historyManager.run('create-shape', () => {
+            this.addShape(newElement);
+        });
         this.canvas.requestRenderAll();
     }
 
@@ -1259,7 +1309,9 @@ export class CanvasManager {
 
         // Второй клик - создаем связь
         if (this.fromElement !== target) {
-            this.addConnection(this.fromElement, target);
+            historyManager.run('create-connection', () => {
+                this.addConnection(this.fromElement as FabricGroup, target);
+            });
             this.canvas.requestRenderAll();
         }
 

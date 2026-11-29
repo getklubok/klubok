@@ -16,12 +16,15 @@
         faBoxOpen,
         faT,
         faImage,
+        faRotateLeft,
+        faRotateRight,
     } from '@fortawesome/free-solid-svg-icons';
 
-    import { drawingMode, type DrawingMode } from '../stores';
+    import { canRedo, canUndo, drawingMode, type DrawingMode } from '../stores';
 
     import { canvasManager } from '../services/CanvasManager';
     import { exporterManager } from '../services/ExporterManager';
+    import { historyManager } from '../services/HistoryManager';
     import hasPermission from '../services/hasPermission';
 
     import { type DiagramCollaboratorPermissionEnum } from '../ApiSpec';
@@ -178,6 +181,30 @@
             />
         {/if}
     </div>
+
+    {#if hasPermission(permission)}
+        <div class="btn-group-vertical">
+            <button
+                class="btn text-start btn-outline-primary"
+                type="button"
+                disabled={!$canUndo}
+                onclick={() => historyManager.undo()}
+                title="Отменить (Ctrl+Z)"
+            >
+                <Fa fw icon={faRotateLeft} />
+            </button>
+
+            <button
+                class="btn text-start btn-outline-primary"
+                type="button"
+                disabled={!$canRedo}
+                onclick={() => historyManager.redo()}
+                title="Вернуть (Ctrl+Shift+Z)"
+            >
+                <Fa fw icon={faRotateRight} />
+            </button>
+        </div>
+    {/if}
 
     <div class="btn-group-vertical">
         <button

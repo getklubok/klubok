@@ -13,6 +13,7 @@ const {
     mockAutoSaveService,
     mockCoordinatesManager,
     mockViewportManager,
+    mockHistoryManager,
 } = vi.hoisted(() => ({
     mockFabricManager: {
         createShape: vi.fn().mockReturnValue({
@@ -90,6 +91,16 @@ const {
     mockViewportManager: {
         centerView: vi.fn(),
     },
+    // Обёртки истории обязаны исполнять колбэк: иначе обёрнутые мутации
+    // (создание фигуры, обновление стора и т.д.) не выполнялись бы вовсе
+    mockHistoryManager: {
+        run: vi.fn((_name: string, fn: () => unknown) => fn()),
+        runAsync: vi.fn((_name: string, fn: () => Promise<unknown>) => fn()),
+        undo: vi.fn(),
+        redo: vi.fn(),
+        reset: vi.fn(),
+        invalidateEntities: vi.fn(),
+    },
 }));
 
 vi.mock('./FabricManager', () => ({ fabricManager: mockFabricManager }));
@@ -103,6 +114,7 @@ vi.mock('./WebSocketManager', () => ({ webSocketManager: mockWebSocketManager })
 vi.mock('./AutoSaveService', () => ({ autoSaveService: mockAutoSaveService }));
 vi.mock('./CoordinatesManager', () => ({ coordinatesManager: mockCoordinatesManager }));
 vi.mock('./ViewportManager', () => ({ viewportManager: mockViewportManager }));
+vi.mock('./HistoryManager', () => ({ historyManager: mockHistoryManager }));
 
 vi.mock('../stores', () => ({
     clearState: vi.fn(),
@@ -445,6 +457,39 @@ describe('CanvasManager', () => {
 
             expect(fabricGroup.set).toHaveBeenCalled();
             expect(mockShapeStoreManager.update).toHaveBeenCalled();
+            expect(result).toBe(fabricGroup);
+        });
+
+        it('обновляет размеры существующего shape во fabric-объекте и в store', () => {
+            const deps = makeDeps();
+            const manager = new CanvasManagerClass(deps);
+            const canvas = makeCanvas();
+            manager.init(canvas);
+
+            const innerShape = { set: vi.fn() };
+            const textObj = { set: vi.fn() };
+            const fabricGroup = {
+                set: vi.fn(),
+                item: vi.fn().mockReturnValue(innerShape),
+                getObjects: vi.fn().mockReturnValue([innerShape, textObj]),
+                setCoords: vi.fn(),
+                shapeType: 'square',
+                name: 's1',
+            };
+            const existing = makeShape({ id: 's1', fabricGroup: fabricGroup as never });
+            mockShapeStoreManager.getById.mockReturnValue(existing);
+
+            const result = manager.upsertShape(makeShape({ id: 's1', width: 200, height: 140, left: 10, top: 20 }));
+
+            expect(fabricGroup.set).toHaveBeenCalledWith(
+                expect.objectContaining({ width: 200, height: 140, left: 10, top: 20 }),
+            );
+            // Внутренняя геометрия подогнана под новые размеры
+            expect(innerShape.set).toHaveBeenCalledWith({ width: 200, height: 140 });
+            expect(fabricGroup.setCoords).toHaveBeenCalled();
+            expect(mockShapeStoreManager.update).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 's1', width: 200, height: 140 }),
+            );
             expect(result).toBe(fabricGroup);
         });
 

@@ -3,6 +3,7 @@ import { Group as FabricGroup } from 'fabric/es';
 import { autoSaveService } from './AutoSaveService';
 import { canvasManager } from './CanvasManager';
 import { commentBadgeManager } from './CommentBadgeManager';
+import { historyManager } from './HistoryManager';
 import { onlineUserStoreManager } from './OnlineUserStoreManager';
 import { shapeStoreManager } from './ShapeStoreManager';
 
@@ -61,6 +62,9 @@ export interface WebSocketManagerDependencies {
     markConnectionSaved: (conn: ConnectionElement) => void;
     markConnectionDeleted: (conn: ConnectionElement) => void;
 
+    // Чужая правка инвалидирует затронутые записи undo-истории этого клиента.
+    invalidateHistory: (shapeIds: string[], connectionKeys: string[]) => void;
+
     upsertShape: (shape: ShapeElement) => FabricGroup | null;
     removeShape: (group: FabricGroup) => boolean;
     upsertConnection: (conn: ConnectionElement) => void;
@@ -89,6 +93,8 @@ const defaultDeps: WebSocketManagerDependencies = {
     markShapeDeleted: (shapeId) => autoSaveService.markShapeDeleted(shapeId),
     markConnectionSaved: (conn) => autoSaveService.markConnectionSaved(conn),
     markConnectionDeleted: (conn) => autoSaveService.markConnectionDeleted(conn),
+
+    invalidateHistory: (shapeIds, connectionKeys) => historyManager.invalidateEntities(shapeIds, connectionKeys),
 
     upsertShape: (shape) => canvasManager.upsertShape(shape),
     removeShape: (group) => canvasManager.removeShape(group),
@@ -250,6 +256,7 @@ export class WebSocketManager {
                     this.deps.upsertShape(element);
                 });
                 this.deps.markShapeSaved(element.id);
+                this.deps.invalidateHistory([element.id], []);
                 break;
             }
 
@@ -257,6 +264,7 @@ export class WebSocketManager {
                 const shapeId = msg.data as shapeId;
                 logger.log(`${this.logPrefix} Shape deleted`, shapeId);
                 this.shapeDeleted(shapeId);
+                this.deps.invalidateHistory([shapeId], []);
                 break;
             }
 
@@ -268,6 +276,7 @@ export class WebSocketManager {
                     this.deps.upsertConnection(conn);
                 });
                 this.deps.markConnectionSaved(conn);
+                this.deps.invalidateHistory([], [`${conn.fromShapeId}-${conn.toShapeId}`]);
                 break;
             }
             case 'connection:deleted': {
@@ -278,6 +287,7 @@ export class WebSocketManager {
                     this.deps.removeConnection(conn);
                 });
                 this.deps.markConnectionDeleted(conn);
+                this.deps.invalidateHistory([], [`${conn.fromShapeId}-${conn.toShapeId}`]);
                 break;
             }
 

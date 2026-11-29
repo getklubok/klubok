@@ -25,6 +25,7 @@
     import { canvasManager } from '../services/CanvasManager';
     import { exporterManager } from '../services/ExporterManager';
     import { autoSaveService } from '../services/AutoSaveService';
+    import { historyManager } from '../services/HistoryManager';
     import { tutorialService } from '../services/TutorialService';
 
     import hasPermission from '../services/hasPermission';
@@ -143,6 +144,22 @@
         const upperCanvas = canvas.upperCanvasEl;
 
         const handleKeyDown = (event: KeyboardEvent) => {
+            // Undo/Redo: Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y.
+            if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+                if (event.code === 'KeyZ' || event.code === 'KeyY') {
+                    if (isEditableTarget(event.target) || textEditorManager.isEditing) return;
+                    if (!hasPermission(diagramInfo?.permission)) return;
+
+                    event.preventDefault();
+                    if (event.code === 'KeyY' || event.shiftKey) {
+                        historyManager.redo();
+                    } else {
+                        historyManager.undo();
+                    }
+                    return;
+                }
+            }
+
             if (event.code !== 'Space' || event.repeat) return;
             if (!upperCanvas.matches(':hover') || isEditableTarget(event.target)) return;
 
