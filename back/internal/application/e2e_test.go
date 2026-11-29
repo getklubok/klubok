@@ -12,6 +12,7 @@ import (
 	"image/png"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -37,6 +38,10 @@ var (
 	testDB     *integrationtest.Postgres
 	testSrv    *httptest.Server
 	storageDir string
+
+	// testWSPort — порт WS-сервера: выбирается свободным до LoadConfiguration,
+	// WS-тесты подключаются к ws://127.0.0.1:testWSPort/ws.
+	testWSPort int
 )
 
 func TestMain(m *testing.M) {
@@ -88,6 +93,12 @@ func runMain(m *testing.M) int {
 
 	testSrv = srv
 
+	// WS-сервер нужен WS-сценариям: он слушает свой порт в течение всего пакета.
+	if err := stack.wsStart(); err != nil {
+		fmt.Fprintln(os.Stderr, "websocket:", err)
+		return 1
+	}
+
 	return m.Run()
 }
 
@@ -97,6 +108,14 @@ func runMain(m *testing.M) int {
 // FEATURE_FAKE_AUTO_ACCOUNTS_ENABLED=false валит валидацию конфига и весь
 // пакет — контейнер здесь ни при чём.
 func setTestEnv(pg *integrationtest.Postgres) {
+	// WS-сервер слушает отдельный порт: берём свободный до LoadConfiguration.
+	port, err := freeTCPPort()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "free tcp port:", err)
+		os.Exit(1)
+	}
+	testWSPort = port
+
 	envs := map[string]string{
 		"ENVIRONMENT":                           "local",
 		"LOG_LEVEL":                             "error",
@@ -109,7 +128,7 @@ func setTestEnv(pg *integrationtest.Postgres) {
 		"COOKIE_EXPIRES_DAYS":                   "365",
 		"COOKIE_SECURE":                         "false",
 		"COOKIE_DOMAIN":                         "",
-		"WEBSOCKET_PORT":                        "0",
+		"WEBSOCKET_PORT":                        strconv.Itoa(testWSPort),
 		"STORAGE_PROVIDER":                      "local",
 		"STORAGE_LOCAL_PATH":                    storageDir,
 		"IMAGE_MAX_FILE_SIZE":                   "2097152",
@@ -158,6 +177,23 @@ func nextClientIP() string {
 	n := clientSeq.Add(1)
 
 	return fmt.Sprintf("10.%d.%d.%d", (n/65536)%256, (n/256)%256, n%256)
+}
+
+// freeTCPPort возвращает свободный TCP-порт на localhost.
+func freeTCPPort() (int, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, fmt.Errorf("listen: %w", err)
+	}
+
+	defer l.Close()
+
+	addr, ok := l.Addr().(*net.TCPAddr)
+	if !ok {
+		return 0, fmt.Errorf("unexpected addr type %T", l.Addr())
+	}
+
+	return addr.Port, nil
 }
 
 // e2eClient — HTTP-клиент с cookie-jar: сценарии ведут себя как браузер.

@@ -1024,7 +1024,7 @@ func TestService_ShapeUpsert(t *testing.T) {
 					BroadcastToDiagram(
 						domain.DiagramID("diagram-1"),
 						mock.MatchedBy(func(msg websocket.Message) bool {
-							shape, ok := msg.Data.(domain.DiagramShape)
+							shape, ok := msg.Data.(domain.DiagramShapeWire)
 
 							return ok && shape.Pv == "data:image/jpeg;base64,cHJldmlldw=="
 						}),

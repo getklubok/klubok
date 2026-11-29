@@ -128,8 +128,8 @@ func Run() error {
 type appStack struct {
 	mux http.Handler
 
-	// wsStart запускает отдельный WebSocket-сервер. В E2E-тестах не вызывается —
-	// WS-подключения там не проверяются.
+	// wsStart запускает отдельный WebSocket-сервер: в Run — в горутине,
+	// в E2E-тестах — синхронно из TestMain (порт берётся из WEBSOCKET_PORT).
 	wsStart func() error
 
 	// stop гасит фоновые сервисы в порядке, обратном их созданию.

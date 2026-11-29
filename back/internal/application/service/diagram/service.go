@@ -192,19 +192,7 @@ func (s *Service) ShapeUpsert(ctx context.Context, userID domain.UserID, diagram
 		)
 	}
 
-	msg := websocket.Message{
-		Type:      domain.WebSocketMessageTypeShapeUpserted,
-		DiagramID: diagramID,
-		Timestamp: s.nowFunc().Unix(),
-		Data:      broadcast[0],
-	}
-	if err := s.wsManager.BroadcastToDiagram(diagramID, msg, &userID); err != nil {
-		s.log.Warn("Broadcast to diagram",
-			zap.String("diagramID", diagramID.String()),
-			zap.String("userID", userID.String()),
-			zap.Error(err),
-		)
-	}
+	s.broadcastShape(userID, diagramID, domain.WebSocketMessageTypeShapeUpserted, broadcast[0])
 
 	return nil
 }
@@ -245,19 +233,7 @@ func (s *Service) ShapeBatchUpsert(
 
 	// Broadcast each shape change
 	for _, shape := range shapes {
-		msg := websocket.Message{
-			Type:      domain.WebSocketMessageTypeShapeUpserted,
-			DiagramID: diagramID,
-			Timestamp: s.nowFunc().Unix(),
-			Data:      shape,
-		}
-		if err := s.wsManager.BroadcastToDiagram(diagramID, msg, &userID); err != nil {
-			s.log.Warn("Broadcast shape upsert",
-				zap.String("diagramID", diagramID.String()),
-				zap.String("userID", userID.String()),
-				zap.Error(err),
-			)
-		}
+		s.broadcastShape(userID, diagramID, domain.WebSocketMessageTypeShapeUpserted, shape)
 	}
 
 	return nil
@@ -605,6 +581,39 @@ func (s *Service) Import(ctx context.Context, userID domain.UserID, diagramInfo 
 	}
 
 	return diagramToDomain(result), nil
+}
+
+// broadcastShape рассылает элемент подписчикам диаграммы (кроме автора).
+// Данные уходят в wire-формате DiagramShape из openapi.
+func (s *Service) broadcastShape(
+	userID domain.UserID,
+	diagramID domain.DiagramID,
+	msgType domain.WebSocketMessageType,
+	shape domain.DiagramShape,
+) {
+	wire, err := shape.Wire()
+	if err != nil {
+		s.log.Warn("Convert shape to wire format",
+			zap.String("diagramID", diagramID.String()),
+			zap.String("shapeID", shape.ID.String()),
+			zap.Error(err),
+		)
+		return
+	}
+
+	msg := websocket.Message{
+		Type:      msgType,
+		DiagramID: diagramID,
+		Timestamp: s.nowFunc().Unix(),
+		Data:      wire,
+	}
+	if err := s.wsManager.BroadcastToDiagram(diagramID, msg, &userID); err != nil {
+		s.log.Warn("Broadcast shape upsert",
+			zap.String("diagramID", diagramID.String()),
+			zap.String("userID", userID.String()),
+			zap.Error(err),
+		)
+	}
 }
 
 // enqueueCleanup ставит в очиститель файлы, освободившиеся после коммита транзакции.

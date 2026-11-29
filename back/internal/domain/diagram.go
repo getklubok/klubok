@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -77,6 +78,68 @@ const (
 	DiagramShapeTypeText    DiagramShapeType = "TEXT"
 	DiagramShapeTypeImage   DiagramShapeType = "IMAGE"
 )
+
+// DiagramShapeWire — шейп в wire-формате DiagramShape из openapi: tp — компактный
+// код (S/E/D/B/T/I), а не доменное имя. REST-ответы проходят через oas-конвертер
+// и отдают именно такой формат, поэтому клиенты ожидают его и в WS-рассылке.
+// Сырой DiagramShape в WS шлёт tp "BOX" и ломает маппер клиента — используйте
+// Wire для любого шейпа, уходящего в WebSocket-сообщении.
+type DiagramShapeWire struct {
+	ID        ShapeID               `json:"id"`
+	Type      string                `json:"tp"`           //nolint:tagliatelle // Optimization
+	Left      float64               `json:"l"`            //nolint:tagliatelle // Optimization
+	Top       float64               `json:"t"`            //nolint:tagliatelle // Optimization
+	Width     float64               `json:"w"`            //nolint:tagliatelle // Optimization
+	Height    float64               `json:"h"`            //nolint:tagliatelle // Optimization
+	ScaleX    float64               `json:"sx"`           //nolint:tagliatelle // Optimization
+	ScaleY    float64               `json:"sy"`           //nolint:tagliatelle // Optimization
+	Fill      string                `json:"fc"`           //nolint:tagliatelle // Optimization
+	Stroke    string                `json:"sc"`           //nolint:tagliatelle // Optimization
+	Text      string                `json:"txt"`          //nolint:tagliatelle // Optimization
+	TextAlign DiagramShapeTextAlign `json:"ta,omitempty"` //nolint:tagliatelle // Optimization
+	Order     string                `json:"o"`            //nolint:tagliatelle // Optimization
+	Img       string                `json:"img,omitempty"`
+	Pv        string                `json:"pv,omitempty"`
+}
+
+// Wire конвертирует шейп в wire-формат для WebSocket-рассылки.
+func (s DiagramShape) Wire() (DiagramShapeWire, error) {
+	var code string
+	switch s.Type {
+	case DiagramShapeTypeSquare:
+		code = "S"
+	case DiagramShapeTypeEllipse, "CIRCLE":
+		code = "E"
+	case DiagramShapeTypeDiamond:
+		code = "D"
+	case DiagramShapeTypeBox:
+		code = "B"
+	case DiagramShapeTypeText:
+		code = "T"
+	case DiagramShapeTypeImage:
+		code = "I"
+	default:
+		return DiagramShapeWire{}, fmt.Errorf("unknown shape type: %s", s.Type)
+	}
+
+	return DiagramShapeWire{
+		ID:        s.ID,
+		Type:      code,
+		Left:      s.Left,
+		Top:       s.Top,
+		Width:     s.Width,
+		Height:    s.Height,
+		ScaleX:    s.ScaleX,
+		ScaleY:    s.ScaleY,
+		Fill:      s.Fill,
+		Stroke:    s.Stroke,
+		Text:      s.Text,
+		TextAlign: s.TextAlign,
+		Order:     s.Order,
+		Img:       s.Img,
+		Pv:        s.Pv,
+	}, nil
+}
 
 type DiagramConnection struct {
 	FromShapeID ShapeID `json:"fid"` //nolint:tagliatelle // Optimization
