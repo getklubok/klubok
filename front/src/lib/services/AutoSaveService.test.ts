@@ -362,6 +362,139 @@ describe('AutoSaveService', () => {
         });
     });
 
+    describe('удалённые изменения (WS)', () => {
+        it('не триггерит автосейв для изменений внутри applyRemoteUpdate', async () => {
+            const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
+            const deps = makeDeps({
+                getShapes: () => [makeShape({ id: 's1' })],
+                getConnections: () => [],
+            });
+            const service = new AutoSaveService(deps);
+            service.setDiagramId('d1');
+            service.setInitialState([], []);
+
+            // Подписка стора срабатывает во время применения удалённого события
+            service.applyRemoteUpdate(() => {
+                service.triggerAutoSave();
+            });
+
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(deps.shapeBatchUpsert).not.toHaveBeenCalled();
+            expect(deps.updateSyncStatus).not.toHaveBeenCalled();
+
+            // После выхода из applyRemoteUpdate обычный триггер работает
+            service.triggerAutoSave();
+            await vi.runAllTimersAsync();
+            expect(deps.shapeBatchUpsert).toHaveBeenCalledTimes(1);
+            consoleLog.mockRestore();
+        });
+
+        it('не сохраняет шейп, полученный по WS (markShapeSaved)', async () => {
+            const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
+            const shapeA = makeShape({ id: 'a', text: 'A' });
+            const shapeB = makeShape({ id: 'b' });
+            let store = [shapeA, shapeB];
+            const deps = makeDeps({ getShapes: () => store });
+            const service = new AutoSaveService(deps);
+            service.setDiagramId('d1');
+            service.setInitialState([shapeA, shapeB], []);
+
+            // Пришло WS-событие: B передвинули на другом клиенте
+            const remoteB = makeShape({ id: 'b', left: 500, top: 300 });
+            service.applyRemoteUpdate(() => {
+                store = [shapeA, remoteB];
+            });
+            service.markShapeSaved('b');
+
+            service.triggerAutoSave();
+            await vi.runAllTimersAsync();
+            expect(deps.shapeBatchUpsert).not.toHaveBeenCalled();
+
+            // Локальное изменение A при этом сохраняется как обычно
+            const localA = makeShape({ id: 'a', text: 'A2' });
+            store = [localA, remoteB];
+            service.triggerAutoSave();
+            await vi.runAllTimersAsync();
+
+            expect(deps.shapeBatchUpsert).toHaveBeenCalledTimes(1);
+            expect(deps.shapeBatchUpsert).toHaveBeenCalledWith('d1', {
+                shapes: [expect.objectContaining({ id: 'a' })],
+            });
+            consoleLog.mockRestore();
+        });
+
+        it('не удаляет шейп и его связи, удалённые по WS (markShapeDeleted)', async () => {
+            const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
+            const shapeA = makeShape({ id: 'a' });
+            const shapeB = makeShape({ id: 'b' });
+            let store = [shapeA, shapeB];
+            let connections: Connection[] = [
+                {
+                    fromElement: { name: 'a' } as unknown as Connection['fromElement'],
+                    toElement: { name: 'b' } as unknown as Connection['toElement'],
+                    connectionObject: {} as Connection['connectionObject'],
+                },
+            ];
+            const deps = makeDeps({ getShapes: () => store, getConnections: () => connections });
+            const service = new AutoSaveService(deps);
+            service.setDiagramId('d1');
+            service.setInitialState([shapeA, shapeB], [{ fromShapeId: 'a', toShapeId: 'b' }]);
+
+            // WS: шейп b удалили на другом клиенте, вместе с ним ушла связь a-b
+            service.applyRemoteUpdate(() => {
+                store = [shapeA];
+                connections = [];
+            });
+            service.markShapeDeleted('b');
+
+            service.triggerAutoSave();
+            await vi.runAllTimersAsync();
+
+            expect(deps.shapeDelete).not.toHaveBeenCalled();
+            expect(deps.connectionDelete).not.toHaveBeenCalled();
+            consoleLog.mockRestore();
+        });
+
+        it('markConnectionSaved и markConnectionDeleted синхронизируют базу связей', async () => {
+            const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
+            const shapeA = makeShape({ id: 'a' });
+            const shapeB = makeShape({ id: 'b' });
+            const store = [shapeA, shapeB];
+            let connections: Connection[] = [];
+            const deps = makeDeps({ getShapes: () => store, getConnections: () => connections });
+            const service = new AutoSaveService(deps);
+            service.setDiagramId('d1');
+            service.setInitialState([shapeA, shapeB], []);
+
+            // Пришла связь от другого клиента — она не должна уйти обратно эхо-POST'ом
+            service.applyRemoteUpdate(() => {
+                connections = [
+                    {
+                        fromElement: { name: 'a' } as unknown as Connection['fromElement'],
+                        toElement: { name: 'b' } as unknown as Connection['toElement'],
+                        connectionObject: {} as Connection['connectionObject'],
+                    },
+                ];
+            });
+            service.markConnectionSaved({ fromShapeId: 'a', toShapeId: 'b' });
+
+            service.triggerAutoSave();
+            await vi.runAllTimersAsync();
+            expect(deps.connectionBatchUpsert).not.toHaveBeenCalled();
+
+            // Связь удалили на сервере — клиент не должен удалять её повторно
+            service.applyRemoteUpdate(() => {
+                connections = [];
+            });
+            service.markConnectionDeleted({ fromShapeId: 'a', toShapeId: 'b' });
+
+            service.triggerAutoSave();
+            await vi.runAllTimersAsync();
+            expect(deps.connectionDelete).not.toHaveBeenCalled();
+            consoleLog.mockRestore();
+        });
+    });
+
     describe('dispose', () => {
         it('очищает таймер', () => {
             const deps = makeDeps();

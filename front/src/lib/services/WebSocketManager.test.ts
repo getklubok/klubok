@@ -32,6 +32,13 @@ function makeDeps(overrides: Partial<WebSocketManagerDependencies> = {}) {
         deps: {
             wsFactory,
             getBaseUrl: () => 'ws://localhost',
+            // Мок обязан исполнять колбэк: иначе применяемые внутри него
+            // зависимости (upsertShape и др.) не вызвались бы вовсе
+            applyRemoteUpdate: vi.fn((apply: () => void) => apply()),
+            markShapeSaved: vi.fn(),
+            markShapeDeleted: vi.fn(),
+            markConnectionSaved: vi.fn(),
+            markConnectionDeleted: vi.fn(),
             upsertShape: vi.fn(),
             removeShape: vi.fn(),
             upsertConnection: vi.fn(),
@@ -373,7 +380,10 @@ describe('WebSocketManager', () => {
             send(ws, 'shape:upserted', { id: 's1' });
 
             expect(deps.mapShapeFromApi).toHaveBeenCalledWith({ id: 's1' });
+            expect(deps.applyRemoteUpdate).toHaveBeenCalledTimes(1);
+            // upsertShape выполнен внутри applyRemoteUpdate (глушение автосейва)
             expect(deps.upsertShape).toHaveBeenCalledWith({ id: 'mapped-shape' });
+            expect(deps.markShapeSaved).toHaveBeenCalledWith('mapped-shape');
         });
 
         it('обрабатывает shape:deleted → вызывает removeShape', async () => {
@@ -384,7 +394,9 @@ describe('WebSocketManager', () => {
             send(ws, 'shape:deleted', 's1');
 
             expect(deps.getShapeById).toHaveBeenCalledWith('s1');
+            expect(deps.applyRemoteUpdate).toHaveBeenCalledTimes(1);
             expect(deps.removeShape).toHaveBeenCalledWith('grp');
+            expect(deps.markShapeDeleted).toHaveBeenCalledWith('s1');
         });
 
         it('shape:deleted → ничего если shape не найден', async () => {
@@ -395,6 +407,8 @@ describe('WebSocketManager', () => {
             send(ws, 'shape:deleted', 'missing');
 
             expect(deps.removeShape).not.toHaveBeenCalled();
+            // База сохранённого состояния чистится даже без локального шейпа
+            expect(deps.markShapeDeleted).toHaveBeenCalledWith('missing');
         });
 
         it('обрабатывает connection:upserted', async () => {
@@ -407,6 +421,10 @@ describe('WebSocketManager', () => {
                 fromShapeId: 'a',
                 toShapeId: 'b',
             });
+            expect(deps.markConnectionSaved).toHaveBeenCalledWith({
+                fromShapeId: 'a',
+                toShapeId: 'b',
+            });
         });
 
         it('обрабатывает connection:deleted', async () => {
@@ -415,6 +433,10 @@ describe('WebSocketManager', () => {
             send(ws, 'connection:deleted', { fid: 'a', tid: 'b' });
 
             expect(deps.removeConnection).toHaveBeenCalledWith({
+                fromShapeId: 'a',
+                toShapeId: 'b',
+            });
+            expect(deps.markConnectionDeleted).toHaveBeenCalledWith({
                 fromShapeId: 'a',
                 toShapeId: 'b',
             });

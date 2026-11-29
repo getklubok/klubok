@@ -1,5 +1,6 @@
 import { Group as FabricGroup } from 'fabric/es';
 
+import { autoSaveService } from './AutoSaveService';
 import { canvasManager } from './CanvasManager';
 import { commentBadgeManager } from './CommentBadgeManager';
 import { onlineUserStoreManager } from './OnlineUserStoreManager';
@@ -50,6 +51,16 @@ interface Message {
 export interface WebSocketManagerDependencies {
     wsFactory: (url: string) => WebSocket;
     getBaseUrl: () => string;
+
+    // Применение событий других участников глушит автосейв и синхронизирует
+    // базу сохранённого состояния (mark*): иначе клиент сохранял бы обратно
+    // на сервер то, что только что получил, и запускал эхо-рассылку.
+    applyRemoteUpdate: (apply: () => void) => void;
+    markShapeSaved: (shapeId: string) => void;
+    markShapeDeleted: (shapeId: string) => void;
+    markConnectionSaved: (conn: ConnectionElement) => void;
+    markConnectionDeleted: (conn: ConnectionElement) => void;
+
     upsertShape: (shape: ShapeElement) => FabricGroup | null;
     removeShape: (group: FabricGroup) => boolean;
     upsertConnection: (conn: ConnectionElement) => void;
@@ -72,6 +83,13 @@ const defaultDeps: WebSocketManagerDependencies = {
 
         return `wss://${location.host}/ws`;
     },
+
+    applyRemoteUpdate: (apply) => autoSaveService.applyRemoteUpdate(apply),
+    markShapeSaved: (shapeId) => autoSaveService.markShapeSaved(shapeId),
+    markShapeDeleted: (shapeId) => autoSaveService.markShapeDeleted(shapeId),
+    markConnectionSaved: (conn) => autoSaveService.markConnectionSaved(conn),
+    markConnectionDeleted: (conn) => autoSaveService.markConnectionDeleted(conn),
+
     upsertShape: (shape) => canvasManager.upsertShape(shape),
     removeShape: (group) => canvasManager.removeShape(group),
     upsertConnection: (conn) => canvasManager.upsertConnection(conn),
@@ -227,7 +245,11 @@ export class WebSocketManager {
             case 'shape:upserted': {
                 const shape = msg.data as DiagramShape;
                 logger.log(`${this.logPrefix} Shape upserted`, shape);
-                this.deps.upsertShape(this.deps.mapShapeFromApi(shape));
+                const element = this.deps.mapShapeFromApi(shape);
+                this.deps.applyRemoteUpdate(() => {
+                    this.deps.upsertShape(element);
+                });
+                this.deps.markShapeSaved(element.id);
                 break;
             }
 
@@ -241,13 +263,21 @@ export class WebSocketManager {
             case 'connection:upserted': {
                 const connection = msg.data as DiagramConnection;
                 logger.log(`${this.logPrefix} Connection upserted`, connection);
-                this.deps.upsertConnection(this.deps.mapConnectionFromApi(connection));
+                const conn = this.deps.mapConnectionFromApi(connection);
+                this.deps.applyRemoteUpdate(() => {
+                    this.deps.upsertConnection(conn);
+                });
+                this.deps.markConnectionSaved(conn);
                 break;
             }
             case 'connection:deleted': {
                 const connection = msg.data as DiagramConnection;
                 logger.log(`${this.logPrefix} Connection deleted`, connection);
-                this.deps.removeConnection(this.deps.mapConnectionFromApi(connection));
+                const conn = this.deps.mapConnectionFromApi(connection);
+                this.deps.applyRemoteUpdate(() => {
+                    this.deps.removeConnection(conn);
+                });
+                this.deps.markConnectionDeleted(conn);
                 break;
             }
 
@@ -288,11 +318,15 @@ export class WebSocketManager {
 
     private shapeDeleted(shapeId: string) {
         const shape = this.deps.getShapeById(shapeId);
-        if (!shape) {
-            return;
+        if (shape) {
+            this.deps.applyRemoteUpdate(() => {
+                this.deps.removeShape(shape.fabricGroup as FabricGroup);
+            });
         }
 
-        this.deps.removeShape(shape.fabricGroup as FabricGroup);
+        // База сохранённого состояния чистится даже если шейпа локально нет:
+        // фильтры идемпотентны, а расхождение сторов недопустимо.
+        this.deps.markShapeDeleted(shapeId);
     }
 
     private commentAdded(shapeId: string) {

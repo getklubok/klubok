@@ -82,6 +82,11 @@ export class AutoSaveService {
     private lastSavedShapes: ShapeElement[] = [];
     private lastSavedConnections: ConnectionElement[] = [];
 
+    // remoteDepth — глубина применения удалённых изменений (WS-событий):
+    // изменения сторов, сделанные внутри applyRemoteUpdate, не считаются
+    // локальными правками и не запускают автосейв.
+    private remoteDepth = 0;
+
     private readonly debounceDelay = 2000;
     private readonly errorDelay = 5000;
     private readonly requestDelay = 100;
@@ -101,8 +106,69 @@ export class AutoSaveService {
         this.lastSavedConnections = currConnections;
     }
 
+    // applyRemoteUpdate применяет удалённое изменение (событие WS): триггеры
+    // автосейва, сработавшие внутри apply, игнорируются — иначе каждый клиент
+    // сохранял бы обратно на сервер то, что только что получил.
+    applyRemoteUpdate<T>(apply: () => T): T {
+        this.remoteDepth++;
+
+        try {
+            return apply();
+        } finally {
+            this.remoteDepth--;
+        }
+    }
+
+    // markShapeSaved синхронизирует базу сохранённого состояния с шейпом,
+    // пришедшим с сервера: после применения дифф не должен видеть его как
+    // локальное изменение. Элемент берётся из стора — там уже сгенерированный
+    // order и fabricGroup.
+    markShapeSaved(shapeId: string) {
+        const current = this.deps.getShapes().find((s) => s.id === shapeId);
+        if (!current) return;
+
+        const index = this.lastSavedShapes.findIndex((s) => s.id === shapeId);
+        if (index === -1) {
+            this.lastSavedShapes = [...this.lastSavedShapes, { ...current }];
+            return;
+        }
+
+        const next = [...this.lastSavedShapes];
+        next[index] = { ...current };
+        this.lastSavedShapes = next;
+    }
+
+    // markShapeDeleted убирает удалённый на сервере шейп из базы сохранённого
+    // состояния вместе с его связями: их тоже снимает удаление шейпа.
+    markShapeDeleted(shapeId: string) {
+        this.lastSavedShapes = this.lastSavedShapes.filter((s) => s.id !== shapeId);
+        this.lastSavedConnections = this.lastSavedConnections.filter(
+            (c) => c.fromShapeId !== shapeId && c.toShapeId !== shapeId,
+        );
+    }
+
+    // markConnectionSaved синхронизирует базу сохранённых связей со связью,
+    // пришедшей с сервера.
+    markConnectionSaved(conn: ConnectionElement) {
+        const key = `${conn.fromShapeId}-${conn.toShapeId}`;
+        if (this.lastSavedConnections.some((c) => `${c.fromShapeId}-${c.toShapeId}` === key)) {
+            return;
+        }
+
+        this.lastSavedConnections = [...this.lastSavedConnections, { ...conn }];
+    }
+
+    // markConnectionDeleted убирает удалённую на сервере связь из базы
+    // сохранённого состояния.
+    markConnectionDeleted(conn: ConnectionElement) {
+        this.lastSavedConnections = this.lastSavedConnections.filter(
+            (c) => !(c.fromShapeId === conn.fromShapeId && c.toShapeId === conn.toShapeId),
+        );
+    }
+
     triggerAutoSave() {
         if (!this.currentDiagramId) return;
+        if (this.remoteDepth > 0) return;
         if (!this.deps.hasPermission(this.deps.getPermission())) return;
 
         if (this.debounceTimer) {
@@ -225,6 +291,10 @@ export class AutoSaveService {
                 });
             }
 
+            // Снимок сделан до запросов: база запоминает состояние на момент
+            // сохранения. Удалённые события, пришедшие во время POST, затираются
+            // здесь — это само-заживается одним эхом при следующем триггере,
+            // а локальные правки не теряются: их ждёт перезаряженный таймер.
             this.lastSavedShapes = currentShapes;
             this.lastSavedConnections = currentConnections;
 
