@@ -817,7 +817,7 @@ func TestService_LoginVerify(t *testing.T) {
 					randLetterFunc: func(l int) string { return "generated-cookie-id" },
 				}
 			},
-			wantErr: errors.New("cancel old: db error"),
+			wantErr: errors.New("cancel old auth codes: db error"),
 		},
 		{
 			name:  "AuthCodeFind error",
@@ -1082,7 +1082,7 @@ func TestService_Activate(t *testing.T) {
 					randLetterFunc: func(l int) string { return "generated-cookie-id" },
 				}
 			},
-			wantErr: errors.New("cancel old: db error"),
+			wantErr: errors.New("cancel not activated users: db error"),
 		},
 		{
 			name:   "User not found",

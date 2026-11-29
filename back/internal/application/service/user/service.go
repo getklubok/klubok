@@ -127,9 +127,8 @@ func (s *Service) Activate(ctx context.Context, userID domain.UserID, code strin
 		zap.String("user_id", userID.String()),
 	)
 
-	outdatedTime := s.nowFunc().Add(-activateCodeExpires)
-	if err := s.querier.UserDeleteNotActivated(ctx, outdatedTime); err != nil {
-		return "", fmt.Errorf("cancel old: %w", err)
+	if err := s.CancelNotActivated(ctx); err != nil {
+		return "", err
 	}
 
 	user, err := s.FindByID(ctx, userID)
@@ -206,9 +205,8 @@ func (s *Service) Login(ctx context.Context, email string) error {
 }
 
 func (s *Service) LoginVerify(ctx context.Context, email string, code string) (cookieID domain.CookieID, err error) {
-	outdatedTime := s.nowFunc().Add(-authCodeExpires)
-	if err := s.querier.AuthCodeCancelOld(ctx, outdatedTime); err != nil {
-		return "", fmt.Errorf("cancel old: %w", err)
+	if err := s.CancelOldAuthCodes(ctx); err != nil {
+		return "", err
 	}
 
 	authCode, err := s.querier.AuthCodeFind(ctx, email, code)
@@ -234,6 +232,28 @@ func (s *Service) LoginVerify(ctx context.Context, email string, code string) (c
 	}
 
 	return cookieID, nil
+}
+
+// CancelOldAuthCodes удаляет устаревшие коды авторизации.
+// Вызывается лениво в LoginVerify (порог свежести кода) и периодически из Cleaner.
+func (s *Service) CancelOldAuthCodes(ctx context.Context) error {
+	outdatedTime := s.nowFunc().Add(-authCodeExpires)
+	if err := s.querier.AuthCodeCancelOld(ctx, outdatedTime); err != nil {
+		return fmt.Errorf("cancel old auth codes: %w", err)
+	}
+
+	return nil
+}
+
+// CancelNotActivated удаляет неактивированных пользователей, у которых истёк код активации.
+// Вызывается лениво в Activate и периодически из Cleaner.
+func (s *Service) CancelNotActivated(ctx context.Context) error {
+	outdatedTime := s.nowFunc().Add(-activateCodeExpires)
+	if err := s.querier.UserDeleteNotActivated(ctx, outdatedTime); err != nil {
+		return fmt.Errorf("cancel not activated users: %w", err)
+	}
+
+	return nil
 }
 
 // DevLogin находит пользователя по email без проверки кода и открывает сессию.

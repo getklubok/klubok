@@ -251,6 +251,9 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 	}
 
 	userService := user.NewService(queries, dbUseCase, sessionService, emailCh, ipMasker, log)
+	//nolint:contextcheck // cleanupLoop управляет собственным контекстом, как и session.NewUpdater выше
+	userCleaner := user.NewCleaner(userService, log)
+	stops = append(stops, userCleaner.Stop)
 	permissionService := permission.NewService(queries)
 	wsManager := websocket.NewManager(
 		cfg.WebSocket.Port,
