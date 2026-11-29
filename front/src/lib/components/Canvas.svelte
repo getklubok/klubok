@@ -107,6 +107,12 @@
         canvas.on('mouse:up', canvasManager.onMouseUp);
         canvas.on('mouse:wheel', canvasManager.onMouseWheel);
 
+        canvas.on('selection:created', canvasManager.onSelectionCreated);
+        canvas.on('selection:updated', canvasManager.onSelectionUpdated);
+        canvas.on('selection:cleared', canvasManager.onSelectionCleared);
+
+        canvas.on('object:added', canvasManager.bringCursorsToFront);
+
         if (hasPermission(diagramInfo?.permission)) {
             canvas.on('mouse:dblclick', (opt) => textEditorManager.startEditing(opt.target as FabricGroup));
 
@@ -118,10 +124,6 @@
 
             canvas.on('contextmenu', canvasManager.onContextMenu);
         }
-
-        canvas.on('selection:created', canvasManager.onSelectionCreated);
-        canvas.on('selection:updated', canvasManager.onSelectionUpdated);
-        canvas.on('selection:cleared', canvasManager.onSelectionCleared);
 
         canvasManager.init(canvas);
 

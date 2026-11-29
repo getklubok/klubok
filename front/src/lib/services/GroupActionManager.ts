@@ -21,6 +21,7 @@ export interface GroupActionManagerDependencies {
     calculateOrderKey: (before: string | null, after: string | null) => string;
     isShapeGroup: (obj: FabricGroup) => boolean;
     confirm: typeof confirm;
+    bringCursorsToFront: () => void;
 }
 
 const defaultDeps: GroupActionManagerDependencies = {
@@ -32,6 +33,7 @@ const defaultDeps: GroupActionManagerDependencies = {
     calculateOrderKey,
     isShapeGroup,
     confirm,
+    bringCursorsToFront: () => canvasManager.bringCursorsToFront(),
 };
 
 export class GroupActionManager {
@@ -89,6 +91,8 @@ export class GroupActionManager {
                 });
 
                 canvas.bringObjectToFront(cloned);
+                // Клон добавлен наверх — возвращаем курсоры других участников над ним
+                this.deps.bringCursorsToFront();
                 canvas.setActiveObject(cloned);
                 canvas.requestRenderAll();
             }

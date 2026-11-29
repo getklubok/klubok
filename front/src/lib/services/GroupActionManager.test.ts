@@ -22,6 +22,7 @@ const { mockCanvasManager, mockTextEditorManager, mockShapeStoreManager } = vi.h
     mockCanvasManager: {
         upsertShape: vi.fn(),
         removeShape: vi.fn(),
+        bringCursorsToFront: vi.fn(),
     },
     mockTextEditorManager: {
         startEditing: vi.fn(),
@@ -84,6 +85,7 @@ function makeDeps(overrides: Partial<GroupActionManagerDependencies> = {}): Grou
         calculateOrderKey,
         isShapeGroup,
         confirm,
+        bringCursorsToFront: mockCanvasManager.bringCursorsToFront,
         ...overrides,
     };
 }
@@ -195,6 +197,30 @@ describe('GroupActionManager', () => {
             expect(mockCanvas.bringObjectToFront).toHaveBeenCalled();
             expect(mockCanvas.setActiveObject).toHaveBeenCalled();
             expect(mockCanvas.requestRenderAll).toHaveBeenCalled();
+        });
+
+        it('после клонирования поднимает курсоры других участников наверх', async () => {
+            const deps = makeDeps({ createId: () => 'cloned-id' });
+            const manager = new GroupActionManager(deps);
+
+            const originalGroup = makeFabricGroup({ name: 'shape-1', left: 10, top: 20 });
+            const shape = makeShape({ id: 'shape-1', left: 10, top: 20, order: 'original-order' });
+            mockShapeStoreManager.getById.mockReturnValue(shape);
+
+            const mockCanvas = {
+                getObjects: vi.fn().mockReturnValue([makeFabricGroup({ name: 'other' })]),
+                bringObjectToFront: vi.fn(),
+                setActiveObject: vi.fn(),
+                requestRenderAll: vi.fn(),
+            };
+            originalGroup.canvas = mockCanvas as unknown as import('fabric/es').Canvas;
+
+            vi.mocked(confirm).mockResolvedValue(true);
+            mockCanvasManager.upsertShape.mockReturnValue(makeFabricGroup({ name: 'cloned-id' }) as never);
+
+            await manager.cloneObject(originalGroup);
+
+            expect(mockCanvasManager.bringCursorsToFront).toHaveBeenCalled();
         });
 
         it('не клонирует если пользователь отменил', async () => {

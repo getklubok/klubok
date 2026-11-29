@@ -800,6 +800,20 @@ export class CanvasManager {
         return true;
     }
 
+    /**
+     * Поднимает курсоры других участников на передний план,
+     * чтобы они не скрывались под шейпами и соединениями.
+     * Стрелка — метод передаётся напрямую в canvas.on('object:added') в Canvas.svelte
+     * и fabric вызывает его без привязки к менеджеру.
+     */
+    public bringCursorsToFront = () => {
+        if (!this.canvas) return;
+
+        Object.values(this.remoteCursors).forEach((cursor) => {
+            this.canvas?.bringObjectToFront(cursor.fabricObj);
+        });
+    };
+
     public upsertCursors(cursors: CursorData[]) {
         if (!this.canvas) return;
 
@@ -829,6 +843,7 @@ export class CanvasManager {
             }
         });
 
+        this.bringCursorsToFront();
         this.canvas.requestRenderAll();
     }
 
@@ -1716,6 +1731,8 @@ export class CanvasManager {
         if (this.pageBorder) {
             this.canvas.sendObjectToBack(this.pageBorder);
         }
+
+        this.bringCursorsToFront();
     }
 }
 

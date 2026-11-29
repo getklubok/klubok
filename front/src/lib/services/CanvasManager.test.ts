@@ -129,6 +129,8 @@ function makeCanvas() {
         getHeight: vi.fn().mockReturnValue(600),
         zoomToPoint: vi.fn(),
         sendObjectToBack: vi.fn(),
+        bringObjectToFront: vi.fn(),
+        on: vi.fn(),
         selection: true,
         skipTargetFind: false,
         getActiveObject: vi.fn().mockReturnValue(undefined),
@@ -651,6 +653,58 @@ describe('CanvasManager', () => {
             manager.upsertCursors([{ user: { id: 'u1', userName: 'alice' }, x: 10, y: 20 }]);
 
             expect(fabricObj.set).not.toHaveBeenCalled();
+        });
+
+        it('поднимает новый курсор на передний план', () => {
+            const deps = makeDeps();
+            const manager = new CanvasManagerClass(deps);
+            const canvas = makeCanvas();
+            manager.init(canvas);
+
+            const fabricObj = { set: vi.fn(), left: 0, top: 0 };
+            mockFabricManager.createRemoteCursor.mockReturnValue(fabricObj);
+
+            manager.upsertCursors([{ user: { id: 'u1', userName: 'alice' }, x: 10, y: 20 }]);
+
+            expect(canvas.bringObjectToFront).toHaveBeenCalledWith(fabricObj);
+        });
+
+        it('поднимает существующий курсор на передний план при обновлении позиции', () => {
+            const deps = makeDeps();
+            const manager = new CanvasManagerClass(deps);
+            const canvas = makeCanvas();
+            manager.init(canvas);
+
+            const fabricObj = { set: vi.fn(), left: 0, top: 0 };
+            mockFabricManager.createRemoteCursor.mockReturnValue(fabricObj);
+
+            manager.upsertCursors([{ user: { id: 'u1', userName: 'alice' }, x: 10, y: 20 }]);
+            vi.clearAllMocks();
+
+            manager.upsertCursors([{ user: { id: 'u1', userName: 'alice' }, x: 50, y: 60 }]);
+
+            expect(canvas.bringObjectToFront).toHaveBeenCalledWith(fabricObj);
+        });
+
+        it('поднимает курсоры при добавлении новых объектов на canvas (object:added)', () => {
+            const deps = makeDeps();
+            const manager = new CanvasManagerClass(deps);
+            const canvas = makeCanvas();
+            manager.init(canvas);
+
+            const fabricObj = { set: vi.fn(), left: 0, top: 0 };
+            mockFabricManager.createRemoteCursor.mockReturnValue(fabricObj);
+
+            manager.upsertCursors([{ user: { id: 'u1', userName: 'alice' }, x: 10, y: 20 }]);
+            vi.clearAllMocks();
+
+            // Подписка делается в Canvas.svelte: canvas.on('object:added', manager.bringCursorsToFront).
+            // fabric вызывает обработчик без привязки к manager — проверяем, что this не теряется
+            // и курсоры поднимаются при добавлении нового объекта
+            const handler = manager.bringCursorsToFront as () => void;
+            handler();
+
+            expect(canvas.bringObjectToFront).toHaveBeenCalledWith(fabricObj);
         });
     });
 
