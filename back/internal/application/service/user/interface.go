@@ -11,7 +11,7 @@ import (
 )
 
 type Querier interface {
-	AuthCodeUpsert(ctx context.Context, arg sqlc.AuthCodeUpsertParams) error
+	AuthCodeUpsert(ctx context.Context, arg sqlc.AuthCodeUpsertParams) (int64, error)
 	AuthCodeFind(ctx context.Context, userEmail string, code string) (sqlc.AuthCode, error)
 	AuthCodeDelete(ctx context.Context, id string) error
 	AuthCodeCancelOld(ctx context.Context, createdAt time.Time) error

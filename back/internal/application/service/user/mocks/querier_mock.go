@@ -177,21 +177,31 @@ func (_c *QuerierMock_AuthCodeFind_Call) RunAndReturn(run func(context.Context, 
 }
 
 // AuthCodeUpsert provides a mock function with given fields: ctx, arg
-func (_m *QuerierMock) AuthCodeUpsert(ctx context.Context, arg sqlc.AuthCodeUpsertParams) error {
+func (_m *QuerierMock) AuthCodeUpsert(ctx context.Context, arg sqlc.AuthCodeUpsertParams) (int64, error) {
 	ret := _m.Called(ctx, arg)
 
 	if len(ret) == 0 {
 		panic("no return value specified for AuthCodeUpsert")
 	}
 
-	var r0 error
-	if rf, ok := ret.Get(0).(func(context.Context, sqlc.AuthCodeUpsertParams) error); ok {
+	var r0 int64
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, sqlc.AuthCodeUpsertParams) (int64, error)); ok {
+		return rf(ctx, arg)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, sqlc.AuthCodeUpsertParams) int64); ok {
 		r0 = rf(ctx, arg)
 	} else {
-		r0 = ret.Error(0)
+		r0 = ret.Get(0).(int64)
 	}
 
-	return r0
+	if rf, ok := ret.Get(1).(func(context.Context, sqlc.AuthCodeUpsertParams) error); ok {
+		r1 = rf(ctx, arg)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
 }
 
 // QuerierMock_AuthCodeUpsert_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AuthCodeUpsert'
@@ -213,12 +223,12 @@ func (_c *QuerierMock_AuthCodeUpsert_Call) Run(run func(ctx context.Context, arg
 	return _c
 }
 
-func (_c *QuerierMock_AuthCodeUpsert_Call) Return(_a0 error) *QuerierMock_AuthCodeUpsert_Call {
-	_c.Call.Return(_a0)
+func (_c *QuerierMock_AuthCodeUpsert_Call) Return(_a0 int64, _a1 error) *QuerierMock_AuthCodeUpsert_Call {
+	_c.Call.Return(_a0, _a1)
 	return _c
 }
 
-func (_c *QuerierMock_AuthCodeUpsert_Call) RunAndReturn(run func(context.Context, sqlc.AuthCodeUpsertParams) error) *QuerierMock_AuthCodeUpsert_Call {
+func (_c *QuerierMock_AuthCodeUpsert_Call) RunAndReturn(run func(context.Context, sqlc.AuthCodeUpsertParams) (int64, error)) *QuerierMock_AuthCodeUpsert_Call {
 	_c.Call.Return(run)
 	return _c
 }

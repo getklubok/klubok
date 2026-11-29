@@ -500,6 +500,36 @@ func TestUser_UserLogin(t *testing.T) {
 			},
 		},
 		{
+			name: "Too many requests",
+			req: &oas.UserLoginRequest{
+				Email: oas.Email("john@example.com"),
+			},
+			ctx: context.Background,
+			handler: func(t *testing.T) *User {
+				t.Helper()
+
+				captchaSvc := mocks.NewCaptchaServiceMock(t)
+				captchaSvc.EXPECT().
+					Check(mock.Anything, mock.Anything, mock.Anything).
+					Return(true)
+
+				userSvc := mocks.NewUserServiceMock(t)
+				userSvc.EXPECT().
+					Login(mock.Anything, "john@example.com").
+					Return(domain.NewTooManyRequestsError("Новый код можно запросить через минуту"))
+
+				return &User{
+					userService:    userSvc,
+					captchaService: captchaSvc,
+					cfg:            UserConfig{CaptchaEnabled: true, AuthEmailEnabled: true},
+					log:            zap.NewNop(),
+				}
+			},
+			want: &oas.UserLoginTooManyRequests{
+				Message: oas.NewOptString("Новый код можно запросить через минуту"),
+			},
+		},
+		{
 			name: "Failed precondition",
 			req: &oas.UserLoginRequest{
 				Email: oas.Email("john@example.com"),

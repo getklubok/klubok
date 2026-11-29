@@ -50,27 +50,36 @@ func (q *Queries) AuthCodeFind(ctx context.Context, userEmail string, code strin
 	return i, err
 }
 
-const authCodeUpsert = `-- name: AuthCodeUpsert :exec
+const authCodeUpsert = `-- name: AuthCodeUpsert :execrows
 INSERT INTO auth_codes (id, user_id, user_email, code)
 VALUES ($1, $2, $3, $4)
 ON CONFLICT (user_id)
 DO UPDATE SET
-    code = EXCLUDED.code
+    code = EXCLUDED.code,
+    created_at = EXCLUDED.created_at
+WHERE auth_codes.created_at < $5
 `
 
 type AuthCodeUpsertParams struct {
-	ID        string `db:"id"`
-	UserID    string `db:"user_id"`
-	UserEmail string `db:"user_email"`
-	Code      string `db:"code"`
+	ID            string    `db:"id"`
+	UserID        string    `db:"user_id"`
+	UserEmail     string    `db:"user_email"`
+	Code          string    `db:"code"`
+	CreatedBefore time.Time `db:"created_before"`
 }
 
-func (q *Queries) AuthCodeUpsert(ctx context.Context, arg AuthCodeUpsertParams) error {
-	_, err := q.db.Exec(ctx, authCodeUpsert,
+// Обновляет код только если он был отправлен раньше cutoff (created_before):
+// 0 строк — код отправляли недавно, повторную отправку нужно отклонить.
+func (q *Queries) AuthCodeUpsert(ctx context.Context, arg AuthCodeUpsertParams) (int64, error) {
+	result, err := q.db.Exec(ctx, authCodeUpsert,
 		arg.ID,
 		arg.UserID,
 		arg.UserEmail,
 		arg.Code,
+		arg.CreatedBefore,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

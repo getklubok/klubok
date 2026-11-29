@@ -646,12 +646,13 @@ func TestService_Login(t *testing.T) {
 
 				q.EXPECT().
 					AuthCodeUpsert(mock.Anything, sqlc.AuthCodeUpsertParams{
-						ID:        "generated-id",
-						UserID:    "user-1",
-						UserEmail: "test@example.com",
-						Code:      "123456",
+						ID:            "generated-id",
+						UserID:        "user-1",
+						UserEmail:     "test@example.com",
+						Code:          "123456",
+						CreatedBefore: time.Date(2024, 12, 18, 13, 59, 0, 0, time.UTC),
 					}).
-					Return(nil)
+					Return(int64(1), nil)
 
 				return &Service{
 					querier:        q,
@@ -663,6 +664,44 @@ func TestService_Login(t *testing.T) {
 					randLetterFunc: func(l int) string { return "generated-code" },
 				}
 			},
+		},
+		{
+			name:  "Resend too soon",
+			email: "test@example.com",
+			svc: func(t *testing.T) *Service {
+				t.Helper()
+				emailCh = make(chan mailer.EmailTask, 1)
+				q := mocks.NewQuerierMock(t)
+
+				q.EXPECT().
+					UserFindByEmail(mock.Anything, "test@example.com").
+					Return(sqlc.User{
+						ID:       "user-1",
+						Email:    "test@example.com",
+						Username: "testuser",
+					}, nil)
+
+				q.EXPECT().
+					AuthCodeUpsert(mock.Anything, sqlc.AuthCodeUpsertParams{
+						ID:            "generated-id",
+						UserID:        "user-1",
+						UserEmail:     "test@example.com",
+						Code:          "123456",
+						CreatedBefore: time.Date(2024, 12, 18, 13, 59, 0, 0, time.UTC),
+					}).
+					Return(int64(0), nil)
+
+				return &Service{
+					querier:        q,
+					emailCh:        emailCh,
+					log:            zap.NewNop(),
+					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
+					idFunc:         func() string { return "generated-id" },
+					randDigitFunc:  func(l int) string { return "123456" },
+					randLetterFunc: func(l int) string { return "generated-code" },
+				}
+			},
+			wantErr: domain.NewTooManyRequestsError("Новый код можно запросить через минуту"),
 		},
 		{
 			name:  "User not found",
@@ -726,18 +765,35 @@ func TestService_Login(t *testing.T) {
 				assert.NoError(t, err)
 			}
 
-			if emailCh != nil {
-				select {
-				case task := <-emailCh:
-					assert.Equal(t, []string{"test@example.com"}, task.Recipients)
-					assert.Equal(t, "Код авторизации", task.Subject)
-					assert.Equal(t, mailer.TemplateAuthCode, task.Template)
-					assert.Equal(t, "123456", task.Data["code"])
-				case <-time.After(time.Second):
-					t.Fatal("expected email task on channel")
-				}
-			}
+			assertLoginEmail(t, emailCh, tt.wantErr != nil)
 		})
+	}
+}
+
+// assertLoginEmail проверяет очередь писем после Login:
+// при ошибке письмо не должно ставиться в очередь, при успехе — должно.
+func assertLoginEmail(t *testing.T, emailCh chan mailer.EmailTask, failed bool) {
+	t.Helper()
+
+	if emailCh == nil {
+		return
+	}
+	if failed {
+		select {
+		case task := <-emailCh:
+			t.Fatalf("unexpected email task on channel: %+v", task)
+		default:
+		}
+		return
+	}
+	select {
+	case task := <-emailCh:
+		assert.Equal(t, []string{"test@example.com"}, task.Recipients)
+		assert.Equal(t, "Код авторизации", task.Subject)
+		assert.Equal(t, mailer.TemplateAuthCode, task.Template)
+		assert.Equal(t, "123456", task.Data["code"])
+	case <-time.After(time.Second):
+		t.Fatal("expected email task on channel")
 	}
 }
 

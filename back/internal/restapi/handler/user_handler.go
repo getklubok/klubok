@@ -204,6 +204,14 @@ func (h *User) UserLogin(ctx context.Context, req *oas.UserLoginRequest) (oas.Us
 				Message: oas.NewOptString(domain.ErrUserNotFound.Error()),
 			}, nil
 		}
+		if domain.IsTooManyRequestsError(err) {
+			log.Warn("Too many requests",
+				zap.Error(err),
+			)
+			return &oas.UserLoginTooManyRequests{
+				Message: oas.NewOptString(err.Error()),
+			}, nil
+		}
 		if domain.IsFailedPreconditionError(err) {
 			log.Warn("Failed precondition",
 				zap.Error(err),

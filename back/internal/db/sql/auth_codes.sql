@@ -1,9 +1,13 @@
--- name: AuthCodeUpsert :exec
+-- name: AuthCodeUpsert :execrows
+-- Обновляет код только если он был отправлен раньше cutoff (created_before):
+-- 0 строк — код отправляли недавно, повторную отправку нужно отклонить.
 INSERT INTO auth_codes (id, user_id, user_email, code)
 VALUES ($1, $2, $3, $4)
 ON CONFLICT (user_id)
 DO UPDATE SET
-    code = EXCLUDED.code;
+    code = EXCLUDED.code,
+    created_at = EXCLUDED.created_at
+WHERE auth_codes.created_at < sqlc.arg('created_before');
 
 -- name: AuthCodeDelete :exec
 DELETE FROM auth_codes

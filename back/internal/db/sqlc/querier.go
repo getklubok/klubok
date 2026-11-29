@@ -13,7 +13,9 @@ type Querier interface {
 	AuthCodeCancelOld(ctx context.Context, createdAt time.Time) error
 	AuthCodeDelete(ctx context.Context, id string) error
 	AuthCodeFind(ctx context.Context, userEmail string, code string) (AuthCode, error)
-	AuthCodeUpsert(ctx context.Context, arg AuthCodeUpsertParams) error
+	// Обновляет код только если он был отправлен раньше cutoff (created_before):
+	// 0 строк — код отправляли недавно, повторную отправку нужно отклонить.
+	AuthCodeUpsert(ctx context.Context, arg AuthCodeUpsertParams) (int64, error)
 	DiagramCollaboratorBulkInsert(ctx context.Context, arg []DiagramCollaboratorBulkInsertParams) (int64, error)
 	DiagramCollaboratorDelete(ctx context.Context, diagramID string, iD string) error
 	DiagramCollaboratorExist(ctx context.Context, diagramID string, userID string) (DiagramCollaborator, error)

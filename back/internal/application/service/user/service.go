@@ -17,9 +17,13 @@ import (
 )
 
 const (
-	authCodeLength      = 6
+	authCodeLength = 6
+
 	authCodeExpires     = 1 * time.Hour
 	authCodeExpiresText = "1 час"
+
+	authCodeResendInterval = 60 * time.Second
+	authCodeResendText     = "минуту"
 
 	activateCodeLength      = 40 // См. тип поля users.activate_code в файле migrations/00001_init.sql
 	activateCodeExpires     = 7 * 24 * time.Hour
@@ -181,14 +185,21 @@ func (s *Service) Login(ctx context.Context, email string) error {
 
 	code := s.randDigitFunc(authCodeLength)
 
-	err = s.querier.AuthCodeUpsert(ctx, sqlc.AuthCodeUpsertParams{
-		ID:        s.idFunc(),
-		UserID:    user.ID.String(),
-		UserEmail: user.Email,
-		Code:      code,
+	// 0 строк означает, что код уже отправляли внутри authCodeResendInterval:
+	// повторную отправку отклоняем, письмо в очередь не ставим.
+	rows, err := s.querier.AuthCodeUpsert(ctx, sqlc.AuthCodeUpsertParams{
+		ID:            s.idFunc(),
+		UserID:        user.ID.String(),
+		UserEmail:     user.Email,
+		Code:          code,
+		CreatedBefore: s.nowFunc().Add(-authCodeResendInterval),
 	})
 	if err != nil {
 		return fmt.Errorf("upsert auth code: %w", err)
+	}
+	if rows == 0 {
+		log.Warn("Auth code resend too soon")
+		return domain.NewTooManyRequestsError("Новый код можно запросить через " + authCodeResendText) //nolint:wrapcheck // It's ok
 	}
 
 	s.enqueueEmail(mailer.EmailTask{
