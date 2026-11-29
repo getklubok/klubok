@@ -90,6 +90,7 @@ const {
     },
     mockViewportManager: {
         centerView: vi.fn(),
+        ensurePointVisible: vi.fn(),
     },
     // Обёртки истории обязаны исполнять колбэк: иначе обёрнутые мутации
     // (создание фигуры, обновление стора и т.д.) не выполнялись бы вовсе
@@ -1632,6 +1633,354 @@ describe('CanvasManager', () => {
             expect(mockFabricManager.applyThemeColor).toHaveBeenCalledWith(badgeText, true);
             expect(mockFabricManager.applyThemeColor).toHaveBeenCalledWith(single, true);
             expect(mockFabricManager.applySelectionControlsTheme).toHaveBeenCalledWith(badge, true);
+        });
+    });
+
+    describe('expandPage', () => {
+        function makeContentObject(bbox: { left: number; top: number; width: number; height: number }) {
+            return {
+                type: 'group',
+                name: 's1',
+                getObjects: () => [{}],
+                getBoundingRect: () => bbox,
+            };
+        }
+
+        /** Находит новый pageBorder среди добавленных Rect'ов после вызова. */
+        function findAddedRects(canvas: ReturnType<typeof makeCanvas>) {
+            return vi
+                .mocked(canvas.add)
+                .mock.calls.map(([obj]) => obj)
+                .filter(
+                    (obj) =>
+                        (obj as { fill?: string }).fill === '#ffffff' &&
+                        (obj as { width?: number }).width !== undefined,
+                ) as { left: number; top: number; width: number; height: number }[];
+        }
+
+        beforeEach(() => {
+            vi.useFakeTimers();
+        });
+
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        it.each([
+            {
+                name: 'вправо: width растёт на PAGE_EXPAND_STEP, offsetX не меняется',
+                direction: 'right' as const,
+                expected: { left: 1000, top: 600, width: 2000, height: 1200 },
+            },
+            {
+                name: 'влево: offsetX уменьшается на PAGE_EXPAND_STEP',
+                direction: 'left' as const,
+                expected: { left: 500, top: 600, width: 2000, height: 1200 },
+            },
+            {
+                name: 'вниз: height растёт на PAGE_EXPAND_STEP, offsetY не меняется',
+                direction: 'bottom' as const,
+                expected: { left: 750, top: 850, width: 1500, height: 1700 },
+            },
+            {
+                name: 'вверх: offsetY уменьшается на PAGE_EXPAND_STEP',
+                direction: 'top' as const,
+                expected: { left: 750, top: 350, width: 1500, height: 1700 },
+            },
+        ])('$name', ({ direction, expected }) => {
+            const manager = new CanvasManagerClass(makeDeps());
+            const canvas = makeCanvas();
+            manager.init(canvas);
+            manager.setDiagramInfo(makeDiagramInfo());
+
+            const rectsBefore = findAddedRects(canvas).length; // начальный pageBorder
+            manager.expandPage(direction);
+
+            const rects = findAddedRects(canvas);
+            expect(rects.length).toBe(rectsBefore + 1); // новый pageBorder, без якорных объектов
+            const newRect = rects[rects.length - 1];
+            expect(newRect.width).toBe(expected.width);
+            expect(newRect.height).toBe(expected.height);
+            expect(newRect.left).toBe(expected.left);
+            expect(newRect.top).toBe(expected.top);
+        });
+
+        it('не сбрасывает вьюпорт: centerView не вызывается, вместо него мягкая подстройка', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            const canvas = makeCanvas();
+            manager.init(canvas);
+            manager.setDiagramInfo(makeDiagramInfo());
+
+            // centerView вызывается при начальной загрузке (restoreState) — считаем
+            const centerViewCallsBefore = vi.mocked(mockViewportManager.centerView).mock.calls.length;
+
+            manager.expandPage('right');
+
+            expect(vi.mocked(mockViewportManager.centerView).mock.calls.length).toBe(centerViewCallsBefore);
+            // Новый правый край страницы: 2000, центр по вертикали: 600
+            expect(mockViewportManager.ensurePointVisible).toHaveBeenCalledWith(2000, 600);
+        });
+
+        it('ничего не делает если страница ещё не нарисована', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            const canvas = makeCanvas();
+            manager.init(canvas);
+
+            manager.expandPage('right');
+
+            expect(canvas.add).not.toHaveBeenCalled();
+            expect(mockViewportManager.ensurePointVisible).not.toHaveBeenCalled();
+        });
+
+        it('после расширения авторазмер не сжимает страницу обратно', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            const canvas = makeCanvas();
+            manager.init(canvas);
+            manager.setDiagramInfo(makeDiagramInfo());
+
+            manager.expandPage('right');
+
+            // Контент целиком внутри расширенной страницы — подгонка ничего не меняет
+            canvas.getObjects = vi
+                .fn()
+                .mockReturnValue([makeContentObject({ left: 100, top: 100, width: 100, height: 100 })]);
+            const removeCallsBefore = vi.mocked(canvas.remove).mock.calls.length;
+
+            vi.advanceTimersByTime(150);
+
+            expect(vi.mocked(canvas.remove).mock.calls.length).toBe(removeCallsBefore);
+        });
+    });
+
+    describe('авторазмер страницы', () => {
+        /**
+         * Контент-объект (фигура): группа с именем, как её видит isShapeGroup.
+         */
+        function makeContentObject(bbox: { left: number; top: number; width: number; height: number }) {
+            return {
+                type: 'group',
+                name: 's1',
+                getObjects: () => [{}],
+                getBoundingRect: () => bbox,
+            };
+        }
+
+        function getObjectAddedHandler(canvas: ReturnType<typeof makeCanvas>) {
+            // canvas типизирован как fabric.Canvas — снимаем типизацию, чтобы добраться
+            // до mock-вызовов vi.fn()
+            const calls = (canvas.on as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+            const call = calls.find(([event]) => event === 'object:added');
+            if (!call) throw new Error('object:added handler не подписан в init');
+            return call[1] as (options: { target?: unknown }) => void;
+        }
+
+        function findAddedRects(canvas: ReturnType<typeof makeCanvas>) {
+            return vi
+                .mocked(canvas.add)
+                .mock.calls.map(([obj]) => obj)
+                .filter(
+                    (obj) =>
+                        (obj as { fill?: string }).fill === '#ffffff' &&
+                        (obj as { width?: number }).width !== undefined,
+                ) as { left: number; top: number; width: number; height: number }[];
+        }
+
+        beforeEach(() => {
+            vi.useFakeTimers();
+        });
+
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        // Страница после setDiagramInfo без фигур: 1500x1200 в точке (0,0).
+        // Подгонка: контент с отступом PAGE_PADDING=40, выравнивание по сетке наружу.
+        it.each([
+            {
+                name: 'контент за правым краем — страница растёт вправо',
+                bbox: { left: 1700, top: 100, width: 100, height: 100 },
+                expected: { left: 920, top: 600, width: 1840, height: 1200 },
+            },
+            {
+                name: 'контент за левым краем — страница растёт влево (offsetX уменьшается)',
+                bbox: { left: -300, top: 100, width: 100, height: 100 },
+                expected: { left: 580, top: 600, width: 1840, height: 1200 },
+            },
+            {
+                name: 'контент за нижним краем — страница растёт вниз',
+                bbox: { left: 100, top: 1300, width: 100, height: 100 },
+                expected: { left: 750, top: 720, width: 1500, height: 1440 },
+            },
+            {
+                name: 'контент за верхним краем — страница растёт вверх (offsetY уменьшается)',
+                bbox: { left: 100, top: -300, width: 100, height: 100 },
+                expected: { left: 750, top: 430, width: 1500, height: 1540 },
+            },
+        ])('$name', ({ bbox, expected }) => {
+            const manager = new CanvasManagerClass(makeDeps());
+            const canvas = makeCanvas();
+            manager.init(canvas);
+            manager.setDiagramInfo(makeDiagramInfo());
+
+            canvas.getObjects = vi.fn().mockReturnValue([makeContentObject(bbox)]);
+            getObjectAddedHandler(canvas)({ target: makeContentObject(bbox) });
+
+            vi.advanceTimersByTime(150);
+
+            const rects = findAddedRects(canvas);
+            expect(rects.length).toBe(2); // начальный pageBorder + подогнанный
+            expect(rects[1].width).toBe(expected.width);
+            expect(rects[1].height).toBe(expected.height);
+            expect(rects[1].left).toBe(expected.left);
+            expect(rects[1].top).toBe(expected.top);
+        });
+
+        it('контент внутри страницы — подгонка ничего не меняет', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            const canvas = makeCanvas();
+            manager.init(canvas);
+            manager.setDiagramInfo(makeDiagramInfo());
+
+            canvas.getObjects = vi
+                .fn()
+                .mockReturnValue([makeContentObject({ left: 100, top: 100, width: 100, height: 100 })]);
+            getObjectAddedHandler(canvas)({
+                target: makeContentObject({ left: 100, top: 100, width: 100, height: 100 }),
+            });
+
+            vi.advanceTimersByTime(150);
+
+            expect(findAddedRects(canvas).length).toBe(1); // только начальный pageBorder
+        });
+
+        it('подгонка отложена (debounce): без паузы пересчёта нет', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            const canvas = makeCanvas();
+            manager.init(canvas);
+            manager.setDiagramInfo(makeDiagramInfo());
+
+            const bbox = { left: 1700, top: 100, width: 100, height: 100 };
+            canvas.getObjects = vi.fn().mockReturnValue([makeContentObject(bbox)]);
+            const handler = getObjectAddedHandler(canvas);
+
+            handler({ target: makeContentObject(bbox) });
+            vi.advanceTimersByTime(149);
+
+            expect(findAddedRects(canvas).length).toBe(1);
+
+            vi.advanceTimersByTime(1);
+
+            expect(findAddedRects(canvas).length).toBe(2);
+        });
+
+        it('несколько событий подряд — одна подгонка', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            const canvas = makeCanvas();
+            manager.init(canvas);
+            manager.setDiagramInfo(makeDiagramInfo());
+
+            const oldPage = findAddedRects(canvas)[0];
+            const bbox = { left: 1700, top: 100, width: 100, height: 100 };
+            canvas.getObjects = vi.fn().mockReturnValue([makeContentObject(bbox)]);
+            const handler = getObjectAddedHandler(canvas);
+
+            handler({ target: makeContentObject(bbox) });
+            vi.advanceTimersByTime(100);
+            handler({ target: makeContentObject(bbox) });
+            vi.advanceTimersByTime(150);
+
+            // Старый pageBorder удалён ровно один раз (линии сетки не считаем)
+            const removedOldPage = vi.mocked(canvas.remove).mock.calls.filter(([obj]) => obj === oldPage);
+            expect(removedOldPage.length).toBe(1);
+        });
+
+        it.each([
+            { name: 'линия сетки', target: { type: 'polyline' } },
+            { name: 'рамка страницы', target: { type: 'rect' } },
+            { name: 'курсор другого пользователя', target: { type: 'group' } },
+            { name: 'бейдж комментариев', target: { type: 'group' } },
+        ])('$name не запускает подгонку', ({ target }) => {
+            const manager = new CanvasManagerClass(makeDeps());
+            const canvas = makeCanvas();
+            manager.init(canvas);
+            manager.setDiagramInfo(makeDiagramInfo());
+
+            canvas.getObjects = vi.fn().mockReturnValue([{ type: 'polyline' }, { type: 'rect' }]);
+            getObjectAddedHandler(canvas)({ target });
+
+            vi.advanceTimersByTime(150);
+
+            expect(findAddedRects(canvas).length).toBe(1);
+            expect(vi.mocked(canvas.remove).mock.calls.length).toBe(0);
+        });
+
+        it('контент удалён — страница не сжимается (сжатие ленивое, при перезагрузке)', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            const canvas = makeCanvas();
+            manager.init(canvas);
+            manager.setDiagramInfo(makeDiagramInfo());
+
+            canvas.getObjects = vi.fn().mockReturnValue([]);
+            getObjectAddedHandler(canvas)({
+                target: makeContentObject({ left: 1700, top: 100, width: 100, height: 100 }),
+            });
+
+            vi.advanceTimersByTime(150);
+
+            expect(findAddedRects(canvas).length).toBe(1);
+            expect(vi.mocked(canvas.remove).mock.calls.length).toBe(0);
+        });
+
+        it('object:modified (конец перетаскивания) запускает подгонку', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            const canvas = makeCanvas();
+            manager.init(canvas);
+            manager.setDiagramInfo(makeDiagramInfo());
+
+            const bbox = { left: 1700, top: 100, width: 100, height: 100 };
+            canvas.getObjects = vi.fn().mockReturnValue([makeContentObject(bbox)]);
+
+            manager.onObjectModified({ target: makeContentObject(bbox) });
+
+            vi.advanceTimersByTime(150);
+
+            expect(findAddedRects(canvas).length).toBe(2);
+        });
+
+        it('upsertShape (WS-обновление чужой фигуры) запускает подгонку', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            const canvas = makeCanvas();
+            manager.init(canvas);
+            manager.setDiagramInfo(makeDiagramInfo());
+
+            const bbox = { left: 1700, top: 100, width: 100, height: 100 };
+            canvas.getObjects = vi.fn().mockReturnValue([makeContentObject(bbox)]);
+            mockShapeStoreManager.getById.mockReturnValue({
+                ...makeShape(),
+                fabricGroup: mockFabricManager.createShape(),
+            } as unknown as ShapeElement);
+
+            manager.upsertShape(makeShape({ left: 1750, top: 150 }));
+
+            vi.advanceTimersByTime(150);
+
+            expect(findAddedRects(canvas).length).toBe(2);
+        });
+
+        it('reset отменяет отложенную подгонку', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            const canvas = makeCanvas();
+            manager.init(canvas);
+            manager.setDiagramInfo(makeDiagramInfo());
+
+            const bbox = { left: 1700, top: 100, width: 100, height: 100 };
+            canvas.getObjects = vi.fn().mockReturnValue([makeContentObject(bbox)]);
+            getObjectAddedHandler(canvas)({ target: makeContentObject(bbox) });
+
+            manager.reset();
+            vi.advanceTimersByTime(150);
+
+            expect(findAddedRects(canvas).length).toBe(1);
         });
     });
 });

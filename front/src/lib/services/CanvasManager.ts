@@ -26,6 +26,7 @@ import {
     PAGE_GRID_STEP,
     PAGE_INIT_HEIGHT,
     PAGE_INIT_WIDTH,
+    PAGE_AUTO_RESIZE_DEBOUNCE_MS,
     PAGE_PADDING,
     DEFAULT_RADIUS,
     DEFAULT_SCALE,
@@ -147,6 +148,13 @@ export class CanvasManager {
     private pageBorder: FabricObject | null = null;
     private gridLines: FabricPolyline[] = [];
 
+    // Текущий размер страницы (в координатах сцены). Обновляется в drawPage,
+    // используется авторазмером и expandPage.
+    private currentPage: PageSize | null = null;
+
+    // Таймер отложенной подгонки страницы под содержимое (авторазмер)
+    private pageResizeTimer: ReturnType<typeof setTimeout> | null = null;
+
     // Текущая тема (true — тёмная). Обновляется в recolorAll, используется при
     // создании фона/сетки, чтобы они сразу рендерились под нужную тему.
     private isDark: boolean = false;
@@ -160,11 +168,15 @@ export class CanvasManager {
     public init(canvas: FabricCanvas) {
         logger.log('CanvasManager init');
         this.canvas = canvas;
+
+        // Авторазмер страницы: рост при добавлении контента (в т.ч. чужого по WS)
+        canvas.on('object:added', this.onPageContentAdded);
     }
 
     public reset() {
         if (!this.canvas) return;
 
+        this.cancelPageAutoResize();
         this.canvas = null;
         this.diagramInfo = null;
         this.currentDrawingMode = 'select';
@@ -172,6 +184,9 @@ export class CanvasManager {
         this.isTemporaryPan = false;
         this.activeObjectBeforePan = null;
         this.remoteCursors = {};
+        this.pageBorder = null;
+        this.gridLines = [];
+        this.currentPage = null;
         this.cancelLongPress();
         historyManager.reset();
 
@@ -470,6 +485,9 @@ export class CanvasManager {
     public onObjectModified = (options: any) => {
         if (!this.canvas) return;
 
+        // Конец жеста (перетаскивание/ресайз) — подгоняем страницу под содержимое
+        this.schedulePageAutoResize();
+
         if (options.target?.type === 'activeselection') {
             this.persistSelection(options.target as FabricActiveSelection);
             return;
@@ -680,6 +698,10 @@ export class CanvasManager {
             this.updateConnectionByShapeId(existShape.id);
             commentBadgeManager.updatePosition(fabricObj);
 
+            // WS-обновления и undo/redo не порождают fabric-событий — подгоняем
+            // страницу под содержимое явно
+            this.schedulePageAutoResize();
+
             shapeStoreManager.update({
                 ...existShape,
                 order: upsertedShape.order,
@@ -889,49 +911,133 @@ export class CanvasManager {
 
     public expandPage(direction: 'left' | 'right' | 'top' | 'bottom') {
         if (!this.canvas) return;
-        if (!this.pageBorder) return;
+        if (!this.currentPage) return;
 
-        let left: number = this.pageBorder.left;
-        let top: number = this.pageBorder.top;
+        const next: PageSize = { ...this.currentPage };
 
-        // Создаем невидимый объект-якорь в нужном месте
         switch (direction) {
             case 'left':
-                left = this.pageBorder.left - this.pageBorder.width / 2 - PAGE_EXPAND_STEP;
+                next.offsetX -= PAGE_EXPAND_STEP;
+                next.width += PAGE_EXPAND_STEP;
                 break;
             case 'right':
-                left = this.pageBorder.left + this.pageBorder.width / 2 + PAGE_EXPAND_STEP;
+                next.width += PAGE_EXPAND_STEP;
                 break;
             case 'top':
-                top = this.pageBorder.top - this.pageBorder.height / 2 - PAGE_EXPAND_STEP;
+                next.offsetY -= PAGE_EXPAND_STEP;
+                next.height += PAGE_EXPAND_STEP;
                 break;
             case 'bottom':
-                top = this.pageBorder.top + this.pageBorder.height / 2 + PAGE_EXPAND_STEP;
+                next.height += PAGE_EXPAND_STEP;
                 break;
         }
 
-        const anchor = new FabricRect({
-            left: left,
-            top: top,
-            width: 1,
-            height: 1,
-            fill: 'transparent',
-            stroke: 'transparent',
-            selectable: false,
-            evented: false,
-            hasControls: false,
-            excludeFromExport: true,
-        });
+        this.redrawPage(next);
 
-        this.canvas.add(anchor);
-        this.canvas.sendObjectToBack(anchor);
+        // Мягкая подстройка вьюпорта: зум не трогаем, камеру сдвигаем, только
+        // если новый край страницы оказался за пределами экрана.
+        const centerX = next.offsetX + next.width / 2;
+        const centerY = next.offsetY + next.height / 2;
+        switch (direction) {
+            case 'left':
+                viewportManager.ensurePointVisible(next.offsetX, centerY);
+                break;
+            case 'right':
+                viewportManager.ensurePointVisible(next.offsetX + next.width, centerY);
+                break;
+            case 'top':
+                viewportManager.ensurePointVisible(centerX, next.offsetY);
+                break;
+            case 'bottom':
+                viewportManager.ensurePointVisible(centerX, next.offsetY + next.height);
+                break;
+        }
+    }
 
-        // Перерисуем страницу и сетку
-        this.canvas.remove(this.pageBorder);
-        this.gridLines.forEach((line) => this.canvas?.remove(line));
-        this.gridLines = [];
-        this.prepareCanvas(this.canvas.getObjects());
-        viewportManager.centerView();
+    /**
+     * Авторазмер страницы: страница следует за содержимым. Рост — только
+     * расширение: границы страницы объединяются с границами контента (с отступом
+     * PAGE_PADDING и привязкой к сетке) и при живом редактировании не сжимаются —
+     * сжатие происходит лениво при перезагрузке (restoreState пересчитывает
+     * границы с нуля). Вьюпорт при подгонке не трогается, чтобы не дёргать
+     * пользователя за камеру.
+     */
+    private onPageContentAdded = (options: { target?: FabricObject }) => {
+        // Служебные объекты (сетка, рамка страницы и т.п.) подгонку не запускают —
+        // иначе redrawPage, добавляющий сетку, вызвал бы бесконечный цикл.
+        if (options.target && this.isPageContent(options.target)) {
+            this.schedulePageAutoResize();
+        }
+    };
+
+    private schedulePageAutoResize() {
+        if (!this.canvas || !this.pageBorder) return;
+
+        if (this.pageResizeTimer) {
+            clearTimeout(this.pageResizeTimer);
+        }
+
+        this.pageResizeTimer = setTimeout(() => {
+            this.pageResizeTimer = null;
+            this.applyPageAutoResize();
+        }, PAGE_AUTO_RESIZE_DEBOUNCE_MS);
+    }
+
+    private cancelPageAutoResize() {
+        if (this.pageResizeTimer) {
+            clearTimeout(this.pageResizeTimer);
+        }
+        this.pageResizeTimer = null;
+    }
+
+    /**
+     * Пользовательский контент, по которому вычисляются границы страницы: фигуры
+     * (группа с именем) и связи. Служебные объекты (рамка страницы, сетка, курсоры,
+     * бейджи комментариев) в границы не попадают.
+     */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    private isPageContent(obj: any): boolean {
+        return isShapeGroup(obj) || obj.isConnection === true;
+    }
+
+    private applyPageAutoResize() {
+        if (!this.canvas || !this.pageBorder || !this.currentPage) return;
+
+        const content = this.canvas.getObjects().filter((obj) => this.isPageContent(obj));
+        if (content.length === 0) return;
+
+        const bbox = getBoundingBox(content);
+        const cur = this.currentPage;
+
+        // Границы контента с отступом, выровненные по сетке «наружу»
+        const contentLeft = Math.floor((bbox.left - PAGE_PADDING) / PAGE_GRID_STEP) * PAGE_GRID_STEP;
+        const contentTop = Math.floor((bbox.top - PAGE_PADDING) / PAGE_GRID_STEP) * PAGE_GRID_STEP;
+        const contentRight = Math.ceil((bbox.left + bbox.width + PAGE_PADDING) / PAGE_GRID_STEP) * PAGE_GRID_STEP;
+        const contentBottom = Math.ceil((bbox.top + bbox.height + PAGE_PADDING) / PAGE_GRID_STEP) * PAGE_GRID_STEP;
+
+        // Рост-только: объединяем текущие границы страницы с границами контента
+        const left = Math.min(cur.offsetX, contentLeft);
+        const top = Math.min(cur.offsetY, contentTop);
+        const right = Math.max(cur.offsetX + cur.width, contentRight);
+        const bottom = Math.max(cur.offsetY + cur.height, contentBottom);
+
+        const next: PageSize = {
+            width: right - left,
+            height: bottom - top,
+            offsetX: left,
+            offsetY: top,
+        };
+
+        if (
+            next.width === cur.width &&
+            next.height === cur.height &&
+            next.offsetX === cur.offsetX &&
+            next.offsetY === cur.offsetY
+        ) {
+            return;
+        }
+
+        this.redrawPage(next);
     }
 
     // eslint-disable-next-line complexity
@@ -1462,8 +1568,21 @@ export class CanvasManager {
 
     private prepareCanvas(objects: FabricObject[]) {
         const pageBounds = this.calculatePageBounds(objects);
-        this.drawPage(pageBounds);
-        this.drawGrid(pageBounds);
+        this.redrawPage(pageBounds);
+    }
+
+    /** Перерисовывает страницу и сетку под заданный размер (старые объекты удаляются). */
+    private redrawPage(size: PageSize) {
+        if (!this.canvas) return;
+
+        if (this.pageBorder) {
+            this.canvas.remove(this.pageBorder);
+        }
+        this.gridLines.forEach((line) => this.canvas?.remove(line));
+        this.gridLines = [];
+
+        this.drawPage(size);
+        this.drawGrid(size);
     }
 
     /**
@@ -1531,6 +1650,8 @@ export class CanvasManager {
 
     private drawPage(size: PageSize) {
         if (!this.canvas) return;
+
+        this.currentPage = size;
 
         this.pageBorder = new FabricRect({
             left: size.width / 2 + size.offsetX,

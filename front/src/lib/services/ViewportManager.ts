@@ -18,6 +18,9 @@ interface Padding {
     bottom: number;
 }
 
+// Отступ от края экрана при мягкой подстройке вьюпорта
+const VIEWPORT_EDGE_MARGIN = 50;
+
 interface FitViewOptions {
     padding: Padding;
     maxZoom: number;
@@ -101,6 +104,46 @@ export class ViewportManager {
         const offsetY = viewportCenterY - centerY;
 
         this.canvas.setViewportTransform([1, 0, 0, 1, offsetX, offsetY]);
+        this.canvas.requestRenderAll();
+
+        this.deps.updateCoordinates();
+    }
+
+    /**
+     * Мягкая подстройка вьюпорта: если точка (в координатах сцены) вне экрана,
+     * камера сдвигается так, чтобы она оказалась на расстоянии margin от края.
+     * Зум не меняется; если точка уже видна — вьюпорт не трогается.
+     */
+    public ensurePointVisible(x: number, y: number, margin: number = VIEWPORT_EDGE_MARGIN): void {
+        if (!this.canvas) return;
+
+        const vpt = this.canvas.viewportTransform;
+        if (!vpt) return;
+
+        // Масштаб равномерный ([0]=zoom, [4]/[5]=смещение)
+        const screenX = x * vpt[0] + vpt[4];
+        const screenY = y * vpt[3] + vpt[5];
+
+        const width = this.canvas.getWidth();
+        const height = this.canvas.getHeight();
+
+        let dx = 0;
+        if (screenX < margin) {
+            dx = margin - screenX;
+        } else if (screenX > width - margin) {
+            dx = width - margin - screenX;
+        }
+
+        let dy = 0;
+        if (screenY < margin) {
+            dy = margin - screenY;
+        } else if (screenY > height - margin) {
+            dy = height - margin - screenY;
+        }
+
+        if (dx === 0 && dy === 0) return;
+
+        this.canvas.setViewportTransform([vpt[0], vpt[1], vpt[2], vpt[3], vpt[4] + dx, vpt[5] + dy]);
         this.canvas.requestRenderAll();
 
         this.deps.updateCoordinates();

@@ -14,6 +14,7 @@ function makeCanvas(
         width?: number;
         height?: number;
         objects?: FabricObject[];
+        vpt?: number[];
     } = {},
 ) {
     return {
@@ -22,6 +23,7 @@ function makeCanvas(
         getObjects: vi.fn().mockReturnValue(opts.objects ?? []),
         setViewportTransform: vi.fn(),
         requestRenderAll: vi.fn(),
+        viewportTransform: opts.vpt ?? [1, 0, 0, 1, 0, 0],
     } as unknown as import('fabric/es').Canvas;
 }
 
@@ -169,6 +171,96 @@ describe('ViewportManager', () => {
             // viewport center: 400, 300
             // offset: 400-200=200, 300-175=125
             expect(canvas.setViewportTransform).toHaveBeenCalledWith([1, 0, 0, 1, 200, 125]);
+            expect(canvas.requestRenderAll).toHaveBeenCalled();
+            expect(deps.updateCoordinates).toHaveBeenCalled();
+        });
+    });
+
+    describe('ensurePointVisible', () => {
+        // Таблица: точка сцены → ожидаемый сдвиг вьюпорта (margin=50, экран 800x600).
+        // Экранная позиция точки: screenX = x * zoom + offsetX, screenY = y * zoom + offsetY.
+        const cases: {
+            name: string;
+            vpt: number[];
+            point: { x: number; y: number };
+            expectedVpt: number[] | null; // null — вьюпорт не меняется
+        }[] = [
+            {
+                name: 'видимая точка — вьюпорт не меняется',
+                vpt: [1, 0, 0, 1, 0, 0],
+                point: { x: 400, y: 300 },
+                expectedVpt: null,
+            },
+            {
+                name: 'точка на краю экрана (в пределах margin) — вьюпорт не меняется',
+                vpt: [1, 0, 0, 1, 0, 0],
+                point: { x: 750, y: 300 },
+                expectedVpt: null,
+            },
+            {
+                name: 'точка левее экрана — камера сдвигается вправо',
+                vpt: [1, 0, 0, 1, 0, 0],
+                point: { x: -100, y: 300 },
+                expectedVpt: [1, 0, 0, 1, 150, 0],
+            },
+            {
+                name: 'точка выше экрана — камера сдвигается вниз',
+                vpt: [1, 0, 0, 1, 0, 0],
+                point: { x: 400, y: -200 },
+                expectedVpt: [1, 0, 0, 1, 0, 250],
+            },
+            {
+                name: 'точка правее экрана — камера сдвигается влево',
+                vpt: [1, 0, 0, 1, 0, 0],
+                point: { x: 900, y: 300 },
+                expectedVpt: [1, 0, 0, 1, -150, 0],
+            },
+            {
+                name: 'точка ниже экрана — камера сдвигается вверх',
+                vpt: [1, 0, 0, 1, 0, 0],
+                point: { x: 400, y: 700 },
+                expectedVpt: [1, 0, 0, 1, 0, -150],
+            },
+            {
+                name: 'зум сохраняется',
+                vpt: [2, 0, 0, 2, -100, -50],
+                point: { x: 600, y: 400 }, // screen: (1100, 750) — за правым и нижним краями
+                expectedVpt: [2, 0, 0, 2, -450, -250],
+            },
+        ];
+
+        it.each(cases)('$name', ({ vpt, point, expectedVpt }) => {
+            const deps = makeDeps();
+            const manager = new ViewportManager(deps);
+            const canvas = makeCanvas({ width: 800, height: 600, vpt });
+            manager.setCanvas(canvas);
+
+            manager.ensurePointVisible(point.x, point.y);
+
+            if (expectedVpt === null) {
+                expect(canvas.setViewportTransform).not.toHaveBeenCalled();
+            } else {
+                expect(canvas.setViewportTransform).toHaveBeenCalledWith(expectedVpt);
+            }
+        });
+
+        it('ничего не делает если canvas не задан', () => {
+            const deps = makeDeps();
+            const manager = new ViewportManager(deps);
+
+            manager.ensurePointVisible(100, 100);
+
+            expect(deps.updateCoordinates).not.toHaveBeenCalled();
+        });
+
+        it('сдвигает камеру и обновляет координаты', () => {
+            const deps = makeDeps();
+            const manager = new ViewportManager(deps);
+            const canvas = makeCanvas({ width: 800, height: 600, vpt: [1, 0, 0, 1, 0, 0] });
+            manager.setCanvas(canvas);
+
+            manager.ensurePointVisible(-100, 300);
+
             expect(canvas.requestRenderAll).toHaveBeenCalled();
             expect(deps.updateCoordinates).toHaveBeenCalled();
         });

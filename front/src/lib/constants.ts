@@ -2,7 +2,10 @@ export const PAGE_INIT_WIDTH = 1500;
 export const PAGE_INIT_HEIGHT = 1200;
 export const PAGE_GRID_STEP = 20;
 export const PAGE_PADDING = 40; // должен быть кратен PAGE_GRID_STEP
-export const PAGE_EXPAND_STEP = 500;
+export const PAGE_EXPAND_STEP = 500; // должен быть кратен PAGE_GRID_STEP
+
+// Задержка перед подгонкой страницы под содержимое (debounce непрерывных событий)
+export const PAGE_AUTO_RESIZE_DEBOUNCE_MS = 150;
 
 export const DEFAULT_SIZE = 100;
 export const DEFAULT_RADIUS = 50;
