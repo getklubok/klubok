@@ -12,16 +12,31 @@ const APP_BASE = process.env.E2E_UI_APP_BASE ?? 'http://localhost:5173';
 const DB_CONTAINER = process.env.E2E_UI_DB_CONTAINER ?? 'klubok-postgres';
 const COOKIE_NAME = process.env.E2E_UI_COOKIE_NAME ?? 'KLUBOK_SID';
 
-// Владелец диаграммы
-const USER_A_ID = '01E2EUSERA0000000000000AAA';
+// Фиксированные id (пользователи, сессии) — ULID: Crockford base32, алфавит
+// без I, L, O, U. Бэк вставляет их мимо домена, но любой ulid.Parse или
+// domain.IsID на пути сценария упадёт с невалидным id — проверяем при загрузке
+// модуля, а не посреди прогона.
+const ULID_RE = /^[0-7][0-9ABCDEFGHJKMNPQRSTVWXYZ]{25}$/u;
+
+function assertValidUlid(id) {
+    if (!ULID_RE.test(id)) {
+        throw new Error(`Невалидный ULID в стенде: ${id}`);
+    }
+
+    return id;
+}
+
+// Владелец диаграммы ('V5ER' = 'USER' без недопустимой в ULID буквы 'U')
+const USER_A_ID = assertValidUlid('01E2EV5ERA0000000000000AAA');
 const USER_A_NAME = 'e2e-user-a';
 // Редактор (вторая сессия)
-const USER_B_ID = '01E2EUSERB0000000000000BBB';
+const USER_B_ID = assertValidUlid('01E2EV5ERB0000000000000BBB');
 const USER_B_NAME = 'e2e-user-b';
 
 const padId = (prefix, length) => prefix.padEnd(length, '0');
-const SESSION_A_ID = padId('01E2ESESSA', 26);
-const SESSION_B_ID = padId('01E2ESESSB', 26);
+const SESSION_A_ID = assertValidUlid(padId('01E2ESESSA', 26));
+const SESSION_B_ID = assertValidUlid(padId('01E2ESESSB', 26));
+// Cookie — не ULID: бэк хранит cid строкой CHAR(30), ограничений алфавита нет.
 export const COOKIE_A = padId('01E2ECIDA', 30);
 export const COOKIE_B = padId('01E2ECIDB', 30);
 
