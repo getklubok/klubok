@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -186,6 +187,185 @@ func TestIntegration_UserCreate(t *testing.T) {
 				assert.Zero(t, privacyRecords)
 			},
 		},
+		{
+			name: "duplicate username rolls back the whole transaction",
+			run: func(t *testing.T) {
+				first := sqlc.UserCreateParams{
+					ID:       domain.NewID(),
+					Email:    "user-username-dup@example.com",
+					Username: "user-username-dup",
+					IsFake:   false,
+				}
+
+				_, err := uc.UserCreate(testCtx, first, sqlc.PrivacyLogCreateParams{
+					UserID:         first.ID,
+					Ip:             "127.0.0.1",
+					PrivacyVersion: "1.0",
+				})
+				require.NoError(t, err)
+
+				// username UNIQUE CITEXT: тот же username при другом email тоже
+				// должен уронить транзакцию и не оставить ни пользователя, ни privacy log.
+				duplicate := first
+				duplicate.ID = domain.NewID()
+				duplicate.Email = "user-username-dup-other@example.com"
+
+				_, err = uc.UserCreate(testCtx, duplicate, sqlc.PrivacyLogCreateParams{
+					UserID:         duplicate.ID,
+					Ip:             "127.0.0.1",
+					PrivacyVersion: "1.0",
+				})
+				require.ErrorIs(t, err, domain.ErrUserAlreadyExists)
+
+				var users, privacyRecords int
+
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT count(*) FROM users WHERE id = $1", duplicate.ID,
+				).Scan(&users)
+				require.NoError(t, err)
+
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT count(*) FROM privacy_log WHERE user_id = $1", duplicate.ID,
+				).Scan(&privacyRecords)
+				require.NoError(t, err)
+
+				assert.Zero(t, users)
+				assert.Zero(t, privacyRecords)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, tt.run)
+	}
+}
+
+func TestIntegration_UserCreateWithSSO(t *testing.T) {
+	uc := setup(t)
+
+	tests := []struct {
+		name string
+		run  func(t *testing.T)
+	}{
+		{
+			name: "creates user, privacy log and sso identity in one transaction",
+			run: func(t *testing.T) {
+				params := sqlc.UserCreateParams{
+					ID:       domain.NewID(),
+					Email:    "sso-create@example.com",
+					Username: "sso-create",
+					IsFake:   false,
+				}
+
+				identity := sqlc.UserSSOIdentityCreateParams{
+					ID:     domain.NewID(),
+					Issuer: "https://accounts.example.com",
+					Sub:    "sub-create",
+				}
+
+				user, err := uc.UserCreateWithSSO(testCtx, params, sqlc.PrivacyLogCreateParams{
+					UserID:         params.ID,
+					Ip:             "127.0.0.1",
+					PrivacyVersion: "1.0",
+				}, identity)
+				require.NoError(t, err)
+
+				assert.Equal(t, params.ID, user.ID)
+
+				var users, privacyRecords, identities int
+
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT count(*) FROM users WHERE id = $1", params.ID,
+				).Scan(&users)
+				require.NoError(t, err)
+
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT count(*) FROM privacy_log WHERE user_id = $1", params.ID,
+				).Scan(&privacyRecords)
+				require.NoError(t, err)
+
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT count(*) FROM user_sso_identities WHERE issuer = $1 AND sub = $2",
+					identity.Issuer, identity.Sub,
+				).Scan(&identities)
+				require.NoError(t, err)
+
+				assert.Equal(t, 1, users)
+				assert.Equal(t, 1, privacyRecords)
+				assert.Equal(t, 1, identities)
+
+				var identityUserID string
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT user_id FROM user_sso_identities WHERE id = $1", identity.ID,
+				).Scan(&identityUserID)
+				require.NoError(t, err)
+
+				assert.Equal(t, params.ID, identityUserID)
+			},
+		},
+		{
+			name: "duplicate sso identity rolls back the whole transaction",
+			run: func(t *testing.T) {
+				identity := sqlc.UserSSOIdentityCreateParams{
+					ID:     domain.NewID(),
+					Issuer: "https://accounts.example.com",
+					Sub:    "sub-dup",
+				}
+
+				first := sqlc.UserCreateParams{
+					ID:       domain.NewID(),
+					Email:    "sso-first@example.com",
+					Username: "sso-first",
+					IsFake:   false,
+				}
+
+				_, err := uc.UserCreateWithSSO(testCtx, first, sqlc.PrivacyLogCreateParams{
+					UserID:         first.ID,
+					Ip:             "127.0.0.1",
+					PrivacyVersion: "1.0",
+				}, identity)
+				require.NoError(t, err)
+
+				// Тот же (issuer, sub) у нового пользователя: уникальность
+				// идентичности должна откатить и пользователя, и privacy log.
+				duplicate := first
+				duplicate.ID = domain.NewID()
+				duplicate.Email = "sso-second@example.com"
+				duplicate.Username = "sso-second"
+
+				_, err = uc.UserCreateWithSSO(testCtx, duplicate, sqlc.PrivacyLogCreateParams{
+					UserID:         duplicate.ID,
+					Ip:             "127.0.0.1",
+					PrivacyVersion: "1.0",
+				}, identity)
+				require.ErrorIs(t, err, domain.ErrUserAlreadyExists)
+
+				var users, privacyRecords int
+
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT count(*) FROM users WHERE id = $1", duplicate.ID,
+				).Scan(&users)
+				require.NoError(t, err)
+
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT count(*) FROM privacy_log WHERE user_id = $1", duplicate.ID,
+				).Scan(&privacyRecords)
+				require.NoError(t, err)
+
+				assert.Zero(t, users)
+				assert.Zero(t, privacyRecords)
+
+				// Первый пользователь и его идентичность не затронуты.
+				var identities int
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT count(*) FROM user_sso_identities WHERE issuer = $1 AND sub = $2",
+					identity.Issuer, identity.Sub,
+				).Scan(&identities)
+				require.NoError(t, err)
+
+				assert.Equal(t, 1, identities)
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -341,6 +521,82 @@ func TestIntegration_DiagramShapeBatchUpsert(t *testing.T) {
 				assert.Zero(t, count)
 			},
 		},
+		{
+			name: "mixed batch updates existing and inserts new shapes",
+			run: func(t *testing.T) {
+				diagramID := createDiagram(t, uc, user.ID, "shapes-mixed")
+
+				existing := domain.DiagramShape{
+					ID:     domain.ShapeID(domain.NewID()),
+					Type:   domain.DiagramShapeTypeBox,
+					Width:  domain.DefaultShapeSize,
+					Height: domain.DefaultShapeSize,
+					Fill:   "red",
+				}
+
+				err := uc.DiagramShapeBatchUpsert(testCtx, diagramID, []domain.DiagramShape{existing})
+				require.NoError(t, err)
+
+				existing.Fill = "blue"
+
+				fresh := domain.DiagramShape{
+					ID:     domain.ShapeID(domain.NewID()),
+					Type:   domain.DiagramShapeTypeText,
+					Text:   "hello",
+					Width:  domain.DefaultShapeSize,
+					Height: domain.DefaultShapeSize,
+				}
+
+				err = uc.DiagramShapeBatchUpsert(testCtx, diagramID, []domain.DiagramShape{existing, fresh})
+				require.NoError(t, err)
+
+				var count int
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT count(*) FROM diagram_shapes WHERE diagram_id = $1", diagramID,
+				).Scan(&count)
+				require.NoError(t, err)
+
+				assert.Equal(t, 2, count)
+
+				var gotExisting, gotFresh domain.DiagramShape
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT data FROM diagram_shapes WHERE id = $1 AND diagram_id = $2", existing.ID.String(), diagramID,
+				).Scan(&gotExisting)
+				require.NoError(t, err)
+
+				assert.Equal(t, existing, gotExisting)
+
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT data FROM diagram_shapes WHERE id = $1 AND diagram_id = $2", fresh.ID.String(), diagramID,
+				).Scan(&gotFresh)
+				require.NoError(t, err)
+
+				assert.Equal(t, fresh, gotFresh)
+			},
+		},
+		{
+			name: "shape id from another diagram is rejected",
+			run: func(t *testing.T) {
+				diagramA := createDiagram(t, uc, user.ID, "shapes-foreign-a")
+				diagramB := createDiagram(t, uc, user.ID, "shapes-foreign-b")
+
+				shape := domain.DiagramShape{
+					ID:     domain.ShapeID(domain.NewID()),
+					Type:   domain.DiagramShapeTypeBox,
+					Width:  domain.DefaultShapeSize,
+					Height: domain.DefaultShapeSize,
+				}
+
+				err := uc.DiagramShapeBatchUpsert(testCtx, diagramA, []domain.DiagramShape{shape})
+				require.NoError(t, err)
+
+				// diagram_shapes.id — глобальный PRIMARY KEY: участник диаграммы B
+				// не может «переписать» шейп диаграммы A под свою диаграмму.
+				err = uc.DiagramShapeBatchUpsert(testCtx, diagramB, []domain.DiagramShape{shape})
+				require.Error(t, err)
+				assert.True(t, domain.IsDBUniqueViolationError(err), "expected unique violation, got %v", err)
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -375,6 +631,16 @@ func TestIntegration_DiagramConnectionBatchUpsert(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, 1, count)
+
+	// Концы связи сохраняются как присланы: одного count недостаточно.
+	var gotFrom, gotTo string
+	err = testDB.Pool().QueryRow(testCtx,
+		"SELECT from_shape_id, to_shape_id FROM diagram_connections WHERE diagram_id = $1", diagramID,
+	).Scan(&gotFrom, &gotTo)
+	require.NoError(t, err)
+
+	assert.Equal(t, from.String(), gotFrom)
+	assert.Equal(t, to.String(), gotTo)
 
 	// Повторный upsert того же соединения не плодит строки.
 	err = uc.DiagramConnectionBatchUpsert(testCtx, diagramID, []domain.DiagramConnection{
@@ -546,7 +812,7 @@ func TestIntegration_DiagramClone(t *testing.T) {
 	assert.Equal(t, shapeRect, gotRect)
 
 	// Соединение, комментарий и коллабораторы скопированы.
-	var connections, comments, collaborators int
+	var connections int
 
 	err = testDB.Pool().QueryRow(testCtx,
 		"SELECT count(*) FROM diagram_connections WHERE diagram_id = $1 "+
@@ -554,22 +820,40 @@ func TestIntegration_DiagramClone(t *testing.T) {
 	).Scan(&connections)
 	require.NoError(t, err)
 
-	err = testDB.Pool().QueryRow(testCtx,
-		"SELECT count(*) FROM diagram_comments WHERE diagram_id = $1 AND id = $2", dstID, cloneCommentID,
-	).Scan(&comments)
-	require.NoError(t, err)
-
-	err = testDB.Pool().QueryRow(testCtx,
-		"SELECT count(*) FROM diagram_collaborators WHERE diagram_id = $1", dstID,
-	).Scan(&collaborators)
-	require.NoError(t, err)
-
 	assert.Equal(t, 1, connections)
-	assert.Equal(t, 1, comments)
-	assert.Equal(t, 2, collaborators)
 
-	// Исходная диаграмма не изменилась.
-	var srcShapes, srcImages int
+	// Комментарий скопирован с новым ID: автор, текст и привязка к клону шейпа.
+	var commentUserID, commentText, commentShapeID string
+	err = testDB.Pool().QueryRow(testCtx,
+		"SELECT user_id, text, diagram_shape_id FROM diagram_comments WHERE diagram_id = $1 AND id = $2",
+		dstID, cloneCommentID,
+	).Scan(&commentUserID, &commentText, &commentShapeID)
+	require.NoError(t, err)
+
+	assert.Equal(t, owner.ID, commentUserID)
+	assert.Equal(t, "hello", commentText)
+	assert.Equal(t, cloneRectID, commentShapeID)
+
+	// Коллабораторы скопированы со своими правами: владелец и редактор.
+	var ownerRows, editorRows int
+
+	err = testDB.Pool().QueryRow(testCtx,
+		"SELECT count(*) FROM diagram_collaborators WHERE diagram_id = $1 AND user_id = $2 "+
+			"AND permission = $3", dstID, owner.ID, domain.DiagramCollaboratorPermissionOwner,
+	).Scan(&ownerRows)
+	require.NoError(t, err)
+
+	err = testDB.Pool().QueryRow(testCtx,
+		"SELECT count(*) FROM diagram_collaborators WHERE diagram_id = $1 AND user_id = $2 "+
+			"AND permission = $3", dstID, editor.ID, domain.DiagramCollaboratorPermissionEdit,
+	).Scan(&editorRows)
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, ownerRows)
+	assert.Equal(t, 1, editorRows)
+
+	// Исходная диаграмма не изменилась, включая её коллабораторов.
+	var srcShapes, srcImages, srcCollaborators int
 
 	err = testDB.Pool().QueryRow(testCtx,
 		"SELECT count(*) FROM diagram_shapes WHERE diagram_id = $1", srcID,
@@ -581,8 +865,14 @@ func TestIntegration_DiagramClone(t *testing.T) {
 	).Scan(&srcImages)
 	require.NoError(t, err)
 
+	err = testDB.Pool().QueryRow(testCtx,
+		"SELECT count(*) FROM diagram_collaborators WHERE diagram_id = $1", srcID,
+	).Scan(&srcCollaborators)
+	require.NoError(t, err)
+
 	assert.Equal(t, 2, srcShapes)
 	assert.Equal(t, 1, srcImages)
+	assert.Equal(t, 2, srcCollaborators)
 
 	var srcImg domain.DiagramShape
 	err = testDB.Pool().QueryRow(testCtx,
@@ -591,6 +881,153 @@ func TestIntegration_DiagramClone(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, shapeImg, srcImg)
+}
+
+// DiagramClone — транзакция из семи записей: сбой на любой из них должен
+// откатить всё, включая созданную диаграмму и владельца.
+func TestIntegration_DiagramCloneAtomicity(t *testing.T) {
+	uc := setup(t)
+
+	owner := createUser(t, uc, "clone-atomic@example.com")
+	srcID := createDiagram(t, uc, owner.ID, "atomic source")
+
+	shape := domain.DiagramShape{
+		ID:     domain.ShapeID(domain.NewID()),
+		Type:   domain.DiagramShapeTypeBox,
+		Width:  domain.DefaultShapeSize,
+		Height: domain.DefaultShapeSize,
+	}
+
+	err := uc.DiagramShapeBatchUpsert(testCtx, srcID, []domain.DiagramShape{shape})
+	require.NoError(t, err)
+
+	// Комментарий ссылается на шейп, которого нет в клоне: FK должен уронить
+	// всю транзакцию клонирования.
+	dstID := domain.NewID()
+	_, err = uc.DiagramClone(testCtx, DiagramCloneParams{
+		NewDiagramID: dstID,
+		NewTitle:     "broken clone",
+		OwnerUserID:  owner.ID,
+		Shapes:       []DiagramShapeClone{{ID: domain.NewID(), Data: shape}},
+		Comments: []DiagramCommentClone{{
+			ID:             domain.NewID(),
+			DiagramShapeID: domain.NewID(),
+			UserID:         owner.ID,
+			Text:           "orphan",
+		}},
+	})
+	require.Error(t, err)
+
+	var diagrams, collaborators int
+
+	err = testDB.Pool().QueryRow(testCtx,
+		"SELECT count(*) FROM diagrams WHERE id = $1", dstID,
+	).Scan(&diagrams)
+	require.NoError(t, err)
+
+	err = testDB.Pool().QueryRow(testCtx,
+		"SELECT count(*) FROM diagram_collaborators WHERE diagram_id = $1", dstID,
+	).Scan(&collaborators)
+	require.NoError(t, err)
+
+	assert.Zero(t, diagrams)
+	assert.Zero(t, collaborators)
+}
+
+// Клон с заполненными только Shapes — путь JSON-импорта: охраны len(...) > 0
+// пропускают пустые секции, изображения и коллабораторы не переносятся.
+func TestIntegration_DiagramCloneEmptySections(t *testing.T) {
+	uc := setup(t)
+
+	owner := createUser(t, uc, "clone-empty@example.com")
+	editor := createUser(t, uc, "clone-empty-editor@example.com")
+	srcID := createDiagram(t, uc, owner.ID, "with images")
+
+	queries := sqlc.New(testDB.Pool())
+
+	oldImageID := domain.NewID()
+	_, err := queries.ImageBulkInsert(testCtx, []sqlc.ImageBulkInsertParams{{
+		ID:           oldImageID,
+		DiagramID:    srcID,
+		BlobHash:     "4444444444444444444444444444444444444444444444444444444444444444",
+		Preview:      []byte{1},
+		OriginalName: "cat.png",
+		Mime:         "image/png",
+		CreatedAt:    time.Now(),
+	}})
+	require.NoError(t, err)
+
+	shapeImg := domain.DiagramShape{
+		ID:     domain.ShapeID(domain.NewID()),
+		Type:   domain.DiagramShapeTypeImage,
+		Width:  domain.DefaultShapeSize,
+		Height: domain.DefaultShapeSize,
+		Img:    oldImageID,
+		Pv:     "preview-data",
+	}
+
+	err = uc.DiagramShapeBatchUpsert(testCtx, srcID, []domain.DiagramShape{shapeImg})
+	require.NoError(t, err)
+
+	_, err = queries.DiagramCollaboratorUpsert(testCtx, sqlc.DiagramCollaboratorUpsertParams{
+		ID:         domain.NewID(),
+		DiagramID:  srcID,
+		UserID:     editor.ID,
+		Permission: domain.DiagramCollaboratorPermissionEdit,
+	})
+	require.NoError(t, err)
+
+	dstID := domain.NewID()
+	created, err := uc.DiagramClone(testCtx, DiagramCloneParams{
+		NewDiagramID: dstID,
+		NewTitle:     "imported",
+		OwnerUserID:  owner.ID,
+		Shapes:       []DiagramShapeClone{{ID: domain.NewID(), Data: shapeImg}},
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, dstID, created.ID)
+	assert.Equal(t, domain.DiagramCollaboratorPermissionOwner, created.Permission)
+
+	// Пустые секции пропущены: images, связи и комментарии не появились.
+	var images, connections, comments, collaborators int
+
+	err = testDB.Pool().QueryRow(testCtx,
+		"SELECT count(*) FROM images WHERE diagram_id = $1", dstID,
+	).Scan(&images)
+	require.NoError(t, err)
+
+	err = testDB.Pool().QueryRow(testCtx,
+		"SELECT count(*) FROM diagram_connections WHERE diagram_id = $1", dstID,
+	).Scan(&connections)
+	require.NoError(t, err)
+
+	err = testDB.Pool().QueryRow(testCtx,
+		"SELECT count(*) FROM diagram_comments WHERE diagram_id = $1", dstID,
+	).Scan(&comments)
+	require.NoError(t, err)
+
+	err = testDB.Pool().QueryRow(testCtx,
+		"SELECT count(*) FROM diagram_collaborators WHERE diagram_id = $1", dstID,
+	).Scan(&collaborators)
+	require.NoError(t, err)
+
+	assert.Zero(t, images)
+	assert.Zero(t, connections)
+	assert.Zero(t, comments)
+	assert.Equal(t, 1, collaborators)
+
+	// Шейп скопирован как есть: ссылка на изображение остаётся старой (map
+	// переноса пуст), pv очищен.
+	var got domain.DiagramShape
+	err = testDB.Pool().QueryRow(testCtx,
+		"SELECT data FROM diagram_shapes WHERE diagram_id = $1", dstID,
+	).Scan(&got)
+	require.NoError(t, err)
+
+	assert.Equal(t, domain.DiagramShapeTypeImage, got.Type)
+	assert.Equal(t, oldImageID, got.Img)
+	assert.Empty(t, got.Pv)
 }
 
 func TestIntegration_DiagramDeleteWithImages(t *testing.T) {
@@ -624,6 +1061,49 @@ func TestIntegration_DiagramDeleteWithImages(t *testing.T) {
 	}})
 	require.NoError(t, err)
 
+	// Зависимые строки, которые должны уйти каскадом вместе с диаграммой.
+	editor := createUser(t, uc, "diagram-delete-editor@example.com")
+	_, err = queries.DiagramCollaboratorUpsert(testCtx, sqlc.DiagramCollaboratorUpsertParams{
+		ID:         domain.NewID(),
+		DiagramID:  diagramID,
+		UserID:     editor.ID,
+		Permission: domain.DiagramCollaboratorPermissionEdit,
+	})
+	require.NoError(t, err)
+
+	shapeID := domain.ShapeID(domain.NewID())
+	err = uc.DiagramShapeBatchUpsert(testCtx, diagramID, []domain.DiagramShape{{
+		ID:     shapeID,
+		Type:   domain.DiagramShapeTypeBox,
+		Width:  domain.DefaultShapeSize,
+		Height: domain.DefaultShapeSize,
+	}})
+	require.NoError(t, err)
+
+	err = uc.DiagramConnectionBatchUpsert(testCtx, diagramID, []domain.DiagramConnection{{
+		FromShapeID: shapeID,
+		ToShapeID:   shapeID,
+	}})
+	require.NoError(t, err)
+
+	_, err = queries.DiagramCommentBulkInsert(testCtx, []sqlc.DiagramCommentBulkInsertParams{{
+		ID:             domain.NewID(),
+		DiagramID:      diagramID,
+		DiagramShapeID: shapeID.String(),
+		UserID:         user.ID,
+		Text:           "hello",
+		CreatedAt:      time.Now(),
+	}})
+	require.NoError(t, err)
+
+	_, err = queries.EmbedCreate(testCtx, sqlc.EmbedCreateParams{
+		ID:        domain.NewID(),
+		DiagramID: diagramID,
+		UserID:    user.ID,
+		Token:     strings.Repeat("d", domain.EmbedTokenLength),
+	})
+	require.NoError(t, err)
+
 	blobs, err := uc.DiagramDeleteWithImages(testCtx, diagramID)
 	require.NoError(t, err)
 
@@ -631,8 +1111,9 @@ func TestIntegration_DiagramDeleteWithImages(t *testing.T) {
 	assert.Equal(t, deleteHash, blobs[0].Hash)
 	assert.Equal(t, "image/jpeg", blobs[0].Mime)
 
-	// Диаграмма, изображения и шейпы удалены (шейпы — каскадом).
-	var diagrams, images, shapes int
+	// Диаграмма, изображения и шейпы удалены (шейпы — каскадом), вместе с ними
+	// ушли связь, комментарий, коллаборатор и embed.
+	var diagrams, images, shapes, connections, comments, collaborators, embeds int
 
 	err = testDB.Pool().QueryRow(testCtx,
 		"SELECT count(*) FROM diagrams WHERE id = $1", diagramID,
@@ -649,9 +1130,33 @@ func TestIntegration_DiagramDeleteWithImages(t *testing.T) {
 	).Scan(&shapes)
 	require.NoError(t, err)
 
+	err = testDB.Pool().QueryRow(testCtx,
+		"SELECT count(*) FROM diagram_connections WHERE diagram_id = $1", diagramID,
+	).Scan(&connections)
+	require.NoError(t, err)
+
+	err = testDB.Pool().QueryRow(testCtx,
+		"SELECT count(*) FROM diagram_comments WHERE diagram_id = $1", diagramID,
+	).Scan(&comments)
+	require.NoError(t, err)
+
+	err = testDB.Pool().QueryRow(testCtx,
+		"SELECT count(*) FROM diagram_collaborators WHERE diagram_id = $1", diagramID,
+	).Scan(&collaborators)
+	require.NoError(t, err)
+
+	err = testDB.Pool().QueryRow(testCtx,
+		"SELECT count(*) FROM diagram_embeds WHERE diagram_id = $1", diagramID,
+	).Scan(&embeds)
+	require.NoError(t, err)
+
 	assert.Zero(t, diagrams)
 	assert.Zero(t, images)
 	assert.Zero(t, shapes)
+	assert.Zero(t, connections)
+	assert.Zero(t, comments)
+	assert.Zero(t, collaborators)
+	assert.Zero(t, embeds)
 
 	// Повторное удаление отсутствующей диаграммы — без ошибок и без blob'ов.
 	blobs, err = uc.DiagramDeleteWithImages(testCtx, diagramID)
@@ -751,9 +1256,27 @@ func TestIntegration_DiagramShapeDeleteWithImage(t *testing.T) {
 		{
 			name: "missing shape is a no-op",
 			run: func(t *testing.T) {
+				keepID := domain.ShapeID(domain.NewID())
+				err := uc.DiagramShapeBatchUpsert(testCtx, diagramID, []domain.DiagramShape{{
+					ID:     keepID,
+					Type:   domain.DiagramShapeTypeSquare,
+					Width:  domain.DefaultShapeSize,
+					Height: domain.DefaultShapeSize,
+				}})
+				require.NoError(t, err)
+
 				blobs, err := uc.DiagramShapeDeleteWithImage(testCtx, diagramID, domain.NewID())
 				require.NoError(t, err)
 				assert.Empty(t, blobs)
+
+				// Соседние шейпы не задеты.
+				var shapes int
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT count(*) FROM diagram_shapes WHERE diagram_id = $1", diagramID,
+				).Scan(&shapes)
+				require.NoError(t, err)
+
+				assert.Equal(t, 1, shapes)
 			},
 		},
 	}
