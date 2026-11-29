@@ -13,6 +13,7 @@ import (
 	"go.uber.org/zap"
 
 	"klubok/internal/application/service/user/mocks"
+	"klubok/internal/application/zapctx"
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
 )
@@ -27,7 +28,7 @@ func newSSOService(q Querier, db DBUseCase) *Service {
 		querier:       q,
 		dbUseCase:     db,
 		ipMasker:      domain.IPMasker{},
-		log:           zap.NewNop(),
+		log:           zapctx.NewLogger(zap.NewNop()),
 		idFunc:        func() string { return "user-id" },
 		fakeDigitFunc: func(_ uint) string { return "1234" },
 	}

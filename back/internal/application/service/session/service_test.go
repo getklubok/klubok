@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	"klubok/internal/application/service/session/mocks"
+	"klubok/internal/application/zapctx"
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
 )
@@ -54,7 +55,7 @@ func TestService_Create(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: domain.Session{
@@ -101,7 +102,7 @@ func TestService_UpdateCheckedAt(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 		},
@@ -139,7 +140,7 @@ func TestService_DeleteByID(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 		},
@@ -177,7 +178,7 @@ func TestService_CancelOld(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 		},
@@ -221,7 +222,7 @@ func TestService_FindByID(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: domain.Session{
@@ -244,7 +245,7 @@ func TestService_FindByID(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: domain.ErrSessionNotFound,
@@ -290,7 +291,7 @@ func TestService_FindByCID(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: domain.Session{
@@ -313,7 +314,7 @@ func TestService_FindByCID(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: domain.ErrSessionNotFound,
@@ -367,7 +368,7 @@ func TestService_FindByUID(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: []domain.Session{
@@ -398,7 +399,7 @@ func TestService_FindByUID(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: []domain.Session{},

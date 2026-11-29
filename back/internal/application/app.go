@@ -29,6 +29,7 @@ import (
 	"klubok/internal/application/service/user"
 	"klubok/internal/application/tracer"
 	"klubok/internal/application/websocket"
+	"klubok/internal/application/zapctx"
 	"klubok/internal/db"
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
@@ -165,6 +166,10 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 	queries := sqlc.New(dbpool)
 	dbUseCase := db.NewUseCase(dbpool, queries)
 
+	// Контекстный логгер для доменных сервисов: достаёт request_id и другие
+	// поля из ctx запроса, чтобы логи сервиса связывались с запросом.
+	ctxLog := zapctx.NewLogger(log)
+
 	imageStorage, err := storage.New(ctx, storage.Config{
 		Provider: cfg.Storage.Provider,
 		Local: storage.Local{
@@ -195,7 +200,7 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 		MaxPixels:           cfg.Images.MaxPixels,
 		PreviewMaxSidePx:    cfg.Images.PreviewMaxSidePx,
 		FullscreenMaxSidePx: cfg.Images.FullscreenMaxSidePx,
-	}, log)
+	}, ctxLog)
 	imageService.Start(ctx)
 	stops = append(stops, imageService.Stop)
 
@@ -239,7 +244,7 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 		Secure:      cfg.HTTP.Cookie.Secure,
 	})
 
-	sessionService := session.NewService(queries, log)
+	sessionService := session.NewService(queries, ctxLog)
 	//nolint:contextcheck // saveLoop управляет собственным контекстом, как и раньше в Run
 	sessionUpdater := session.NewUpdater(sessionService, cfg.HTTP.Cookie.ExpiresDays, log)
 	stops = append(stops, sessionUpdater.Stop)
@@ -250,7 +255,7 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 		V6Octets: cfg.Feature.IPMasking.V6Octets,
 	}
 
-	userService := user.NewService(queries, dbUseCase, sessionService, emailCh, ipMasker, log)
+	userService := user.NewService(queries, dbUseCase, sessionService, emailCh, ipMasker, ctxLog)
 	//nolint:contextcheck // cleanupLoop управляет собственным контекстом, как и session.NewUpdater выше
 	userCleaner := user.NewCleaner(userService, log)
 	stops = append(stops, userCleaner.Stop)
@@ -340,10 +345,10 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 
 	diagramService := diagram.NewService(queries, dbUseCase, broadcastService, imageService, diagram.Config{
 		MaxImageShapes: cfg.Diagram.MaxImageShapes,
-	}, log)
+	}, ctxLog)
 	diagramHandler := handler.NewDiagram(diagramService, permissionService, wsManager, sanitizer, log)
 
-	embedService := embed.NewService(queries, log)
+	embedService := embed.NewService(queries, ctxLog)
 	embedHandler := handler.NewEmbed(embedService, permissionService, log)
 	embedPublicHandler := handler.NewEmbedPublic(diagramService, embedService, log)
 	imageHandler := handler.NewImage(diagramService, imageService, permissionService, embedService, log)

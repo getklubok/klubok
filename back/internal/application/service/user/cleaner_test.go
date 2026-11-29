@@ -9,6 +9,7 @@ import (
 	"go.uber.org/zap"
 
 	"klubok/internal/application/service/user/mocks"
+	"klubok/internal/application/zapctx"
 )
 
 func TestCleaner_cleanup(t *testing.T) {
@@ -33,7 +34,7 @@ func TestCleaner_cleanup(t *testing.T) {
 
 				return &Service{
 					querier: querier,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 					nowFunc: func() time.Time { return testNow },
 				}
 			},
@@ -69,7 +70,7 @@ func TestCleaner_cleanupLoop(t *testing.T) {
 		c := &Cleaner{
 			service: &Service{
 				querier: querier,
-				log:     zap.NewNop(),
+				log:     zapctx.NewLogger(zap.NewNop()),
 				nowFunc: func() time.Time { return testNow },
 			},
 			logger:   zap.NewNop(),

@@ -13,6 +13,7 @@ import (
 	"go.uber.org/zap"
 
 	"klubok/internal/application/service/image/mocks"
+	"klubok/internal/application/zapctx"
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
 	"klubok/internal/provider/storage"
@@ -134,7 +135,7 @@ func TestService_Open(t *testing.T) {
 					OriginalName: name,
 				}, tt.rowErr)
 
-			svc := NewService(querier, store, nil, Config{}, zap.NewNop())
+			svc := NewService(querier, store, nil, Config{}, zapctx.NewLogger(zap.NewNop()))
 
 			got, err := svc.Open(context.Background(), testDiagramID, testImageID, tt.variant)
 

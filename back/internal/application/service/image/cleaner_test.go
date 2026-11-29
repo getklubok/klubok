@@ -11,8 +11,11 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"klubok/internal/application/service/image/mocks"
+	"klubok/internal/application/zapctx"
 	"klubok/internal/provider/storage"
 )
 
@@ -81,7 +84,7 @@ func TestCleaner_Process(t *testing.T) {
 				ImageExistsByBlobHash(mock.Anything, hash).
 				Return(tt.exists, tt.existsErr)
 
-			cleaner := newCleaner(store, querier, newBlobLocker(), nil, zap.NewNop())
+			cleaner := newCleaner(store, querier, newBlobLocker(), nil, zapctx.NewLogger(zap.NewNop()))
 			cleaner.sleep = func(context.Context, time.Duration) {}
 
 			cleaner.process(context.Background(), Blob{Hash: hash, Mime: mimePNG})
@@ -94,14 +97,22 @@ func TestCleaner_Process(t *testing.T) {
 }
 
 func TestCleaner_EnqueueOverflow(t *testing.T) {
-	cleaner := newCleaner(newFakeStorage(), mocks.NewQuerierMock(t), newBlobLocker(), nil, zap.NewNop())
+	observedCore, observedLogs := observer.New(zapcore.InfoLevel)
+	cleaner := newCleaner(newFakeStorage(), mocks.NewQuerierMock(t), newBlobLocker(), nil, zapctx.NewLogger(zap.New(observedCore)))
 	cleaner.queue = make(chan []Blob, 1)
 
-	cleaner.enqueue([]Blob{{Hash: "first", Mime: mimePNG}})
-	cleaner.enqueue([]Blob{{Hash: "second", Mime: mimePNG}})
+	ctx := zapctx.WithFields(context.Background(), zap.String("request_id", "req-1"))
+
+	cleaner.enqueue(ctx, []Blob{{Hash: "first", Mime: mimePNG}})
+	cleaner.enqueue(ctx, []Blob{{Hash: "second", Mime: mimePNG}})
 
 	assert.Len(t, cleaner.queue, 1)
 	assert.Equal(t, "first", (<-cleaner.queue)[0].Hash)
+
+	// request_id из контекста должен попасть в лог переполнения очереди.
+	entries := observedLogs.FilterMessage("Image cleanup queue is full, blobs will leak").All()
+	require.Len(t, entries, 1)
+	assert.Equal(t, "req-1", entries[0].ContextMap()["request_id"])
 }
 
 func TestCleaner_RepeatedDelete(t *testing.T) {
@@ -116,7 +127,7 @@ func TestCleaner_RepeatedDelete(t *testing.T) {
 		ImageExistsByBlobHash(mock.Anything, hash).
 		Return(false, nil)
 
-	cleaner := newCleaner(store, querier, newBlobLocker(), nil, zap.NewNop())
+	cleaner := newCleaner(store, querier, newBlobLocker(), nil, zapctx.NewLogger(zap.NewNop()))
 	cleaner.sleep = func(context.Context, time.Duration) {}
 
 	cleaner.process(context.Background(), Blob{Hash: hash, Mime: mimePNG})
@@ -126,7 +137,7 @@ func TestCleaner_RepeatedDelete(t *testing.T) {
 }
 
 func TestCleaner_StartStop(t *testing.T) {
-	cleaner := newCleaner(newFakeStorage(), mocks.NewQuerierMock(t), newBlobLocker(), nil, zap.NewNop())
+	cleaner := newCleaner(newFakeStorage(), mocks.NewQuerierMock(t), newBlobLocker(), nil, zapctx.NewLogger(zap.NewNop()))
 
 	cleaner.start(context.Background())
 	cleaner.stop()

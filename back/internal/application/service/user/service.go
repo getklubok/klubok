@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	"klubok/internal/application/service/mailer"
+	"klubok/internal/application/zapctx"
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
 	"klubok/internal/domain/faker"
@@ -43,7 +44,7 @@ type Service struct {
 	emailCh        chan<- mailer.EmailTask
 	ipMasker       domain.IPMasker
 
-	log *zap.Logger
+	log zapctx.Logging
 
 	nowFunc        func() time.Time
 	idFunc         func() string
@@ -61,7 +62,7 @@ func NewService(
 	sessionService SessionService,
 	emailCh chan<- mailer.EmailTask,
 	ipMasker domain.IPMasker,
-	log *zap.Logger,
+	log zapctx.Logging,
 ) *Service {
 	return &Service{
 		querier:        querier,
@@ -111,7 +112,7 @@ func (s *Service) Register(ctx context.Context, user domain.User, ip domain.IP) 
 		return domain.User{}, fmt.Errorf("create user: %w", err)
 	}
 
-	s.enqueueEmail(mailer.EmailTask{
+	s.enqueueEmail(ctx, mailer.EmailTask{
 		Recipients: []string{user.Email},
 		Subject:    "Успешная регистрация",
 		Template:   mailer.TemplateRegisterSuccess,
@@ -141,11 +142,11 @@ func (s *Service) Activate(ctx context.Context, userID domain.UserID, code strin
 	}
 
 	if user.ActivateCode == nil {
-		log.Warn("Activate code not found")
+		log.WarnWithContext(ctx, "Activate code not found")
 		return "", domain.ErrUserNotFound
 	}
 	if *user.ActivateCode != code {
-		log.Warn("Invalid activate code")
+		log.WarnWithContext(ctx, "Invalid activate code")
 		return "", domain.ErrUserNotFound
 	}
 
@@ -162,7 +163,7 @@ func (s *Service) Activate(ctx context.Context, userID domain.UserID, code strin
 	}
 
 	if err := s.querier.UserCancelActivateCode(ctx, user.ID.String()); err != nil {
-		log.Error("Failed to cancel activate code", zap.Error(err))
+		log.ErrorWithContext(ctx, "Failed to cancel activate code", zap.Error(err))
 	}
 
 	return cookieID, nil
@@ -179,7 +180,7 @@ func (s *Service) Login(ctx context.Context, email string) error {
 	}
 
 	if user.ActivateCode != nil {
-		log.Warn("User not activated")
+		log.WarnWithContext(ctx, "User not activated")
 		return domain.NewFailedPreconditionError("user not activated") //nolint:wrapcheck // It's ok
 	}
 
@@ -198,11 +199,11 @@ func (s *Service) Login(ctx context.Context, email string) error {
 		return fmt.Errorf("upsert auth code: %w", err)
 	}
 	if rows == 0 {
-		log.Warn("Auth code resend too soon")
+		log.WarnWithContext(ctx, "Auth code resend too soon")
 		return domain.NewTooManyRequestsError("Новый код можно запросить через " + authCodeResendText) //nolint:wrapcheck // It's ok
 	}
 
-	s.enqueueEmail(mailer.EmailTask{
+	s.enqueueEmail(ctx, mailer.EmailTask{
 		Recipients: []string{user.Email},
 		Subject:    "Код авторизации",
 		Template:   mailer.TemplateAuthCode,
@@ -239,7 +240,7 @@ func (s *Service) LoginVerify(ctx context.Context, email string, code string) (c
 	}
 
 	if err := s.querier.AuthCodeDelete(ctx, authCode.ID); err != nil {
-		s.log.Error("Failed to delete auth code", zap.Error(err))
+		s.log.ErrorWithContext(ctx, "Failed to delete auth code", zap.Error(err))
 	}
 
 	return cookieID, nil
@@ -281,7 +282,7 @@ func (s *Service) DevLogin(ctx context.Context, email string) (domain.User, doma
 	}
 
 	if user.ActivateCode != nil {
-		log.Warn("User not activated")
+		log.WarnWithContext(ctx, "User not activated")
 		return domain.User{}, "", domain.NewFailedPreconditionError("user not activated") //nolint:wrapcheck // It's ok
 	}
 
@@ -588,11 +589,11 @@ func randomFakeWord() string {
 	return generators[faker.Number(0, len(generators)-1)]()
 }
 
-func (s *Service) enqueueEmail(task mailer.EmailTask) {
+func (s *Service) enqueueEmail(ctx context.Context, task mailer.EmailTask) {
 	select {
 	case s.emailCh <- task:
 	default:
-		s.log.Warn("Email channel full, dropping email",
+		s.log.WarnWithContext(ctx, "Email channel full, dropping email",
 			zap.String("subject", task.Subject),
 			zap.Strings("recipients", task.Recipients),
 		)

@@ -14,6 +14,7 @@ import (
 
 	"klubok/internal/application/service/mailer"
 	"klubok/internal/application/service/user/mocks"
+	"klubok/internal/application/zapctx"
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
 )
@@ -45,7 +46,7 @@ func TestService_FindByID(t *testing.T) {
 					}, nil)
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: &domain.User{
@@ -67,7 +68,7 @@ func TestService_FindByID(t *testing.T) {
 					Return(sqlc.User{}, sql.ErrNoRows)
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: domain.ErrUserNotFound,
@@ -112,7 +113,7 @@ func TestService_FindByEmail(t *testing.T) {
 					}, nil)
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: &domain.User{
@@ -134,7 +135,7 @@ func TestService_FindByEmail(t *testing.T) {
 					Return(sqlc.User{}, sql.ErrNoRows)
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: domain.ErrUserNotFound,
@@ -179,7 +180,7 @@ func TestService_FindByName(t *testing.T) {
 					}, nil)
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: &domain.User{
@@ -201,7 +202,7 @@ func TestService_FindByName(t *testing.T) {
 					Return(sqlc.User{}, sql.ErrNoRows)
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: domain.ErrUserNotFound,
@@ -254,7 +255,7 @@ func TestService_Update(t *testing.T) {
 					}, nil)
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: domain.User{
@@ -333,7 +334,7 @@ func TestService_Register(t *testing.T) {
 					querier:        q,
 					dbUseCase:      dbUC,
 					emailCh:        emailCh,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-code" },
@@ -368,7 +369,7 @@ func TestService_Register(t *testing.T) {
 
 				return &Service{
 					querier:        q,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-code" },
@@ -399,7 +400,7 @@ func TestService_Register(t *testing.T) {
 				return &Service{
 					querier:        q,
 					dbUseCase:      dbUC,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-code" },
@@ -430,7 +431,7 @@ func TestService_Register(t *testing.T) {
 				return &Service{
 					querier:        q,
 					dbUseCase:      dbUC,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-code" },
@@ -474,7 +475,7 @@ func TestService_Register(t *testing.T) {
 					querier:        q,
 					dbUseCase:      dbUC,
 					emailCh:        emailCh,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-code" },
@@ -524,7 +525,7 @@ func TestService_Register(t *testing.T) {
 					querier:        q,
 					dbUseCase:      dbUC,
 					emailCh:        emailCh,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-code" },
@@ -574,7 +575,7 @@ func TestService_Register(t *testing.T) {
 					querier:        q,
 					dbUseCase:      dbUC,
 					emailCh:        emailCh,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-code" },
@@ -657,7 +658,7 @@ func TestService_Login(t *testing.T) {
 				return &Service{
 					querier:        q,
 					emailCh:        emailCh,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randDigitFunc:  func(l int) string { return "123456" },
@@ -694,7 +695,7 @@ func TestService_Login(t *testing.T) {
 				return &Service{
 					querier:        q,
 					emailCh:        emailCh,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randDigitFunc:  func(l int) string { return "123456" },
@@ -716,7 +717,7 @@ func TestService_Login(t *testing.T) {
 
 				return &Service{
 					querier:        q,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randDigitFunc:  func(l int) string { return "123456" },
@@ -744,7 +745,7 @@ func TestService_Login(t *testing.T) {
 
 				return &Service{
 					querier:        q,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randDigitFunc:  func(l int) string { return "123456" },
@@ -845,7 +846,7 @@ func TestService_LoginVerify(t *testing.T) {
 				return &Service{
 					querier:        q,
 					sessionService: sess,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-cookie-id" },
@@ -867,7 +868,7 @@ func TestService_LoginVerify(t *testing.T) {
 
 				return &Service{
 					querier:        q,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-cookie-id" },
@@ -893,7 +894,7 @@ func TestService_LoginVerify(t *testing.T) {
 
 				return &Service{
 					querier:        q,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-cookie-id" },
@@ -930,7 +931,7 @@ func TestService_LoginVerify(t *testing.T) {
 				return &Service{
 					querier:        q,
 					sessionService: sess,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-cookie-id" },
@@ -990,7 +991,7 @@ func TestService_DevLogin(t *testing.T) {
 				return &Service{
 					querier:        q,
 					sessionService: sess,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-cookie-id" },
@@ -1011,7 +1012,7 @@ func TestService_DevLogin(t *testing.T) {
 
 				return &Service{
 					querier:        q,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-cookie-id" },
@@ -1038,7 +1039,7 @@ func TestService_DevLogin(t *testing.T) {
 
 				return &Service{
 					querier:        q,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-cookie-id" },
@@ -1110,7 +1111,7 @@ func TestService_Activate(t *testing.T) {
 				return &Service{
 					querier:        q,
 					sessionService: sess,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-cookie-id" },
@@ -1132,7 +1133,7 @@ func TestService_Activate(t *testing.T) {
 
 				return &Service{
 					querier:        q,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-cookie-id" },
@@ -1158,7 +1159,7 @@ func TestService_Activate(t *testing.T) {
 
 				return &Service{
 					querier:        q,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-cookie-id" },
@@ -1188,7 +1189,7 @@ func TestService_Activate(t *testing.T) {
 
 				return &Service{
 					querier:        q,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-cookie-id" },
@@ -1220,7 +1221,7 @@ func TestService_Activate(t *testing.T) {
 
 				return &Service{
 					querier:        q,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-cookie-id" },
@@ -1258,7 +1259,7 @@ func TestService_Activate(t *testing.T) {
 				return &Service{
 					querier:        q,
 					sessionService: sess,
-					log:            zap.NewNop(),
+					log:            zapctx.NewLogger(zap.NewNop()),
 					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 					idFunc:         func() string { return "generated-id" },
 					randLetterFunc: func(l int) string { return "generated-cookie-id" },
@@ -1331,7 +1332,7 @@ func newCreateFakeService(t *testing.T, db DBUseCase, sess SessionService) *Serv
 		dbUseCase:      db,
 		sessionService: sess,
 		ipMasker:       domain.IPMasker{},
-		log:            zap.NewNop(),
+		log:            zapctx.NewLogger(zap.NewNop()),
 		idFunc:         func() string { return "user-id" },
 		randLetterFunc: func(l int) string { return "cookie-id" },
 		fakeIDFunc:     func() string { return "fake-id" },
@@ -1364,7 +1365,7 @@ func newCreateFakeRetryService(t *testing.T, db DBUseCase, sess SessionService) 
 		dbUseCase:      db,
 		sessionService: sess,
 		ipMasker:       domain.IPMasker{},
-		log:            zap.NewNop(),
+		log:            zapctx.NewLogger(zap.NewNop()),
 		idFunc:         func() string { return "user-id" },
 		randLetterFunc: func(l int) string { return "cookie-id" },
 		fakeIDFunc:     makeGen("fake-id", "fake-id-2"),

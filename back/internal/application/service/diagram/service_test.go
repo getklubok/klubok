@@ -15,6 +15,7 @@ import (
 	"klubok/internal/application/service/diagram/mocks"
 	"klubok/internal/application/service/image"
 	"klubok/internal/application/websocket"
+	"klubok/internal/application/zapctx"
 	"klubok/internal/db"
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
@@ -83,7 +84,7 @@ func TestService_Create(t *testing.T) {
 
 				return &Service{
 					dbUseCase: dbUC,
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					idFunc:    func() string { return "generated-id" },
 					nowFunc:   func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
@@ -110,7 +111,7 @@ func TestService_Create(t *testing.T) {
 
 				return &Service{
 					dbUseCase: dbUC,
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					idFunc:    func() string { return "generated-id" },
 					nowFunc:   func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
@@ -171,7 +172,7 @@ func TestService_List(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: []domain.Diagram{
@@ -207,7 +208,7 @@ func TestService_List(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: []domain.Diagram{},
@@ -225,7 +226,7 @@ func TestService_List(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: errors.New("find diagrams: db error"),
@@ -268,7 +269,7 @@ func TestService_Delete(t *testing.T) {
 
 				cleaner := mocks.NewBlobCleanerMock(t)
 				cleaner.EXPECT().
-					EnqueueCleanup([]image.Blob{
+					EnqueueCleanup(mock.Anything, []image.Blob{
 						{Hash: "hash-1", Mime: "image/png"},
 						{Hash: "hash-2", Mime: "image/jpeg"},
 					}).
@@ -277,7 +278,7 @@ func TestService_Delete(t *testing.T) {
 				return &Service{
 					dbUseCase:   dbUC,
 					blobCleaner: cleaner,
-					log:         zap.NewNop(),
+					log:         zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 		},
@@ -295,7 +296,7 @@ func TestService_Delete(t *testing.T) {
 				return &Service{
 					dbUseCase:   dbUC,
 					blobCleaner: mocks.NewBlobCleanerMock(t),
-					log:         zap.NewNop(),
+					log:         zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 		},
@@ -313,7 +314,7 @@ func TestService_Delete(t *testing.T) {
 				return &Service{
 					dbUseCase:   dbUC,
 					blobCleaner: mocks.NewBlobCleanerMock(t),
-					log:         zap.NewNop(),
+					log:         zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: errors.New("delete diagram: db error"),
@@ -354,7 +355,7 @@ func TestService_SetTitle(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 		},
@@ -372,7 +373,7 @@ func TestService_SetTitle(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: errors.New("set title diagram: db error"),
@@ -449,7 +450,7 @@ func TestService_Info(t *testing.T) {
 				return &Service{
 					querier: q,
 					cfg:     Config{MaxImageShapes: 10},
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: domain.DiagramInfo{
@@ -528,7 +529,7 @@ func TestService_Info(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: domain.DiagramInfo{
@@ -565,7 +566,7 @@ func TestService_Info(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: domain.ErrDiagramNotFound,
@@ -583,7 +584,7 @@ func TestService_Info(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: errors.New("get diagram: db error"),
@@ -608,7 +609,7 @@ func TestService_Info(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: errors.New("get shapes, connections and comments: get diagram shapes: db error"),
@@ -637,7 +638,7 @@ func TestService_Info(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: errors.New("get shapes, connections and comments: get diagram connections: db error"),
@@ -718,7 +719,7 @@ func TestService_InfoByUser(t *testing.T) {
 				return &Service{
 					querier: q,
 					cfg:     Config{MaxImageShapes: 10},
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: domain.DiagramInfo{
@@ -791,7 +792,7 @@ func TestService_InfoByUser(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: domain.DiagramInfo{
@@ -824,7 +825,7 @@ func TestService_InfoByUser(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: domain.ErrDiagramNotFound,
@@ -843,7 +844,7 @@ func TestService_InfoByUser(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: errors.New("get diagram: db error"),
@@ -870,7 +871,7 @@ func TestService_InfoByUser(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: errors.New("get shapes, connections and comments: get diagram shapes: db error"),
@@ -901,7 +902,7 @@ func TestService_InfoByUser(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: errors.New("get shapes, connections and comments: get diagram connections: db error"),
@@ -979,7 +980,7 @@ func TestService_ShapeUpsert(t *testing.T) {
 				return &Service{
 					querier:   q,
 					wsManager: ws,
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					nowFunc:   func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -1036,7 +1037,7 @@ func TestService_ShapeUpsert(t *testing.T) {
 					querier:   q,
 					wsManager: ws,
 					cfg:       Config{MaxImageShapes: 3},
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					nowFunc:   func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -1077,7 +1078,7 @@ func TestService_ShapeUpsert(t *testing.T) {
 					querier:   q,
 					wsManager: ws,
 					cfg:       Config{MaxImageShapes: 3},
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					nowFunc:   func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -1102,7 +1103,7 @@ func TestService_ShapeUpsert(t *testing.T) {
 				return &Service{
 					querier: q,
 					cfg:     Config{MaxImageShapes: 3},
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: ErrImageLimitExceeded,
@@ -1132,7 +1133,7 @@ func TestService_ShapeUpsert(t *testing.T) {
 					querier:   q,
 					wsManager: ws,
 					cfg:       Config{MaxImageShapes: 3},
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					nowFunc:   func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -1155,7 +1156,7 @@ func TestService_ShapeUpsert(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 					nowFunc: func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -1204,14 +1205,14 @@ func TestService_ShapeDelete(t *testing.T) {
 
 				cleaner := mocks.NewBlobCleanerMock(t)
 				cleaner.EXPECT().
-					EnqueueCleanup([]image.Blob{{Hash: "hash-1", Mime: "image/png"}}).
+					EnqueueCleanup(mock.Anything, []image.Blob{{Hash: "hash-1", Mime: "image/png"}}).
 					Return()
 
 				return &Service{
 					dbUseCase:   dbUC,
 					wsManager:   ws,
 					blobCleaner: cleaner,
-					log:         zap.NewNop(),
+					log:         zapctx.NewLogger(zap.NewNop()),
 					nowFunc:     func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -1238,7 +1239,7 @@ func TestService_ShapeDelete(t *testing.T) {
 					dbUseCase:   dbUC,
 					wsManager:   ws,
 					blobCleaner: mocks.NewBlobCleanerMock(t),
-					log:         zap.NewNop(),
+					log:         zapctx.NewLogger(zap.NewNop()),
 					nowFunc:     func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -1259,7 +1260,7 @@ func TestService_ShapeDelete(t *testing.T) {
 				return &Service{
 					dbUseCase:   dbUC,
 					blobCleaner: mocks.NewBlobCleanerMock(t),
-					log:         zap.NewNop(),
+					log:         zapctx.NewLogger(zap.NewNop()),
 					nowFunc:     func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -1316,7 +1317,7 @@ func TestService_ConnectionUpsert(t *testing.T) {
 				return &Service{
 					querier:   q,
 					wsManager: ws,
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					nowFunc:   func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -1339,7 +1340,7 @@ func TestService_ConnectionUpsert(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 					nowFunc: func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -1396,7 +1397,7 @@ func TestService_ConnectionDelete(t *testing.T) {
 				return &Service{
 					querier:   q,
 					wsManager: ws,
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					nowFunc:   func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -1419,7 +1420,7 @@ func TestService_ConnectionDelete(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 					nowFunc: func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -1486,7 +1487,7 @@ func TestService_CommentCreate(t *testing.T) {
 				return &Service{
 					querier:   q,
 					wsManager: ws,
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					idFunc:    func() string { return "generated-id" },
 					nowFunc:   func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
@@ -1519,7 +1520,7 @@ func TestService_CommentCreate(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 					idFunc:  func() string { return "generated-id" },
 					nowFunc: func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
@@ -1574,7 +1575,7 @@ func TestService_CommentList(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: []domain.DiagramComment{
@@ -1603,7 +1604,7 @@ func TestService_CommentList(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: errors.New("get diagram comments: db error"),
@@ -1660,7 +1661,7 @@ func TestService_CollaboratorUpsert(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 					idFunc:  func() string { return "generated-id" },
 				}
 			},
@@ -1690,7 +1691,7 @@ func TestService_CollaboratorUpsert(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 					idFunc:  func() string { return "generated-id" },
 				}
 			},
@@ -1742,7 +1743,7 @@ func TestService_CollaboratorList(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: []domain.DiagramCollaborator{
@@ -1770,7 +1771,7 @@ func TestService_CollaboratorList(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: errors.New("get diagram collaborators: db error"),
@@ -1812,7 +1813,7 @@ func TestService_CollaboratorDelete(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 		},
@@ -1830,7 +1831,7 @@ func TestService_CollaboratorDelete(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: errors.New("delete diagram collaborator: db error"),
@@ -1874,7 +1875,7 @@ func TestService_OnlineUsers(t *testing.T) {
 
 				return &Service{
 					wsManager: ws,
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: []domain.WebSocketUser{
@@ -1897,7 +1898,7 @@ func TestService_OnlineUsers(t *testing.T) {
 
 				return &Service{
 					wsManager: ws,
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			want: nil,
@@ -2039,7 +2040,7 @@ func TestService_Clone(t *testing.T) {
 				return &Service{
 					querier:   q,
 					dbUseCase: dbUC,
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					idFunc:    func() string { return "generated-id" },
 				}
 			},
@@ -2123,7 +2124,7 @@ func TestService_Clone(t *testing.T) {
 				return &Service{
 					querier:   q,
 					dbUseCase: dbUC,
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					idFunc:    func() string { return "generated-id" },
 				}
 			},
@@ -2149,7 +2150,7 @@ func TestService_Clone(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: errors.New("get source diagram info: diagram not found"),
@@ -2168,7 +2169,7 @@ func TestService_Clone(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: errors.New("get source diagram info: get diagram: db error"),
@@ -2203,7 +2204,7 @@ func TestService_Clone(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: errors.New("get diagram comments: db error"),
@@ -2241,7 +2242,7 @@ func TestService_Clone(t *testing.T) {
 
 				return &Service{
 					querier: q,
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: errors.New("get diagram collaborators: db error"),
@@ -2289,7 +2290,7 @@ func TestService_Clone(t *testing.T) {
 				return &Service{
 					querier:   q,
 					dbUseCase: dbUC,
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					idFunc:    func() string { return "generated-id" },
 				}
 			},
@@ -2395,7 +2396,7 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 				return &Service{
 					dbUseCase: dbUC,
 					wsManager: ws,
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					nowFunc:   func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -2408,7 +2409,7 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 			handler: func(t *testing.T) *Service {
 				t.Helper()
 				return &Service{
-					log: zap.NewNop(),
+					log: zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 		},
@@ -2420,7 +2421,7 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 			handler: func(t *testing.T) *Service {
 				t.Helper()
 				return &Service{
-					log: zap.NewNop(),
+					log: zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 		},
@@ -2473,7 +2474,7 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 				return &Service{
 					dbUseCase: dbUC,
 					wsManager: ws,
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					nowFunc:   func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -2525,7 +2526,7 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 					dbUseCase: dbUC,
 					wsManager: ws,
 					cfg:       Config{MaxImageShapes: 3},
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					nowFunc:   func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -2558,7 +2559,7 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 				return &Service{
 					querier: q,
 					cfg:     Config{MaxImageShapes: 3},
-					log:     zap.NewNop(),
+					log:     zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 			wantErr: ErrImageLimitExceeded,
@@ -2590,7 +2591,7 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 					dbUseCase: dbUC,
 					wsManager: ws,
 					cfg:       Config{MaxImageShapes: 3},
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					nowFunc:   func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -2658,7 +2659,7 @@ func TestService_ConnectionBatchUpsert(t *testing.T) {
 				return &Service{
 					dbUseCase: dbUC,
 					wsManager: ws,
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					nowFunc:   func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -2671,7 +2672,7 @@ func TestService_ConnectionBatchUpsert(t *testing.T) {
 			handler: func(t *testing.T) *Service {
 				t.Helper()
 				return &Service{
-					log: zap.NewNop(),
+					log: zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 		},
@@ -2683,7 +2684,7 @@ func TestService_ConnectionBatchUpsert(t *testing.T) {
 			handler: func(t *testing.T) *Service {
 				t.Helper()
 				return &Service{
-					log: zap.NewNop(),
+					log: zapctx.NewLogger(zap.NewNop()),
 				}
 			},
 		},
@@ -2718,7 +2719,7 @@ func TestService_ConnectionBatchUpsert(t *testing.T) {
 				return &Service{
 					dbUseCase: dbUC,
 					wsManager: ws,
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					nowFunc:   func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
@@ -2890,7 +2891,7 @@ func TestService_Import(t *testing.T) {
 
 				return &Service{
 					dbUseCase: dbUC,
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					idFunc:    seqIDFunc("id"),
 					nowFunc:   func() time.Time { return time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC) },
 				}
@@ -2973,7 +2974,7 @@ func TestService_Import(t *testing.T) {
 
 				return &Service{
 					dbUseCase: dbUC,
-					log:       zap.NewNop(),
+					log:       zapctx.NewLogger(zap.NewNop()),
 					idFunc:    seqIDFunc("id"),
 					nowFunc:   func() time.Time { return time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC) },
 				}

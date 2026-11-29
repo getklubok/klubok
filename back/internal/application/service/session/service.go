@@ -9,6 +9,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"klubok/internal/application/zapctx"
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
 )
@@ -16,10 +17,10 @@ import (
 type Service struct {
 	querier Querier
 
-	log *zap.Logger
+	log zapctx.Logging
 }
 
-func NewService(querier Querier, log *zap.Logger) *Service {
+func NewService(querier Querier, log zapctx.Logging) *Service {
 	return &Service{
 		querier: querier,
 
@@ -39,7 +40,7 @@ func (s *Service) Create(ctx context.Context, session domain.Session) (domain.Se
 	}
 
 	if err := s.querier.UserUpdateLastLoginAt(ctx, session.UserID.String()); err != nil {
-		s.log.Error("Failed to update last login",
+		s.log.ErrorWithContext(ctx, "Failed to update last login",
 			zap.String("user_id", session.UserID.String()),
 			zap.Error(err),
 		)

@@ -7,8 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"go.uber.org/zap"
-
+	"klubok/internal/application/zapctx"
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
 )
@@ -16,14 +15,14 @@ import (
 type Service struct {
 	querier Querier
 
-	log *zap.Logger
+	log zapctx.Logging
 
 	idFunc   func() string
 	nowFunc  func() time.Time
 	randFunc func(l int) string
 }
 
-func NewService(querier Querier, log *zap.Logger) *Service {
+func NewService(querier Querier, log zapctx.Logging) *Service {
 	return &Service{
 		querier: querier,
 

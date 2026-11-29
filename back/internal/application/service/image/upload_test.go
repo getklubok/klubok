@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap"
 
 	"klubok/internal/application/service/image/mocks"
+	"klubok/internal/application/zapctx"
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
 	"klubok/internal/provider/storage"
@@ -135,7 +136,7 @@ func TestService_Upload(t *testing.T) {
 					return sqlc.Image{ID: arg.ID, DiagramID: arg.DiagramID, BlobHash: arg.BlobHash}, nil
 				})
 
-			svc := NewService(querier, store, nil, tt.cfg, zap.NewNop())
+			svc := NewService(querier, store, nil, tt.cfg, zapctx.NewLogger(zap.NewNop()))
 			svc.idFunc = func() string { return "image-id" }
 
 			got, err := svc.Upload(context.Background(), domain.DiagramID("diagram-id"), tt.fileName, bytes.NewReader(file))
@@ -239,7 +240,7 @@ func TestService_Upload_Invalid(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			store := newFakeStorage()
 			querier := mocks.NewQuerierMock(t)
-			svc := NewService(querier, store, nil, tt.cfg, zap.NewNop())
+			svc := NewService(querier, store, nil, tt.cfg, zapctx.NewLogger(zap.NewNop()))
 
 			_, err := svc.Upload(context.Background(), domain.DiagramID("diagram-id"), "image.png", bytes.NewReader(tt.file))
 			require.ErrorIs(t, err, tt.wantErr)
@@ -282,7 +283,7 @@ func TestService_Upload_PutErrors(t *testing.T) {
 				MaxPixels:           testMaxPixels,
 				PreviewMaxSidePx:    20,
 				FullscreenMaxSidePx: 40,
-			}, zap.NewNop())
+			}, zapctx.NewLogger(zap.NewNop()))
 
 			_, err := svc.Upload(context.Background(), domain.DiagramID("diagram-id"), "image.png", bytes.NewReader(file))
 			require.Error(t, err)
@@ -313,7 +314,7 @@ func TestService_Upload_InsertErrorEnqueuesCleanup(t *testing.T) {
 		MaxPixels:           testMaxPixels,
 		PreviewMaxSidePx:    20,
 		FullscreenMaxSidePx: 40,
-	}, zap.NewNop())
+	}, zapctx.NewLogger(zap.NewNop()))
 
 	_, err := svc.Upload(context.Background(), domain.DiagramID("diagram-id"), "image.png", bytes.NewReader(file))
 	require.ErrorIs(t, err, errInsert)

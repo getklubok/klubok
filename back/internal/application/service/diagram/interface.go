@@ -61,7 +61,7 @@ type WebSocketManager interface {
 var _ WebSocketManager = (*websocket.Manager)(nil)
 
 type BlobCleaner interface {
-	EnqueueCleanup(blobs []image.Blob)
+	EnqueueCleanup(ctx context.Context, blobs []image.Blob)
 }
 
 var _ BlobCleaner = (*image.Service)(nil)

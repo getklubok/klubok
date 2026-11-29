@@ -9,6 +9,7 @@ import (
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"go.uber.org/zap"
 
+	"klubok/internal/application/zapctx"
 	"klubok/internal/domain"
 	"klubok/internal/restapi/oas"
 )
@@ -48,11 +49,11 @@ func (s *Security) HandleSessionCookie(ctx context.Context, _ oas.OperationName,
 	session, err := s.getSession(ctx, domain.CookieID(apiKey))
 	if err != nil {
 		if errors.Is(err, domain.ErrSessionNotFound) {
-			s.log.Warn("Session not found")
+			zapctx.Grasp(ctx, s.log).Warn("Session not found")
 			return ctx, errors.New("unauthorized")
 		}
 
-		s.log.Error("Find session", zap.Error(err))
+		zapctx.Grasp(ctx, s.log).Error("Find session", zap.Error(err))
 		return ctx, errors.New("internal server error")
 	}
 

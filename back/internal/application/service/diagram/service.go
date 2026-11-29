@@ -12,6 +12,7 @@ import (
 
 	"klubok/internal/application/service/image"
 	"klubok/internal/application/websocket"
+	"klubok/internal/application/zapctx"
 	"klubok/internal/db"
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
@@ -41,7 +42,7 @@ type Service struct {
 	blobCleaner BlobCleaner
 	cfg         Config
 
-	log *zap.Logger
+	log zapctx.Logging
 
 	idFunc  func() string
 	nowFunc func() time.Time
@@ -53,7 +54,7 @@ func NewService(
 	wsManager WebSocketManager,
 	blobCleaner BlobCleaner,
 	cfg Config,
-	log *zap.Logger,
+	log zapctx.Logging,
 ) *Service {
 	return &Service{
 		querier:     querier,
@@ -100,7 +101,7 @@ func (s *Service) Delete(ctx context.Context, diagramID domain.DiagramID) error 
 		return fmt.Errorf("delete diagram: %w", err)
 	}
 
-	s.enqueueCleanup(blobs)
+	s.enqueueCleanup(ctx, blobs)
 
 	return nil
 }
@@ -186,13 +187,13 @@ func (s *Service) ShapeUpsert(ctx context.Context, userID domain.UserID, diagram
 
 	broadcast := []domain.DiagramShape{shape}
 	if err := s.enrichPreviews(ctx, diagramID, broadcast); err != nil {
-		s.log.Warn("Enrich shape preview",
+		s.log.WarnWithContext(ctx, "Enrich shape preview",
 			zap.String("diagramID", diagramID.String()),
 			zap.Error(err),
 		)
 	}
 
-	s.broadcastShape(userID, diagramID, domain.WebSocketMessageTypeShapeUpserted, broadcast[0])
+	s.broadcastShape(ctx, userID, diagramID, domain.WebSocketMessageTypeShapeUpserted, broadcast[0])
 
 	return nil
 }
@@ -225,7 +226,7 @@ func (s *Service) ShapeBatchUpsert(
 	}
 
 	if err := s.enrichPreviews(ctx, diagramID, shapes); err != nil {
-		s.log.Warn("Enrich shapes previews",
+		s.log.WarnWithContext(ctx, "Enrich shapes previews",
 			zap.String("diagramID", diagramID.String()),
 			zap.Error(err),
 		)
@@ -233,7 +234,7 @@ func (s *Service) ShapeBatchUpsert(
 
 	// Broadcast each shape change
 	for _, shape := range shapes {
-		s.broadcastShape(userID, diagramID, domain.WebSocketMessageTypeShapeUpserted, shape)
+		s.broadcastShape(ctx, userID, diagramID, domain.WebSocketMessageTypeShapeUpserted, shape)
 	}
 
 	return nil
@@ -245,7 +246,7 @@ func (s *Service) ShapeDelete(ctx context.Context, userID domain.UserID, diagram
 		return fmt.Errorf("delete diagram shape: %w", err)
 	}
 
-	s.enqueueCleanup(blobs)
+	s.enqueueCleanup(ctx, blobs)
 
 	msg := websocket.Message{
 		Type:      domain.WebSocketMessageTypeShapeDeleted,
@@ -254,7 +255,7 @@ func (s *Service) ShapeDelete(ctx context.Context, userID domain.UserID, diagram
 		Data:      shapeID,
 	}
 	if err := s.wsManager.BroadcastToDiagram(diagramID, msg, &userID); err != nil {
-		s.log.Warn("Broadcast to diagram",
+		s.log.WarnWithContext(ctx, "Broadcast to diagram",
 			zap.String("diagramID", diagramID.String()),
 			zap.String("userID", userID.String()),
 			zap.Error(err),
@@ -281,7 +282,7 @@ func (s *Service) ConnectionUpsert(ctx context.Context, userID domain.UserID, di
 		Data:      connection,
 	}
 	if err := s.wsManager.BroadcastToDiagram(diagramID, msg, &userID); err != nil {
-		s.log.Warn("Broadcast to diagram",
+		s.log.WarnWithContext(ctx, "Broadcast to diagram",
 			zap.String("diagramID", diagramID.String()),
 			zap.String("userID", userID.String()),
 			zap.Error(err),
@@ -314,7 +315,7 @@ func (s *Service) ConnectionBatchUpsert(
 			Data:      conn,
 		}
 		if err := s.wsManager.BroadcastToDiagram(diagramID, msg, &userID); err != nil {
-			s.log.Warn("Broadcast connection upsert",
+			s.log.WarnWithContext(ctx, "Broadcast connection upsert",
 				zap.String("diagramID", diagramID.String()),
 				zap.String("userID", userID.String()),
 				zap.Error(err),
@@ -342,7 +343,7 @@ func (s *Service) ConnectionDelete(ctx context.Context, userID domain.UserID, di
 		Data:      connection,
 	}
 	if err := s.wsManager.BroadcastToDiagram(diagramID, msg, &userID); err != nil {
-		s.log.Warn("Broadcast to diagram",
+		s.log.WarnWithContext(ctx, "Broadcast to diagram",
 			zap.String("diagramID", diagramID.String()),
 			zap.String("userID", userID.String()),
 			zap.Error(err),
@@ -371,7 +372,7 @@ func (s *Service) CommentCreate(ctx context.Context, userID domain.UserID, comme
 		Data:      comment.DiagramShapeID,
 	}
 	if err := s.wsManager.BroadcastToDiagram(comment.DiagramID, msg, &userID); err != nil {
-		s.log.Warn("Broadcast to diagram",
+		s.log.WarnWithContext(ctx, "Broadcast to diagram",
 			zap.String("diagramID", comment.DiagramID.String()),
 			zap.String("userID", userID.String()),
 			zap.Error(err),
@@ -586,6 +587,7 @@ func (s *Service) Import(ctx context.Context, userID domain.UserID, diagramInfo 
 // broadcastShape рассылает элемент подписчикам диаграммы (кроме автора).
 // Данные уходят в wire-формате DiagramShape из openapi.
 func (s *Service) broadcastShape(
+	ctx context.Context,
 	userID domain.UserID,
 	diagramID domain.DiagramID,
 	msgType domain.WebSocketMessageType,
@@ -593,7 +595,7 @@ func (s *Service) broadcastShape(
 ) {
 	wire, err := shape.Wire()
 	if err != nil {
-		s.log.Warn("Convert shape to wire format",
+		s.log.WarnWithContext(ctx, "Convert shape to wire format",
 			zap.String("diagramID", diagramID.String()),
 			zap.String("shapeID", shape.ID.String()),
 			zap.Error(err),
@@ -608,7 +610,7 @@ func (s *Service) broadcastShape(
 		Data:      wire,
 	}
 	if err := s.wsManager.BroadcastToDiagram(diagramID, msg, &userID); err != nil {
-		s.log.Warn("Broadcast shape upsert",
+		s.log.WarnWithContext(ctx, "Broadcast shape upsert",
 			zap.String("diagramID", diagramID.String()),
 			zap.String("userID", userID.String()),
 			zap.Error(err),
@@ -617,7 +619,7 @@ func (s *Service) broadcastShape(
 }
 
 // enqueueCleanup ставит в очиститель файлы, освободившиеся после коммита транзакции.
-func (s *Service) enqueueCleanup(blobs []db.ImageBlob) {
+func (s *Service) enqueueCleanup(ctx context.Context, blobs []db.ImageBlob) {
 	if len(blobs) == 0 {
 		return
 	}
@@ -627,7 +629,7 @@ func (s *Service) enqueueCleanup(blobs []db.ImageBlob) {
 		cleanup = append(cleanup, image.Blob{Hash: blob.Hash, Mime: blob.Mime})
 	}
 
-	s.blobCleaner.EnqueueCleanup(cleanup)
+	s.blobCleaner.EnqueueCleanup(ctx, cleanup)
 }
 
 // checkImageLimit проверяет, что после применения апсертов количество Image-шейпов

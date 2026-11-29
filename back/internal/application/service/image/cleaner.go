@@ -8,6 +8,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"klubok/internal/application/zapctx"
 	"klubok/internal/provider/storage"
 )
 
@@ -28,7 +29,7 @@ type cleaner struct {
 	querier  Querier
 	locker   *blobLocker
 	advisory *advisoryLocker
-	log      *zap.Logger
+	log      zapctx.Logging
 
 	queue       chan []Blob
 	retryDelays []time.Duration
@@ -38,7 +39,7 @@ type cleaner struct {
 	wg     sync.WaitGroup
 }
 
-func newCleaner(store storage.Storage, querier Querier, locker *blobLocker, advisory *advisoryLocker, log *zap.Logger) *cleaner {
+func newCleaner(store storage.Storage, querier Querier, locker *blobLocker, advisory *advisoryLocker, log zapctx.Logging) *cleaner {
 	return &cleaner{
 		storage:  store,
 		querier:  querier,
@@ -69,7 +70,7 @@ func (c *cleaner) stop() {
 }
 
 // enqueue ставит задачу без блокировки; при переполнении задачи теряются.
-func (c *cleaner) enqueue(blobs []Blob) {
+func (c *cleaner) enqueue(ctx context.Context, blobs []Blob) {
 	if len(blobs) == 0 {
 		return
 	}
@@ -77,7 +78,7 @@ func (c *cleaner) enqueue(blobs []Blob) {
 	select {
 	case c.queue <- blobs:
 	default:
-		c.log.Warn("Image cleanup queue is full, blobs will leak", zap.Int("count", len(blobs)))
+		c.log.WarnWithContext(ctx, "Image cleanup queue is full, blobs will leak", zap.Int("count", len(blobs)))
 	}
 }
 
@@ -105,14 +106,14 @@ func (c *cleaner) process(ctx context.Context, blob Blob) {
 			return
 		}
 
-		c.log.Warn("Failed to delete image blob",
+		c.log.WarnWithContext(ctx, "Failed to delete image blob",
 			zap.String("hash", blob.Hash),
 			zap.Int("attempt", attempt+1),
 			zap.Error(err),
 		)
 
 		if attempt == cleanupAttempts-1 {
-			c.log.Error("Gave up deleting image blob", zap.String("hash", blob.Hash))
+			c.log.ErrorWithContext(ctx, "Gave up deleting image blob", zap.String("hash", blob.Hash))
 
 			return
 		}

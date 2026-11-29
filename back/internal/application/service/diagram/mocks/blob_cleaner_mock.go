@@ -3,6 +3,8 @@
 package mocks
 
 import (
+	context "context"
+
 	image "klubok/internal/application/service/image"
 
 	mock "github.com/stretchr/testify/mock"
@@ -21,9 +23,9 @@ func (_m *BlobCleanerMock) EXPECT() *BlobCleanerMock_Expecter {
 	return &BlobCleanerMock_Expecter{mock: &_m.Mock}
 }
 
-// EnqueueCleanup provides a mock function with given fields: blobs
-func (_m *BlobCleanerMock) EnqueueCleanup(blobs []image.Blob) {
-	_m.Called(blobs)
+// EnqueueCleanup provides a mock function with given fields: ctx, blobs
+func (_m *BlobCleanerMock) EnqueueCleanup(ctx context.Context, blobs []image.Blob) {
+	_m.Called(ctx, blobs)
 }
 
 // BlobCleanerMock_EnqueueCleanup_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'EnqueueCleanup'
@@ -32,14 +34,15 @@ type BlobCleanerMock_EnqueueCleanup_Call struct {
 }
 
 // EnqueueCleanup is a helper method to define mock.On call
+//   - ctx context.Context
 //   - blobs []image.Blob
-func (_e *BlobCleanerMock_Expecter) EnqueueCleanup(blobs interface{}) *BlobCleanerMock_EnqueueCleanup_Call {
-	return &BlobCleanerMock_EnqueueCleanup_Call{Call: _e.mock.On("EnqueueCleanup", blobs)}
+func (_e *BlobCleanerMock_Expecter) EnqueueCleanup(ctx interface{}, blobs interface{}) *BlobCleanerMock_EnqueueCleanup_Call {
+	return &BlobCleanerMock_EnqueueCleanup_Call{Call: _e.mock.On("EnqueueCleanup", ctx, blobs)}
 }
 
-func (_c *BlobCleanerMock_EnqueueCleanup_Call) Run(run func(blobs []image.Blob)) *BlobCleanerMock_EnqueueCleanup_Call {
+func (_c *BlobCleanerMock_EnqueueCleanup_Call) Run(run func(ctx context.Context, blobs []image.Blob)) *BlobCleanerMock_EnqueueCleanup_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].([]image.Blob))
+		run(args[0].(context.Context), args[1].([]image.Blob))
 	})
 	return _c
 }
@@ -49,7 +52,7 @@ func (_c *BlobCleanerMock_EnqueueCleanup_Call) Return() *BlobCleanerMock_Enqueue
 	return _c
 }
 
-func (_c *BlobCleanerMock_EnqueueCleanup_Call) RunAndReturn(run func([]image.Blob)) *BlobCleanerMock_EnqueueCleanup_Call {
+func (_c *BlobCleanerMock_EnqueueCleanup_Call) RunAndReturn(run func(context.Context, []image.Blob)) *BlobCleanerMock_EnqueueCleanup_Call {
 	_c.Run(run)
 	return _c
 }

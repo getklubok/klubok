@@ -4,8 +4,8 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"go.uber.org/zap"
 
+	"klubok/internal/application/zapctx"
 	"klubok/internal/domain"
 	"klubok/internal/provider/storage"
 )
@@ -25,7 +25,7 @@ type Service struct {
 	locker   *blobLocker
 	advisory *advisoryLocker
 	cleaner  *cleaner
-	log      *zap.Logger
+	log      zapctx.Logging
 	cfg      Config
 
 	idFunc func() string
@@ -33,7 +33,7 @@ type Service struct {
 
 // NewService создаёт сервис изображений. advisoryPool включает межрепликаный
 // advisory-лок файлов; nil (одна реплика) оставляет только внутрипроцессный лок.
-func NewService(querier Querier, store storage.Storage, advisoryPool *pgxpool.Pool, cfg Config, log *zap.Logger) *Service {
+func NewService(querier Querier, store storage.Storage, advisoryPool *pgxpool.Pool, cfg Config, log zapctx.Logging) *Service {
 	advisory := newAdvisoryLocker(advisoryPool)
 
 	s := &Service{
@@ -62,6 +62,6 @@ func (s *Service) Stop() {
 }
 
 // EnqueueCleanup ставит в очередь удаление файлов, на которые больше нет ссылок.
-func (s *Service) EnqueueCleanup(blobs []Blob) {
-	s.cleaner.enqueue(blobs)
+func (s *Service) EnqueueCleanup(ctx context.Context, blobs []Blob) {
+	s.cleaner.enqueue(ctx, blobs)
 }

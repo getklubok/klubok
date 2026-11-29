@@ -171,7 +171,7 @@ func (s *Service) save(ctx context.Context, diagramID domain.DiagramID, in uploa
 			OriginalName: in.originalName,
 			Mime:         in.mime,
 		}); err != nil {
-			s.cleaner.enqueue([]Blob{{Hash: in.hash, Mime: in.mime}})
+			s.cleaner.enqueue(ctx, []Blob{{Hash: in.hash, Mime: in.mime}})
 
 			return fmt.Errorf("create image: %w", err)
 		}
@@ -200,7 +200,7 @@ func (s *Service) putFullscreen(ctx context.Context, in uploadData) error {
 	}
 
 	if err != nil {
-		s.cleaner.enqueue([]Blob{{Hash: in.hash, Mime: in.mime}})
+		s.cleaner.enqueue(ctx, []Blob{{Hash: in.hash, Mime: in.mime}})
 
 		return fmt.Errorf("put fullscreen image: %w", err)
 	}
