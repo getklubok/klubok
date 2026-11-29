@@ -3,6 +3,9 @@ node_modules
 # Output
 /dist
 
+# UI-стенд (front/e2e): скриншоты шагов сценариев
+/e2e/artifacts/
+
 # Env
 .env.*
 !.env.*.example

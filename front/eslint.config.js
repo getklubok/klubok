@@ -152,6 +152,15 @@ export default defineConfig(
         },
     },
     {
+        // Сценарии UI-стенда — самостоятельные скрипты: вывод в консоль и
+        // ожидание через new Promise(setTimeout) здесь легальны
+        files: ['e2e/**/*.mjs'],
+        rules: {
+            'no-console': 'off',
+            'no-promise-executor-return': 'off',
+        },
+    },
+    {
         files: ['**/*.svelte', '**/*.svelte.ts', '**/*.svelte.js'],
         languageOptions: {
             parserOptions: {
