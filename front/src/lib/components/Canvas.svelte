@@ -1,12 +1,7 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { get } from 'svelte/store';
-    import {
-        Canvas as FabricCanvas,
-        FabricObject,
-        ActiveSelection as FabricActiveSelection,
-        Group as FabricGroup,
-    } from 'fabric/es';
+    import { Canvas as FabricCanvas, FabricObject, ActiveSelection as FabricActiveSelection } from 'fabric/es';
 
     import Title from './Title.svelte';
     import Toolbar from './Toolbar.svelte';
@@ -107,6 +102,7 @@
         canvas.on('mouse:move', canvasManager.onMouseMove);
         canvas.on('mouse:up', canvasManager.onMouseUp);
         canvas.on('mouse:wheel', canvasManager.onMouseWheel);
+        canvas.on('mouse:dblclick', canvasManager.onDoubleClick);
 
         canvas.on('selection:created', canvasManager.onSelectionCreated);
         canvas.on('selection:updated', canvasManager.onSelectionUpdated);
@@ -115,8 +111,6 @@
         canvas.on('object:added', canvasManager.bringCursorsToFront);
 
         if (hasPermission(diagramInfo?.permission)) {
-            canvas.on('mouse:dblclick', (opt) => textEditorManager.startEditing(opt.target as FabricGroup));
-
             canvas.on('text:editing:exited', (_opt) => textEditorManager.finishEditing());
 
             canvas.on('object:moving', canvasManager.onObjectMoving);

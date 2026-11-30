@@ -21,6 +21,7 @@ import {
     coordinates,
     selectedObject,
     contextMenu,
+    imageViewerUrl,
 } from '../stores';
 import {
     PAGE_GRID_STEP,
@@ -59,6 +60,8 @@ import { controlsManager } from './ControlsManager';
 import { webSocketManager } from './WebSocketManager';
 import { autoSaveService } from './AutoSaveService';
 import { historyManager } from './HistoryManager';
+import { textEditorManager } from './TextEditorManager';
+import { DoubleTapRecognizer } from './DoubleTapRecognizer';
 
 import type { DiagramCollaboratorPermissionEnum, DiagramInfo, ImageUploadResponse, OnlineUser } from '../ApiSpec';
 import { getBoundingBox } from '../utils/getBoundingBox';
@@ -66,7 +69,7 @@ import { isShapeGroup } from '../utils/isShapeGroup';
 import { calcBoxLine, calcBoxText } from '../utils/calcBox';
 import { applyTextHorizontalAlign } from '../utils/textAlign';
 import { alert as showAlert } from '../utils/alert';
-import { api } from '../Api';
+import { api, getImageUrl } from '../Api';
 
 type UserID = string;
 
@@ -143,6 +146,9 @@ export class CanvasManager {
     private longPressTimer: ReturnType<typeof setTimeout> | null = null;
     private longPressStartPoint: ClientPoint | null = null;
 
+    // Даблтап (touch): браузер не синтезирует dblclick по канвасу, жест распознаём сами
+    private readonly doubleTap = new DoubleTapRecognizer();
+
     private remoteCursors: Record<UserID, RemoteCursor> = {};
 
     private pageBorder: FabricObject | null = null;
@@ -188,6 +194,7 @@ export class CanvasManager {
         this.gridLines = [];
         this.currentPage = null;
         this.cancelLongPress();
+        this.doubleTap.reset();
         historyManager.reset();
 
         contextMenu.set({
@@ -271,6 +278,7 @@ export class CanvasManager {
     public setCurrentDrawingMode(mode: DrawingMode) {
         this.currentDrawingMode = mode;
         this.cancelLongPress();
+        this.doubleTap.reset();
         this.applyPanState();
         this.updateCanvasCursor();
     }
@@ -324,13 +332,14 @@ export class CanvasManager {
 
         switch (this.currentDrawingMode) {
             case 'select': {
-                // На тач-устройствах правой кнопки нет — открываем то же меню долгим нажатием
-                if (
-                    isTouchEvent(event) &&
-                    isShapeGroup(options.target) &&
-                    this.deps.hasPermission(this.diagramInfo?.permission)
-                ) {
-                    this.startLongPress(options.target as FabricGroup, getClientPoint(event));
+                if (isTouchEvent(event)) {
+                    const point = getClientPoint(event);
+                    this.doubleTap.down(options.target, point);
+
+                    // На тач-устройствах правой кнопки нет — открываем то же меню долгим нажатием
+                    if (isShapeGroup(options.target) && this.deps.hasPermission(this.diagramInfo?.permission)) {
+                        this.startLongPress(options.target as FabricGroup, point);
+                    }
                 }
                 break;
             }
@@ -367,6 +376,11 @@ export class CanvasManager {
 
         const event = options.e;
 
+        // Сдвиг пальца больше допуска — перетаскивание, а не тап
+        if (isTouchEvent(event)) {
+            this.doubleTap.move(getClientPoint(event));
+        }
+
         if (this.longPressStartPoint) {
             const point = getClientPoint(event);
             const dx = point.x - this.longPressStartPoint.x;
@@ -398,7 +412,8 @@ export class CanvasManager {
         }
     };
 
-    public onMouseUp = () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    public onMouseUp = (options?: any) => {
         if (!this.canvas) return;
 
         this.cancelLongPress();
@@ -415,7 +430,21 @@ export class CanvasManager {
 
         // Обновляем курсоры в зависимости от режима
         this.updateCanvasCursor();
+
+        this.recognizeDoubleTap(options);
     };
+
+    /** Отпущенное касание: второй тап жеста — тот же даблклик, что и мышью. */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    private recognizeDoubleTap(options: any) {
+        const event = options?.e;
+        if (!event || !isTouchEvent(event)) return;
+
+        const target = this.doubleTap.up(getClientPoint(event));
+        if (target) {
+            this.onDoubleClick({ target });
+        }
+    }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     public onMouseWheel = (options: any) => {
@@ -561,12 +590,38 @@ export class CanvasManager {
         this.openContextMenu(options.target as FabricGroup, event.clientX, event.clientY);
     };
 
+    /**
+     * Двойной клик/тап по фигуре: изображение открывается на весь экран (без прав
+     * на редактирование тоже), у остальных фигур запускается редактор текста.
+     */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    public onDoubleClick = (options: any) => {
+        const target = options.target as FabricGroup;
+        if (!isShapeGroup(target)) return;
+
+        if (this.openImageViewer(target)) return;
+
+        if (!this.deps.hasPermission(this.diagramInfo?.permission)) return;
+        textEditorManager.startEditing(target);
+    };
+
+    /** Открывает Image-шейп на весь экран — то же, что «На весь экран» в меню фигуры. */
+    private openImageViewer(group: FabricGroup): boolean {
+        const shape = shapeStoreManager.getById(group.name || '');
+        if (!this.diagramInfo || group.shapeType !== 'image' || !shape || !('img' in shape)) return false;
+
+        imageViewerUrl.set(getImageUrl(this.diagramInfo.id, shape.img, 'full'));
+        return true;
+    }
+
     private startLongPress(target: FabricGroup, point: ClientPoint) {
         this.cancelLongPress();
         this.longPressStartPoint = point;
         this.longPressTimer = setTimeout(() => {
             this.longPressTimer = null;
             this.longPressStartPoint = null;
+            // Удержание до меню — не тап, даблтап из него не складывается
+            this.doubleTap.reset();
             this.openContextMenu(target, point.x, point.y);
         }, LONG_PRESS_MS);
     }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import type { ShapeElement, ConnectionElement } from '../stores';
 import type { DiagramInfo, DiagramShape, DiagramConnection } from '../ApiSpec';
 
@@ -14,6 +14,7 @@ const {
     mockCoordinatesManager,
     mockViewportManager,
     mockHistoryManager,
+    mockTextEditorManager,
 } = vi.hoisted(() => ({
     mockFabricManager: {
         createShape: vi.fn().mockReturnValue({
@@ -102,6 +103,9 @@ const {
         reset: vi.fn(),
         invalidateEntities: vi.fn(),
     },
+    mockTextEditorManager: {
+        startEditing: vi.fn(),
+    },
 }));
 
 vi.mock('./FabricManager', () => ({ fabricManager: mockFabricManager }));
@@ -116,15 +120,18 @@ vi.mock('./AutoSaveService', () => ({ autoSaveService: mockAutoSaveService }));
 vi.mock('./CoordinatesManager', () => ({ coordinatesManager: mockCoordinatesManager }));
 vi.mock('./ViewportManager', () => ({ viewportManager: mockViewportManager }));
 vi.mock('./HistoryManager', () => ({ historyManager: mockHistoryManager }));
+vi.mock('./TextEditorManager', () => ({ textEditorManager: mockTextEditorManager }));
 
 vi.mock('../stores', () => ({
     clearState: vi.fn(),
     coordinates: { set: vi.fn() },
     contextMenu: { set: vi.fn() },
     selectedObject: { set: vi.fn(), update: vi.fn() },
+    imageViewerUrl: { set: vi.fn() },
 }));
 
-import { contextMenu } from '../stores';
+import { contextMenu, imageViewerUrl } from '../stores';
+import { getImageUrl } from '../Api';
 
 import { CanvasManager as CanvasManagerClass, type CanvasManagerDependencies } from './CanvasManager';
 
@@ -1068,6 +1075,199 @@ describe('CanvasManager', () => {
             vi.advanceTimersByTime(500);
 
             expect(contextMenu.set).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('onDoubleClick', () => {
+        const imageGroup = { type: 'group', name: 'img-1', shapeType: 'image' };
+        const textGroup = { type: 'group', name: 's1', shapeType: 'text' };
+        const imageUrl = getImageUrl('d1', 'file-1', 'full');
+
+        /** Ожидает ровно один вызов с заданными аргументами либо ни одного вызова. */
+        function expectCall(fn: unknown, expectedArgs: unknown[] | null) {
+            expect((fn as Mock).mock.calls).toEqual(expectedArgs ? [expectedArgs] : []);
+        }
+
+        beforeEach(() => {
+            mockShapeStoreManager.getById.mockImplementation((id: string) =>
+                id === 'img-1' ? makeShape({ id, type: 'image', img: 'file-1' }) : makeShape({ id }),
+            );
+        });
+
+        it.each([
+            {
+                name: 'изображение с правами открывает просмотр, а не редактор',
+                target: imageGroup,
+                permission: true,
+                opensViewer: true,
+                startsEditing: false,
+            },
+            {
+                name: 'изображение без прав на редактирование открывает просмотр',
+                target: imageGroup,
+                permission: false,
+                opensViewer: true,
+                startsEditing: false,
+            },
+            {
+                name: 'текстовую фигуру с правами отправляет в редактор',
+                target: textGroup,
+                permission: true,
+                opensViewer: false,
+                startsEditing: true,
+            },
+            {
+                name: 'текстовую фигуру без прав не редактирует',
+                target: textGroup,
+                permission: false,
+                opensViewer: false,
+                startsEditing: false,
+            },
+            {
+                name: 'пустое место канваса игнорирует',
+                target: undefined,
+                permission: true,
+                opensViewer: false,
+                startsEditing: false,
+            },
+        ])('$name', ({ target, permission, opensViewer, startsEditing }) => {
+            const manager = new CanvasManagerClass(makeDeps({ hasPermission: vi.fn().mockReturnValue(permission) }));
+            manager.init(makeCanvas());
+            manager.setDiagramInfo(makeDiagramInfo());
+
+            manager.onDoubleClick({ target });
+
+            expectCall(imageViewerUrl.set, opensViewer ? [imageUrl] : null);
+            expectCall(mockTextEditorManager.startEditing, startsEditing ? [target] : null);
+        });
+    });
+
+    describe('даблтап (touch)', () => {
+        const imageGroup = { type: 'group', name: 'img-1', shapeType: 'image', getObjects: () => [{ type: 'rect' }] };
+        const textGroup = { type: 'group', name: 's1', shapeType: 'text', getObjects: () => [{ type: 'rect' }] };
+        const imageUrl = getImageUrl('d1', 'file-1', 'full');
+
+        function touch(type: string, x: number, y: number, target: unknown = imageGroup) {
+            return { e: { type, changedTouches: [{ clientX: x, clientY: y }] }, target };
+        }
+
+        /** Тап: касание и отпускание в одной точке. */
+        function tap(manager: CanvasManagerClass, x = 100, y = 200, target: unknown = imageGroup) {
+            manager.onMouseDown(touch('touchstart', x, y, target));
+            manager.onMouseUp(touch('touchend', x, y, target));
+        }
+
+        /** Два тапа подряд: второй на 100 мс позже первого. */
+        function doubleTap(manager: CanvasManagerClass) {
+            tap(manager);
+            vi.advanceTimersByTime(100);
+            tap(manager);
+        }
+
+        function createManager() {
+            const manager = new CanvasManagerClass(makeDeps());
+            manager.init(makeCanvas());
+            manager.setDiagramInfo(makeDiagramInfo());
+            return manager;
+        }
+
+        beforeEach(() => {
+            vi.useFakeTimers();
+            mockShapeStoreManager.getById.mockImplementation((id: string) =>
+                id === 'img-1' ? makeShape({ id, type: 'image', img: 'file-1' }) : makeShape({ id }),
+            );
+        });
+
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        it('два тапа по изображению открывают просмотр', () => {
+            const manager = createManager();
+
+            doubleTap(manager);
+
+            expect(imageViewerUrl.set).toHaveBeenCalledWith(imageUrl);
+            expect(mockTextEditorManager.startEditing).not.toHaveBeenCalled();
+        });
+
+        it('второй тап с небольшим сдвигом пальца тоже открывает просмотр', () => {
+            const manager = createManager();
+
+            tap(manager);
+            vi.advanceTimersByTime(100);
+            tap(manager, 104, 203);
+
+            expect(imageViewerUrl.set).toHaveBeenCalledWith(imageUrl);
+        });
+
+        it('по текстовой фигуре запускает редактор, как двойной клик мышью', () => {
+            const manager = createManager();
+
+            tap(manager, 100, 200, textGroup);
+            vi.advanceTimersByTime(100);
+            tap(manager, 100, 200, textGroup);
+
+            expect(mockTextEditorManager.startEditing).toHaveBeenCalledWith(textGroup);
+            expect(imageViewerUrl.set).not.toHaveBeenCalled();
+        });
+
+        it.each<[string, (manager: CanvasManagerClass) => void]>([
+            ['один тап', (manager) => tap(manager)],
+            [
+                'палец увели дальше допуска',
+                (manager) => {
+                    manager.onMouseDown(touch('touchstart', 100, 200));
+                    manager.onMouseMove({ e: { type: 'touchmove', changedTouches: [{ clientX: 120, clientY: 200 }] } });
+                    manager.onMouseUp(touch('touchend', 120, 200));
+                    vi.advanceTimersByTime(100);
+                    tap(manager);
+                },
+            ],
+            [
+                'включён режим «Рука»',
+                (manager) => {
+                    manager.setCurrentDrawingMode('pan');
+                    doubleTap(manager);
+                },
+            ],
+            [
+                'между тапами сменился режим',
+                (manager) => {
+                    tap(manager);
+                    manager.setCurrentDrawingMode('select');
+                    tap(manager);
+                },
+            ],
+            [
+                'первое касание удержано до контекстного меню',
+                (manager) => {
+                    manager.onMouseDown(touch('touchstart', 100, 200));
+                    vi.advanceTimersByTime(500);
+                    manager.onMouseUp(touch('touchend', 100, 200));
+                    vi.advanceTimersByTime(100);
+                    tap(manager);
+                },
+            ],
+            [
+                'двойной клик мышью',
+                (manager) => {
+                    for (let click = 0; click < 2; click++) {
+                        manager.onMouseDown({
+                            e: { type: 'mousedown', clientX: 100, clientY: 200 },
+                            target: imageGroup,
+                        });
+                        manager.onMouseUp({ e: { type: 'mouseup', clientX: 100, clientY: 200 }, target: imageGroup });
+                        vi.advanceTimersByTime(100);
+                    }
+                },
+            ],
+        ])('не открывает просмотр: %s', (_name, gesture) => {
+            const manager = createManager();
+
+            gesture(manager);
+
+            expect(imageViewerUrl.set).not.toHaveBeenCalled();
         });
     });
 
