@@ -57,3 +57,8 @@ export FEATURE_DEV_LOGIN_EMAILS="user1@example.com,user2@example.com"
     ```bash
     openspec init --language "Russian (ru-RU)"
     ```
+3. Для проверки UI в реальном браузере поставьте chromium для UI-стенда:
+    ```bash
+    cd front && make browser-install
+    ```
+    Дальше работают `make dev` (стенд) и `make e2e-ui ARGS=<сценарий>` из корня проекта — подробности в [UI-стенде](4-ui-stand.md).

@@ -17,9 +17,19 @@ In repositories indexed by CodeGraph (a `.codegraph/` directory exists at the re
 If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is the user's decision.
 <!-- CODEGRAPH_END -->
 
-<!-- ZCODE_DESKTOP_START -->
-## ZCode Desktop
+<!-- UI_STAND_START -->
+## Dev-серверы и проверка UI
 
-- Если ты менял что-то в ./site, тогда можешь открыть файл ./site/index.html в своем встроенном браузере
-- Dev-серверы (БД + back + front) запускай сам, без моей помощи, скриптом из корня проекта: `make dev` — старт, `make dev-status` — статус, `make dev-stop` — остановка, `make dev-logs ARGS="-f back"` — логи. После запуска приложение доступно в твоем встроенном браузере по адресу: http://localhost:5173
-<!-- ZCODE_DESKTOP_END -->
+Dev-стенд (БД + back + front) поднимай сам из корня: `make dev`, стоп — `make dev-stop`, статус — `make dev-status`, логи — `make dev-logs ARGS="-f back"`. Приложение — http://localhost:5173, подробности — `docs/5-development/4-ui-stand.md`.
+
+Встроенного браузера обычно нет. Есть — открой тот же адрес (после правок в `./site` — `./site/index.html`); нет — проверяй UI настоящим chromium через `front/e2e`: две изолированные cookie-сессии (окно + инкогнито), перехват WS/HTTP-ошибок, скриншоты в `front/e2e/artifacts/` (читаются как изображения).
+
+```bash
+make e2e-ui ARGS=realtime-echo   # готовый сценарий, список — front/e2e/scenarios/
+cd front && bun e2e/scenarios/<свой>.mjs   # свой временный сценарий
+```
+
+- Временный сценарий — в `front/e2e/scenarios/` (каркас — `realtime-echo.mjs`, данные — `createStandData`/`cleanupStandData` из `front/e2e/lib/stand.mjs`), потом удаляй; постоянный — только как регресс, упомяни в `front/e2e/README.md`.
+- chromium нет → `cd front && make browser-install`; playwright ругается на системные библиотеки → `bunx playwright install --with-deps chromium` (нужен root; в NixOS сработает fallback через nix-shell) или путь в `E2E_UI_CHROMIUM`.
+- Стенд пишет напрямую в dev-БД (`docker exec klubok-postgres psql`) — только против локального `make dev`.
+<!-- UI_STAND_END -->

@@ -10,6 +10,11 @@ check: format lint test
 install:
 	@bun install --ignore-scripts
 
+# Браузер для UI-стенда (front/e2e, make e2e-ui из корня): chromium для playwright.
+.PHONY: browser-install
+browser-install:
+	@bunx playwright install chromium
+
 # Обновление зависимостей
 .PHONY: update
 update:

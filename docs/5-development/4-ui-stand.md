@@ -8,7 +8,7 @@
 - Установленные зависимости фронта: `make init` в `front`.
 - Chromium: playwright разрешает его в порядке приоритета:
     1. путь из переменной `E2E_UI_CHROMIUM`;
-    2. собственные браузеры playwright (`cd front && bunx playwright install chromium`);
+    2. собственные браузеры playwright (`cd front && make browser-install`);
     3. chromium через `nix-shell` (запасной вариант для NixOS/WSL2, где playwright-браузерам не хватает системных библиотек).
 
 ## Запуск
