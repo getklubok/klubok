@@ -1685,5 +1685,83 @@ export class ApiSpec<SecurityDataType extends unknown> {
         format: "json",
         ...params,
       }),
+
+    /**
+     * No description
+     *
+     * @tags UserService
+     * @name UserAvatarSet
+     * @summary Set current user avatar.
+     * @request POST:/users/me/avatar
+     * @secure
+     * @response `204` `void` A successful response.
+     * @response `400` `GeneralError`
+     * @response `401` `GeneralError`
+     * @response `413` `GeneralError`
+     * @response `429` `GeneralError`
+     * @response `500` `GeneralError`
+     */
+    userAvatarSet: (
+      data: {
+        /**
+         * PNG or JPEG image.
+         * @format binary
+         */
+        file: File;
+      },
+      params: RequestParams = {},
+    ) =>
+      this.http.request<void, GeneralError>({
+        path: `/users/me/avatar`,
+        method: "POST",
+        body: data,
+        secure: true,
+        type: "multipart/form-data",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags UserService
+     * @name UserAvatarDelete
+     * @summary Delete current user avatar.
+     * @request DELETE:/users/me/avatar
+     * @secure
+     * @response `204` `void` A successful response.
+     * @response `401` `GeneralError`
+     * @response `429` `GeneralError`
+     * @response `500` `GeneralError`
+     */
+    userAvatarDelete: (params: RequestParams = {}) =>
+      this.http.request<void, GeneralError>({
+        path: `/users/me/avatar`,
+        method: "DELETE",
+        secure: true,
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags UserService
+     * @name UserAvatarGet
+     * @summary Get user avatar.
+     * @request GET:/users/{userId}/avatar
+     * @secure
+     * @response `200` `File` JPEG 100x100 avatar.
+     * @response `401` `GeneralError`
+     * @response `404` `GeneralError`
+     * @response `429` `GeneralError`
+     * @response `500` `GeneralError`
+     */
+    userAvatarGet: (userId: Ulid, params: RequestParams = {}) =>
+      this.http.request<Blob, GeneralError>({
+        path: `/users/${userId}/avatar`,
+        method: "GET",
+        secure: true,
+        format: "blob",
+        ...params,
+      }),
   };
 }

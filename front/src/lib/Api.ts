@@ -18,6 +18,13 @@ export function getImageUrl(diagramId: string, imageId: string, variant: 'full' 
     return `${getBaseUrl()}/diagrams/${diagramId}/images/${imageId}/${variant}`;
 }
 
+// Прямая ссылка на аватар: version сбрасывает кэш после загрузки новой аватарки.
+export function getAvatarUrl(userId: string, version = 0) {
+    const url = `${getBaseUrl()}/users/${userId}/avatar`;
+
+    return version > 0 ? `${url}?v=${version}` : url;
+}
+
 const httpClient = new HttpClient({
     baseURL: getBaseUrl(),
     withCredentials: true,

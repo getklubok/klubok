@@ -1043,6 +1043,89 @@ paths:
       tags:
         - UserService
 
+  /users/me/avatar:
+    x-ogen-operation-group: User
+    post:
+      summary: Set current user avatar.
+      operationId: UserAvatarSet
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: PNG or JPEG image.
+              required:
+                - file
+      responses:
+        "204":
+          description: A successful response.
+        "400":
+          $ref: "#/components/responses/StatusBadRequest"
+        "401":
+          $ref: "#/components/responses/StatusUnauthorized"
+        "413":
+          $ref: "#/components/responses/StatusRequestEntityTooLarge"
+        "429":
+          $ref: "#/components/responses/StatusTooManyRequests"
+        "500":
+          $ref: "#/components/responses/StatusInternalServerError"
+      tags:
+        - UserService
+    delete:
+      summary: Delete current user avatar.
+      operationId: UserAvatarDelete
+      responses:
+        "204":
+          description: A successful response.
+        "401":
+          $ref: "#/components/responses/StatusUnauthorized"
+        "429":
+          $ref: "#/components/responses/StatusTooManyRequests"
+        "500":
+          $ref: "#/components/responses/StatusInternalServerError"
+      tags:
+        - UserService
+  /users/{userId}/avatar:
+    x-ogen-operation-group: User
+    get:
+      summary: Get user avatar.
+      operationId: UserAvatarGet
+      parameters:
+        - name: userId
+          description: User ID
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ulid"
+      responses:
+        "200":
+          description: JPEG 100x100 avatar.
+          headers:
+            Cache-Control:
+              description: Caching policy.
+              schema:
+                type: string
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/StatusUnauthorized"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
+        "429":
+          $ref: "#/components/responses/StatusTooManyRequests"
+        "500":
+          $ref: "#/components/responses/StatusInternalServerError"
+      tags:
+        - UserService
+
   /diagrams/{diagramId}/embeds:
     x-ogen-operation-group: Embed
     post:

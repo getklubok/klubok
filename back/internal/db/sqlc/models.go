@@ -19,6 +19,13 @@ type AuthCode struct {
 	CreatedAt time.Time `db:"created_at"`
 }
 
+type Avatar struct {
+	UserID    string    `db:"user_id"`
+	Image     []byte    `db:"image"`
+	CreatedAt time.Time `db:"created_at"`
+	UpdatedAt time.Time `db:"updated_at"`
+}
+
 type Diagram struct {
 	ID        string    `db:"id"`
 	Title     string    `db:"title"`

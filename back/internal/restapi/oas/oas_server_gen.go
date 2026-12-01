@@ -309,6 +309,24 @@ type UserHandler interface {
 	//
 	// POST /users/activate
 	UserActivate(ctx context.Context, req *UserActivateRequest) (UserActivateRes, error)
+	// UserAvatarDelete implements UserAvatarDelete operation.
+	//
+	// Delete current user avatar.
+	//
+	// DELETE /users/me/avatar
+	UserAvatarDelete(ctx context.Context) (UserAvatarDeleteRes, error)
+	// UserAvatarGet implements UserAvatarGet operation.
+	//
+	// Get user avatar.
+	//
+	// GET /users/{userId}/avatar
+	UserAvatarGet(ctx context.Context, params UserAvatarGetParams) (UserAvatarGetRes, error)
+	// UserAvatarSet implements UserAvatarSet operation.
+	//
+	// Set current user avatar.
+	//
+	// POST /users/me/avatar
+	UserAvatarSet(ctx context.Context, req *UserAvatarSetReq) (UserAvatarSetRes, error)
 	// UserDevLogin implements UserDevLogin operation.
 	//
 	// Login as an existing user without email code. Available only when the dev login feature is enabled

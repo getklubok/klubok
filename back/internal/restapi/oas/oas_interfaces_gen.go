@@ -141,6 +141,18 @@ type UserActivateRes interface {
 	userActivateRes()
 }
 
+type UserAvatarDeleteRes interface {
+	userAvatarDeleteRes()
+}
+
+type UserAvatarGetRes interface {
+	userAvatarGetRes()
+}
+
+type UserAvatarSetRes interface {
+	userAvatarSetRes()
+}
+
 type UserDevLoginRes interface {
 	userDevLoginRes()
 }

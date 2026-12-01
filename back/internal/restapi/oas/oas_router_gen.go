@@ -44,16 +44,19 @@ var (
 	rn50AllowedHeaders = map[string]string{
 		"POST": "Content-Type",
 	}
-	rn52AllowedHeaders = map[string]string{
-		"POST": "Content-Type",
-	}
-	rn54AllowedHeaders = map[string]string{
-		"POST": "Content-Type",
-	}
 	rn55AllowedHeaders = map[string]string{
 		"POST": "Content-Type",
 	}
-	rn59AllowedHeaders = map[string]string{
+	rn57AllowedHeaders = map[string]string{
+		"POST": "Content-Type",
+	}
+	rn58AllowedHeaders = map[string]string{
+		"POST": "Content-Type",
+	}
+	rn52AllowedHeaders = map[string]string{
+		"POST": "Content-Type",
+	}
+	rn62AllowedHeaders = map[string]string{
 		"POST": "Content-Type",
 	}
 )
@@ -1143,7 +1146,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 				switch elem[0] {
 				case 'a': // Prefix: "activate"
-
+					origElem := elem
 					if l := len("activate"); len(elem) >= l && elem[0:l] == "activate" {
 						elem = elem[l:]
 					} else {
@@ -1167,8 +1170,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 
+					elem = origElem
 				case 'd': // Prefix: "dev-login"
-
+					origElem := elem
 					if l := len("dev-login"); len(elem) >= l && elem[0:l] == "dev-login" {
 						elem = elem[l:]
 					} else {
@@ -1183,7 +1187,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 						default:
 							s.notAllowed(w, r, notAllowedParams{
 								allowedMethods: "POST",
-								allowedHeaders: rn52AllowedHeaders,
+								allowedHeaders: rn55AllowedHeaders,
 								acceptPost:     "application/json",
 								acceptPatch:    "",
 							})
@@ -1192,8 +1196,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 
+					elem = origElem
 				case 'f': // Prefix: "fake"
-
+					origElem := elem
 					if l := len("fake"); len(elem) >= l && elem[0:l] == "fake" {
 						elem = elem[l:]
 					} else {
@@ -1217,8 +1222,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 
+					elem = origElem
 				case 'l': // Prefix: "log"
-
+					origElem := elem
 					if l := len("log"); len(elem) >= l && elem[0:l] == "log" {
 						elem = elem[l:]
 					} else {
@@ -1244,7 +1250,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 							default:
 								s.notAllowed(w, r, notAllowedParams{
 									allowedMethods: "POST",
-									allowedHeaders: rn54AllowedHeaders,
+									allowedHeaders: rn57AllowedHeaders,
 									acceptPost:     "application/json",
 									acceptPatch:    "",
 								})
@@ -1269,7 +1275,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 								default:
 									s.notAllowed(w, r, notAllowedParams{
 										allowedMethods: "POST",
-										allowedHeaders: rn55AllowedHeaders,
+										allowedHeaders: rn58AllowedHeaders,
 										acceptPost:     "application/json",
 										acceptPatch:    "",
 									})
@@ -1307,8 +1313,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 					}
 
+					elem = origElem
 				case 'm': // Prefix: "me"
-
+					origElem := elem
 					if l := len("me"); len(elem) >= l && elem[0:l] == "me" {
 						elem = elem[l:]
 					} else {
@@ -1316,7 +1323,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					}
 
 					if len(elem) == 0 {
-						// Leaf node.
 						switch r.Method {
 						case "GET":
 							s.handleUserMeRequest([0]string{}, elemIsEscaped, w, r)
@@ -1331,9 +1337,39 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 						return
 					}
+					switch elem[0] {
+					case '/': // Prefix: "/avatar"
 
+						if l := len("/avatar"); len(elem) >= l && elem[0:l] == "/avatar" {
+							elem = elem[l:]
+						} else {
+							break
+						}
+
+						if len(elem) == 0 {
+							// Leaf node.
+							switch r.Method {
+							case "DELETE":
+								s.handleUserAvatarDeleteRequest([0]string{}, elemIsEscaped, w, r)
+							case "POST":
+								s.handleUserAvatarSetRequest([0]string{}, elemIsEscaped, w, r)
+							default:
+								s.notAllowed(w, r, notAllowedParams{
+									allowedMethods: "DELETE,POST",
+									allowedHeaders: rn52AllowedHeaders,
+									acceptPost:     "multipart/form-data",
+									acceptPatch:    "",
+								})
+							}
+
+							return
+						}
+
+					}
+
+					elem = origElem
 				case 'r': // Prefix: "register"
-
+					origElem := elem
 					if l := len("register"); len(elem) >= l && elem[0:l] == "register" {
 						elem = elem[l:]
 					} else {
@@ -1348,8 +1384,50 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 						default:
 							s.notAllowed(w, r, notAllowedParams{
 								allowedMethods: "POST",
-								allowedHeaders: rn59AllowedHeaders,
+								allowedHeaders: rn62AllowedHeaders,
 								acceptPost:     "application/json",
+								acceptPatch:    "",
+							})
+						}
+
+						return
+					}
+
+					elem = origElem
+				}
+				// Param: "userId"
+				// Match until "/"
+				idx := strings.IndexByte(elem, '/')
+				if idx < 0 {
+					idx = len(elem)
+				}
+				args[0] = elem[:idx]
+				elem = elem[idx:]
+
+				if len(elem) == 0 {
+					break
+				}
+				switch elem[0] {
+				case '/': // Prefix: "/avatar"
+
+					if l := len("/avatar"); len(elem) >= l && elem[0:l] == "/avatar" {
+						elem = elem[l:]
+					} else {
+						break
+					}
+
+					if len(elem) == 0 {
+						// Leaf node.
+						switch r.Method {
+						case "GET":
+							s.handleUserAvatarGetRequest([1]string{
+								args[0],
+							}, elemIsEscaped, w, r)
+						default:
+							s.notAllowed(w, r, notAllowedParams{
+								allowedMethods: "GET",
+								allowedHeaders: nil,
+								acceptPost:     "",
 								acceptPatch:    "",
 							})
 						}
@@ -2473,7 +2551,7 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 				}
 				switch elem[0] {
 				case 'a': // Prefix: "activate"
-
+					origElem := elem
 					if l := len("activate"); len(elem) >= l && elem[0:l] == "activate" {
 						elem = elem[l:]
 					} else {
@@ -2497,8 +2575,9 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 						}
 					}
 
+					elem = origElem
 				case 'd': // Prefix: "dev-login"
-
+					origElem := elem
 					if l := len("dev-login"); len(elem) >= l && elem[0:l] == "dev-login" {
 						elem = elem[l:]
 					} else {
@@ -2522,8 +2601,9 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 						}
 					}
 
+					elem = origElem
 				case 'f': // Prefix: "fake"
-
+					origElem := elem
 					if l := len("fake"); len(elem) >= l && elem[0:l] == "fake" {
 						elem = elem[l:]
 					} else {
@@ -2547,8 +2627,9 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 						}
 					}
 
+					elem = origElem
 				case 'l': // Prefix: "log"
-
+					origElem := elem
 					if l := len("log"); len(elem) >= l && elem[0:l] == "log" {
 						elem = elem[l:]
 					} else {
@@ -2637,8 +2718,9 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 
 					}
 
+					elem = origElem
 				case 'm': // Prefix: "me"
-
+					origElem := elem
 					if l := len("me"); len(elem) >= l && elem[0:l] == "me" {
 						elem = elem[l:]
 					} else {
@@ -2646,7 +2728,6 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 					}
 
 					if len(elem) == 0 {
-						// Leaf node.
 						switch method {
 						case "GET":
 							r.name = UserMeOperation
@@ -2661,9 +2742,46 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 							return
 						}
 					}
+					switch elem[0] {
+					case '/': // Prefix: "/avatar"
 
+						if l := len("/avatar"); len(elem) >= l && elem[0:l] == "/avatar" {
+							elem = elem[l:]
+						} else {
+							break
+						}
+
+						if len(elem) == 0 {
+							// Leaf node.
+							switch method {
+							case "DELETE":
+								r.name = UserAvatarDeleteOperation
+								r.summary = "Delete current user avatar."
+								r.operationID = "UserAvatarDelete"
+								r.operationGroup = "User"
+								r.pathPattern = "/users/me/avatar"
+								r.args = args
+								r.count = 0
+								return r, true
+							case "POST":
+								r.name = UserAvatarSetOperation
+								r.summary = "Set current user avatar."
+								r.operationID = "UserAvatarSet"
+								r.operationGroup = "User"
+								r.pathPattern = "/users/me/avatar"
+								r.args = args
+								r.count = 0
+								return r, true
+							default:
+								return
+							}
+						}
+
+					}
+
+					elem = origElem
 				case 'r': // Prefix: "register"
-
+					origElem := elem
 					if l := len("register"); len(elem) >= l && elem[0:l] == "register" {
 						elem = elem[l:]
 					} else {
@@ -2681,6 +2799,46 @@ func (s *Server) FindPath(method string, u *url.URL) (r Route, _ bool) {
 							r.pathPattern = "/users/register"
 							r.args = args
 							r.count = 0
+							return r, true
+						default:
+							return
+						}
+					}
+
+					elem = origElem
+				}
+				// Param: "userId"
+				// Match until "/"
+				idx := strings.IndexByte(elem, '/')
+				if idx < 0 {
+					idx = len(elem)
+				}
+				args[0] = elem[:idx]
+				elem = elem[idx:]
+
+				if len(elem) == 0 {
+					break
+				}
+				switch elem[0] {
+				case '/': // Prefix: "/avatar"
+
+					if l := len("/avatar"); len(elem) >= l && elem[0:l] == "/avatar" {
+						elem = elem[l:]
+					} else {
+						break
+					}
+
+					if len(elem) == 0 {
+						// Leaf node.
+						switch method {
+						case "GET":
+							r.name = UserAvatarGetOperation
+							r.summary = "Get user avatar."
+							r.operationID = "UserAvatarGet"
+							r.operationGroup = "User"
+							r.pathPattern = "/users/{userId}/avatar"
+							r.args = args
+							r.count = 1
 							return r, true
 						default:
 							return

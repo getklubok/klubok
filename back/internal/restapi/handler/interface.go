@@ -154,3 +154,11 @@ type ImageService interface {
 }
 
 var _ ImageService = (*image.Service)(nil)
+
+type AvatarService interface {
+	Set(ctx context.Context, userID domain.UserID, body io.Reader) error
+	Get(ctx context.Context, userID domain.UserID) ([]byte, error)
+	Delete(ctx context.Context, userID domain.UserID) error
+}
+
+var _ AvatarService = (*image.AvatarService)(nil)

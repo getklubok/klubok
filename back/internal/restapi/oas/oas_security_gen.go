@@ -60,6 +60,9 @@ var operationRolesSessionCookie = map[string][]string{
 	ShapeBatchUpsertOperation:      []string{},
 	ShapeDeleteOperation:           []string{},
 	ShapeUpsertOperation:           []string{},
+	UserAvatarDeleteOperation:      []string{},
+	UserAvatarGetOperation:         []string{},
+	UserAvatarSetOperation:         []string{},
 	UserLogoutOperation:            []string{},
 	UserMeOperation:                []string{},
 }

@@ -153,6 +153,9 @@ export const canRedo = writable<boolean>(false);
 // Store для текущего пользователя
 export const currentUser = writable<UserMeResponse | null>(null);
 
+// Счётчик для сброса кэша аватарок после загрузки/удаления
+export const avatarVersion = writable<number>(0);
+
 // Store для онлайн пользователей
 export const onlineUsers = writable<OnlineUser[]>([]);
 

@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,8 +11,10 @@ import (
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
+	"klubok/internal/application/service/image"
 	"klubok/internal/domain"
 	"klubok/internal/restapi/handler/mocks"
 	"klubok/internal/restapi/oas"
@@ -1239,4 +1242,246 @@ func TestUser_AuthEmailDisabled(t *testing.T) {
 		assert.NoError(t, err)
 		assert.Equal(t, &oas.UserLoginVerifyForbidden{Message: forbidden}, got)
 	})
+}
+
+func TestUser_UserAvatarSet(t *testing.T) {
+	tests := []struct {
+		name    string
+		req     *oas.UserAvatarSetReq
+		ctx     func() context.Context
+		handler func(t *testing.T) *User
+		want    oas.UserAvatarSetRes
+	}{
+		{
+			name: "Success",
+			req:  &oas.UserAvatarSetReq{File: oasFile("avatar.png", "png bytes")},
+			ctx:  claimsContext,
+			handler: func(t *testing.T) *User {
+				t.Helper()
+
+				avatarSvc := mocks.NewAvatarServiceMock(t)
+				avatarSvc.EXPECT().
+					Set(mock.Anything, domain.UserID("user-1"), mock.Anything).
+					Return(nil)
+
+				return &User{avatarService: avatarSvc, log: zap.NewNop()}
+			},
+			want: &oas.UserAvatarSetNoContent{},
+		},
+		{
+			name: "Unauthorized",
+			req:  &oas.UserAvatarSetReq{File: oasFile("avatar.png", "png bytes")},
+			ctx:  context.Background,
+			handler: func(t *testing.T) *User {
+				t.Helper()
+
+				return &User{log: zap.NewNop()}
+			},
+			want: &oas.UserAvatarSetUnauthorized{},
+		},
+		{
+			name: "Empty file",
+			req:  &oas.UserAvatarSetReq{},
+			ctx:  claimsContext,
+			handler: func(t *testing.T) *User {
+				t.Helper()
+
+				return &User{log: zap.NewNop()}
+			},
+			want: &oas.UserAvatarSetBadRequest{},
+		},
+		{
+			name: "File too large",
+			req:  &oas.UserAvatarSetReq{File: oasFile("avatar.png", "png bytes")},
+			ctx:  claimsContext,
+			handler: func(t *testing.T) *User {
+				t.Helper()
+
+				avatarSvc := mocks.NewAvatarServiceMock(t)
+				avatarSvc.EXPECT().
+					Set(mock.Anything, domain.UserID("user-1"), mock.Anything).
+					Return(image.ErrFileTooLarge)
+
+				return &User{avatarService: avatarSvc, log: zap.NewNop()}
+			},
+			want: &oas.UserAvatarSetRequestEntityTooLarge{},
+		},
+		{
+			name: "Invalid image",
+			req:  &oas.UserAvatarSetReq{File: oasFile("avatar.png", "png bytes")},
+			ctx:  claimsContext,
+			handler: func(t *testing.T) *User {
+				t.Helper()
+
+				avatarSvc := mocks.NewAvatarServiceMock(t)
+				avatarSvc.EXPECT().
+					Set(mock.Anything, domain.UserID("user-1"), mock.Anything).
+					Return(image.ErrInvalidImage)
+
+				return &User{avatarService: avatarSvc, log: zap.NewNop()}
+			},
+			want: &oas.UserAvatarSetBadRequest{},
+		},
+		{
+			name: "Service error",
+			req:  &oas.UserAvatarSetReq{File: oasFile("avatar.png", "png bytes")},
+			ctx:  claimsContext,
+			handler: func(t *testing.T) *User {
+				t.Helper()
+
+				avatarSvc := mocks.NewAvatarServiceMock(t)
+				avatarSvc.EXPECT().
+					Set(mock.Anything, domain.UserID("user-1"), mock.Anything).
+					Return(errServiceFailed)
+
+				return &User{avatarService: avatarSvc, log: zap.NewNop()}
+			},
+			want: &oas.UserAvatarSetInternalServerError{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.handler(t).UserAvatarSet(tt.ctx(), tt.req)
+			assert.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestUser_UserAvatarDelete(t *testing.T) {
+	tests := []struct {
+		name    string
+		ctx     func() context.Context
+		handler func(t *testing.T) *User
+		want    oas.UserAvatarDeleteRes
+	}{
+		{
+			name: "Success",
+			ctx:  claimsContext,
+			handler: func(t *testing.T) *User {
+				t.Helper()
+
+				avatarSvc := mocks.NewAvatarServiceMock(t)
+				avatarSvc.EXPECT().
+					Delete(mock.Anything, domain.UserID("user-1")).
+					Return(nil)
+
+				return &User{avatarService: avatarSvc, log: zap.NewNop()}
+			},
+			want: &oas.UserAvatarDeleteNoContent{},
+		},
+		{
+			name: "Unauthorized",
+			ctx:  context.Background,
+			handler: func(t *testing.T) *User {
+				t.Helper()
+
+				return &User{log: zap.NewNop()}
+			},
+			want: &oas.UserAvatarDeleteUnauthorized{},
+		},
+		{
+			name: "Service error",
+			ctx:  claimsContext,
+			handler: func(t *testing.T) *User {
+				t.Helper()
+
+				avatarSvc := mocks.NewAvatarServiceMock(t)
+				avatarSvc.EXPECT().
+					Delete(mock.Anything, domain.UserID("user-1")).
+					Return(errServiceFailed)
+
+				return &User{avatarService: avatarSvc, log: zap.NewNop()}
+			},
+			want: &oas.UserAvatarDeleteInternalServerError{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.handler(t).UserAvatarDelete(tt.ctx())
+			assert.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestUser_UserAvatarGet(t *testing.T) {
+	const cacheControl = "private, max-age=60"
+
+	tests := []struct {
+		name     string
+		params   oas.UserAvatarGetParams
+		handler  func(t *testing.T) *User
+		want     oas.UserAvatarGetRes
+		wantData []byte
+	}{
+		{
+			name:   "Success",
+			params: oas.UserAvatarGetParams{UserId: oas.Ulid("user-1")},
+			handler: func(t *testing.T) *User {
+				t.Helper()
+
+				avatarSvc := mocks.NewAvatarServiceMock(t)
+				avatarSvc.EXPECT().
+					Get(mock.Anything, domain.UserID("user-1")).
+					Return([]byte("jpeg bytes"), nil)
+
+				return &User{avatarService: avatarSvc, log: zap.NewNop()}
+			},
+			wantData: []byte("jpeg bytes"),
+		},
+		{
+			name:   "Not found",
+			params: oas.UserAvatarGetParams{UserId: oas.Ulid("user-1")},
+			handler: func(t *testing.T) *User {
+				t.Helper()
+
+				avatarSvc := mocks.NewAvatarServiceMock(t)
+				avatarSvc.EXPECT().
+					Get(mock.Anything, domain.UserID("user-1")).
+					Return(nil, domain.ErrAvatarNotFound)
+
+				return &User{avatarService: avatarSvc, log: zap.NewNop()}
+			},
+			want: &oas.UserAvatarGetNotFound{},
+		},
+		{
+			name:   "Service error",
+			params: oas.UserAvatarGetParams{UserId: oas.Ulid("user-1")},
+			handler: func(t *testing.T) *User {
+				t.Helper()
+
+				avatarSvc := mocks.NewAvatarServiceMock(t)
+				avatarSvc.EXPECT().
+					Get(mock.Anything, domain.UserID("user-1")).
+					Return(nil, errServiceFailed)
+
+				return &User{avatarService: avatarSvc, log: zap.NewNop()}
+			},
+			want: &oas.UserAvatarGetInternalServerError{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.handler(t).UserAvatarGet(context.Background(), tt.params)
+			assert.NoError(t, err)
+
+			if tt.wantData != nil {
+				headers, ok := got.(*oas.UserAvatarGetOKHeaders)
+				require.True(t, ok)
+				assert.Equal(t, oas.NewOptString(cacheControl), headers.CacheControl)
+
+				data, readErr := io.ReadAll(headers.Response.Data)
+				require.NoError(t, readErr)
+				assert.Equal(t, tt.wantData, data)
+
+				return
+			}
+
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }

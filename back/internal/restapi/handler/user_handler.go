@@ -1,12 +1,14 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
 
 	"go.uber.org/zap"
 
+	"klubok/internal/application/service/image"
 	"klubok/internal/application/zapctx"
 	"klubok/internal/domain"
 	"klubok/internal/restapi/oas"
@@ -27,6 +29,7 @@ type User struct {
 	cfg UserConfig
 
 	userService    UserService
+	avatarService  AvatarService
 	cookieService  CookieService
 	sessionService SessionService
 	captchaService CaptchaService
@@ -38,6 +41,7 @@ type User struct {
 func NewUser(
 	cfg UserConfig,
 	userService UserService,
+	avatarService AvatarService,
 	cookieService CookieService,
 	sessionService SessionService,
 	captchaService CaptchaService,
@@ -48,6 +52,7 @@ func NewUser(
 		cfg: cfg,
 
 		userService:    userService,
+		avatarService:  avatarService,
 		cookieService:  cookieService,
 		sessionService: sessionService,
 		captchaService: captchaService,
@@ -401,6 +406,102 @@ func (h *User) UserMe(ctx context.Context) (oas.UserMeRes, error) { //nolint:unp
 	}
 
 	return meResponseFromDomain(*user), nil
+}
+
+// Set current user avatar.
+//
+// POST /users/me/avatar.
+func (h *User) UserAvatarSet(ctx context.Context, req *oas.UserAvatarSetReq) (oas.UserAvatarSetRes, error) { //nolint:unparam // It's ok
+	claims, err := domain.ClaimsFromContext(ctx)
+	if err != nil {
+		zapctx.Grasp(ctx, h.log).Error("Get claims from context",
+			zap.Error(err),
+		)
+		return &oas.UserAvatarSetUnauthorized{}, nil
+	}
+
+	log := zapctx.Grasp(ctx, h.log).With(
+		zap.String("user_id", claims.UserID.String()),
+	)
+
+	if req.File.File == nil {
+		log.Warn("Avatar file is empty")
+
+		return &oas.UserAvatarSetBadRequest{}, nil
+	}
+
+	if err := h.avatarService.Set(ctx, claims.UserID, req.File.File); err != nil {
+		switch {
+		case errors.Is(err, image.ErrFileTooLarge):
+			log.Warn("Avatar file too large", zap.Error(err))
+
+			return &oas.UserAvatarSetRequestEntityTooLarge{}, nil
+		case errors.Is(err, image.ErrInvalidImage):
+			log.Warn("Invalid avatar image", zap.Error(err))
+
+			return &oas.UserAvatarSetBadRequest{}, nil
+		default:
+			log.Error("Set avatar", zap.Error(err))
+
+			return &oas.UserAvatarSetInternalServerError{}, nil
+		}
+	}
+
+	return &oas.UserAvatarSetNoContent{}, nil
+}
+
+// Delete current user avatar.
+//
+// DELETE /users/me/avatar.
+func (h *User) UserAvatarDelete(ctx context.Context) (oas.UserAvatarDeleteRes, error) { //nolint:unparam // It's ok
+	claims, err := domain.ClaimsFromContext(ctx)
+	if err != nil {
+		zapctx.Grasp(ctx, h.log).Error("Get claims from context",
+			zap.Error(err),
+		)
+		return &oas.UserAvatarDeleteUnauthorized{}, nil
+	}
+
+	log := zapctx.Grasp(ctx, h.log).With(
+		zap.String("user_id", claims.UserID.String()),
+	)
+
+	if err := h.avatarService.Delete(ctx, claims.UserID); err != nil {
+		log.Error("Delete avatar", zap.Error(err))
+
+		return &oas.UserAvatarDeleteInternalServerError{}, nil
+	}
+
+	return &oas.UserAvatarDeleteNoContent{}, nil
+}
+
+// Get user avatar.
+//
+// GET /users/{userId}/avatar.
+func (h *User) UserAvatarGet(ctx context.Context, params oas.UserAvatarGetParams) (oas.UserAvatarGetRes, error) { //nolint:unparam // It's ok
+	userID := domain.UserID(params.UserId)
+
+	log := zapctx.Grasp(ctx, h.log).With(
+		zap.String("user_id", userID.String()),
+	)
+
+	avatar, err := h.avatarService.Get(ctx, userID)
+	if err != nil {
+		if errors.Is(err, domain.ErrAvatarNotFound) {
+			log.Warn("Avatar not found")
+
+			return &oas.UserAvatarGetNotFound{}, nil
+		}
+
+		log.Error("Get avatar", zap.Error(err))
+
+		return &oas.UserAvatarGetInternalServerError{}, nil
+	}
+
+	return &oas.UserAvatarGetOKHeaders{
+		CacheControl: oas.NewOptString("private, max-age=60"),
+		Response:     oas.UserAvatarGetOK{Data: bytes.NewReader(avatar)},
+	}, nil
 }
 
 // Logout current user.

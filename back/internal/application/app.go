@@ -204,6 +204,11 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 	imageService.Start(ctx)
 	stops = append(stops, imageService.Stop)
 
+	avatarService := image.NewAvatarService(queries, image.AvatarConfig{
+		MaxFileSizeBytes: cfg.Images.MaxFileSizeBytes,
+		MaxPixels:        cfg.Images.MaxPixels,
+	})
+
 	var emailCh chan mailer.EmailTask
 	if cfg.Feature.Auth.Email.Enabled {
 		emailClient, err := mail.NewClient(
@@ -370,6 +375,7 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 			AllowedEmailDomainsSuffixes: cfg.Feature.AllowedEmailDomains.AllowedSuffixes,
 		},
 		userService,
+		avatarService,
 		cookieService,
 		sessionService,
 		captchaService,

@@ -11,9 +11,9 @@
         faQuestionCircle,
     } from '@fortawesome/free-solid-svg-icons';
 
-    import { coordinates, diagramTitle, diagramPermission, syncStatus, onlineUsers } from '../stores';
+    import { avatarVersion, coordinates, diagramTitle, diagramPermission, syncStatus, onlineUsers } from '../stores';
 
-    import Avatar from './Avatar.svelte';
+    import UserAvatar from './UserAvatar.svelte';
     import HelpModal from './HelpModal.svelte';
     import PermissionBadge from './PermissionBadge.svelte';
 
@@ -112,8 +112,13 @@
         <div class="statusbar-item">|</div>
         <div class="statusbar-item">
             <div class="online-users">
-                {#each $onlineUsers as user, index (index)}
-                    <Avatar {user} {index} />
+                {#each $onlineUsers as user, index (user.id)}
+                    <UserAvatar
+                        id={user.id}
+                        name={user.userName}
+                        marginLeft={index === 0 ? 0 : -15}
+                        version={$avatarVersion}
+                    />
                 {/each}
             </div>
         </div>
@@ -170,7 +175,7 @@
         align-items: center;
     }
 
-    /* ./Avatar.svelte */
+    /* UserAvatar.svelte */
     .online-users:hover :global {
         .user-avatar {
             margin-left: 0 !important;

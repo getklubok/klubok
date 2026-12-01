@@ -2610,6 +2610,121 @@ type UserActivateTooManyRequests GeneralError
 
 func (*UserActivateTooManyRequests) userActivateRes() {}
 
+type UserAvatarDeleteInternalServerError GeneralError
+
+func (*UserAvatarDeleteInternalServerError) userAvatarDeleteRes() {}
+
+// UserAvatarDeleteNoContent is response for UserAvatarDelete operation.
+type UserAvatarDeleteNoContent struct{}
+
+func (*UserAvatarDeleteNoContent) userAvatarDeleteRes() {}
+
+type UserAvatarDeleteTooManyRequests GeneralError
+
+func (*UserAvatarDeleteTooManyRequests) userAvatarDeleteRes() {}
+
+type UserAvatarDeleteUnauthorized GeneralError
+
+func (*UserAvatarDeleteUnauthorized) userAvatarDeleteRes() {}
+
+type UserAvatarGetInternalServerError GeneralError
+
+func (*UserAvatarGetInternalServerError) userAvatarGetRes() {}
+
+type UserAvatarGetNotFound GeneralError
+
+func (*UserAvatarGetNotFound) userAvatarGetRes() {}
+
+type UserAvatarGetOK struct {
+	Data io.Reader
+}
+
+// Read reads data from the Data reader.
+//
+// Kept to satisfy the io.Reader interface.
+func (s UserAvatarGetOK) Read(p []byte) (n int, err error) {
+	if s.Data == nil {
+		return 0, io.EOF
+	}
+	return s.Data.Read(p)
+}
+
+// UserAvatarGetOKHeaders wraps UserAvatarGetOK with response headers.
+type UserAvatarGetOKHeaders struct {
+	CacheControl OptString
+	Response     UserAvatarGetOK
+}
+
+// GetCacheControl returns the value of CacheControl.
+func (s *UserAvatarGetOKHeaders) GetCacheControl() OptString {
+	return s.CacheControl
+}
+
+// GetResponse returns the value of Response.
+func (s *UserAvatarGetOKHeaders) GetResponse() UserAvatarGetOK {
+	return s.Response
+}
+
+// SetCacheControl sets the value of CacheControl.
+func (s *UserAvatarGetOKHeaders) SetCacheControl(val OptString) {
+	s.CacheControl = val
+}
+
+// SetResponse sets the value of Response.
+func (s *UserAvatarGetOKHeaders) SetResponse(val UserAvatarGetOK) {
+	s.Response = val
+}
+
+func (*UserAvatarGetOKHeaders) userAvatarGetRes() {}
+
+type UserAvatarGetTooManyRequests GeneralError
+
+func (*UserAvatarGetTooManyRequests) userAvatarGetRes() {}
+
+type UserAvatarGetUnauthorized GeneralError
+
+func (*UserAvatarGetUnauthorized) userAvatarGetRes() {}
+
+type UserAvatarSetBadRequest GeneralError
+
+func (*UserAvatarSetBadRequest) userAvatarSetRes() {}
+
+type UserAvatarSetInternalServerError GeneralError
+
+func (*UserAvatarSetInternalServerError) userAvatarSetRes() {}
+
+// UserAvatarSetNoContent is response for UserAvatarSet operation.
+type UserAvatarSetNoContent struct{}
+
+func (*UserAvatarSetNoContent) userAvatarSetRes() {}
+
+type UserAvatarSetReq struct {
+	// PNG or JPEG image.
+	File ht.MultipartFile `json:"file"`
+}
+
+// GetFile returns the value of File.
+func (s *UserAvatarSetReq) GetFile() ht.MultipartFile {
+	return s.File
+}
+
+// SetFile sets the value of File.
+func (s *UserAvatarSetReq) SetFile(val ht.MultipartFile) {
+	s.File = val
+}
+
+type UserAvatarSetRequestEntityTooLarge GeneralError
+
+func (*UserAvatarSetRequestEntityTooLarge) userAvatarSetRes() {}
+
+type UserAvatarSetTooManyRequests GeneralError
+
+func (*UserAvatarSetTooManyRequests) userAvatarSetRes() {}
+
+type UserAvatarSetUnauthorized GeneralError
+
+func (*UserAvatarSetUnauthorized) userAvatarSetRes() {}
+
 type UserDevLoginBadRequest GeneralError
 
 func (*UserDevLoginBadRequest) userDevLoginRes() {}
