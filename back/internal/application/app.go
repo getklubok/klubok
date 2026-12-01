@@ -250,7 +250,7 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 	})
 
 	sessionService := session.NewService(queries, ctxLog)
-	sessionUpdater := session.NewUpdater(sessionService, cfg.HTTP.Cookie.ExpiresDays, log)
+	sessionUpdater := session.NewUpdater(sessionService, cfg.HTTP.Cookie.ExpiresDays, log) //nolint:contextcheck // воркер: ctx создаётся на операцию
 	stops = append(stops, sessionUpdater.Stop)
 
 	ipMasker := domain.IPMasker{
@@ -260,7 +260,7 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 	}
 
 	userService := user.NewService(queries, dbUseCase, sessionService, emailCh, ipMasker, ctxLog)
-	userCleaner := user.NewCleaner(userService, log)
+	userCleaner := user.NewCleaner(userService, log) //nolint:contextcheck // воркер: ctx создаётся на операцию
 	stops = append(stops, userCleaner.Stop)
 	permissionService := permission.NewService(queries)
 	wsManager := websocket.NewManager(
