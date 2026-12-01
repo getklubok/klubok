@@ -18,6 +18,7 @@ import { get } from 'svelte/store';
 
 import avatarColor from './avatarColor';
 
+import { getAvatarUrl } from '../Api';
 import type { CursorData, IEllipseElement, IImageElement, ShapeElement } from '../stores';
 import { resolvedThemeStore } from '../stores/theme';
 
@@ -616,7 +617,7 @@ class FabricManager {
         this.applyThemeColor(pointer, isDark);
 
         // 5. Объединяем в группу
-        return new FabricGroup([circle, text, pointer], {
+        const cursorGroup = new FabricGroup([circle, text, pointer], {
             left: cursor.x,
             top: cursor.y,
             originX: 'left', // Важно: левый верхний угол группы = точка (0,0) указателя
@@ -624,6 +625,50 @@ class FabricManager {
             selectable: false, // Группу нельзя выделять
             evented: false, // Группа не перехватывает события
         });
+
+        // 6. Аватарка грузится отдельно и ложится поверх буквы-заглушки
+        this.loadCursorAvatar(cursorGroup, cursor.user.id, radius * 2 - strokeWidth);
+
+        return cursorGroup;
+    }
+
+    /**
+     * Подставляет аватарку участника в круг курсора: картинка обрезается по кругу
+     * и закрывает букву-заглушку. Аватарки нет (404) — остаётся буква.
+     */
+    private loadCursorAvatar(cursorGroup: FabricGroup, userId: string, diameter: number): void {
+        // use-credentials: аватарка закрыта сессией, а без crossOrigin картинка
+        // «пачкает» канвас и ломает экспорт.
+        FabricImage.fromURL(getAvatarUrl(userId), { crossOrigin: 'use-credentials' })
+            .then((image) => {
+                // add() пересчитывает канвасные координаты в локальные, поэтому центр
+                // круга задаём точкой группы в плоскости канваса.
+                const center = cursorGroup.getCenterPoint();
+                // Масштабируем, а не меняем width/height: у Image они задают область
+                // исходника, и в круг попадал бы только левый верхний угол аватарки.
+                const scale = diameter / Math.max(image.width, image.height);
+                image.set({
+                    left: center.x,
+                    top: center.y,
+                    originX: 'center',
+                    originY: 'center',
+                    scaleX: scale,
+                    scaleY: scale,
+                    clipPath: new FabricCircle({
+                        // clipPath живёт в локальных координатах до масштаба объекта.
+                        radius: diameter / 2 / scale,
+                        originX: 'center',
+                        originY: 'center',
+                    }),
+                    selectable: false,
+                    evented: false,
+                });
+                cursorGroup.add(image);
+                cursorGroup.canvas?.requestRenderAll();
+            })
+            .catch(() => {
+                // Аватарки нет — остаётся цветной круг с первой буквой.
+            });
     }
 }
 

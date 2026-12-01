@@ -442,6 +442,8 @@ describe('FabricManager', () => {
         mockCalcTransformMatrix.mockReturnValue([1, 0, 0, 1, 0, 0]);
         mockItem.mockReturnValue({ set: mockSet });
         mockGetBoundingRect.mockReturnValue({ left: 0, top: 0, width: 80, height: 60 });
+        // Курсор грузит аватарку в фоне; без явного мока промис был бы undefined.
+        mockImageFromURL.mockReturnValue(new Promise(() => {}));
     });
 
     describe('createShape', () => {
@@ -777,6 +779,50 @@ describe('FabricManager', () => {
             const group = fabricManager.createRemoteCursor(cursor);
 
             expect(createdObjectsOf(group)[1]).toMatchObject({ text: '?' });
+        });
+
+        it('должен подставлять аватарку участника в круг курсора', async () => {
+            mockGetCenterPoint.mockReturnValue(new FabricPoint(400, 300));
+            mockImageFromURL.mockResolvedValue(makeImageMock(100, 100));
+
+            const cursor = makeCursorData({
+                user: { id: 'user-1', userName: 'bob' } as OnlineUser,
+                x: 300,
+                y: 200,
+            });
+            fabricManager.createRemoteCursor(cursor);
+            await Promise.resolve();
+
+            expect(mockImageFromURL).toHaveBeenCalledWith(expect.stringMatching(/\/users\/user-1\/avatar$/), {
+                crossOrigin: 'use-credentials',
+            });
+            const image = mockGroupAdd.mock.calls[0][0] as {
+                width: number;
+                scaleX: number;
+                scaleY: number;
+                left: number;
+                top: number;
+                clipPath: { radius: number };
+            };
+            // Круг радиусом 12 с обводкой 2: картинка 100x100 вписана внутрь обводки.
+            expect(image.scaleX).toBeCloseTo(0.22);
+            expect(image.scaleY).toBeCloseTo(0.22);
+            // clipPath задаётся до масштаба объекта: 11 / 0.22 = 50.
+            expect(image.clipPath.radius).toBeCloseTo(50);
+            expect(image.left).toBe(400);
+            expect(image.top).toBe(300);
+            // width/height не трогаем — иначе в круг попадёт только угол исходника.
+            expect(image.width).toBe(100);
+        });
+
+        it('должен оставлять букву, если аватарки нет', async () => {
+            mockImageFromURL.mockRejectedValue(new Error('404'));
+
+            const group = fabricManager.createRemoteCursor(makeCursorData());
+            await Promise.resolve();
+
+            expect(createdObjectsOf(group)[1]).toMatchObject({ text: expect.any(String) });
+            expect(mockGroupAdd).not.toHaveBeenCalled();
         });
     });
 
