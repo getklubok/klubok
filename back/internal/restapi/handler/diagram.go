@@ -21,6 +21,8 @@ func diagramFromDomain(src domain.Diagram) (oas.Diagram, error) {
 		HasEmbeds:        src.HasEmbeds,
 		CreatedAt:        oas.Datetime(src.CreatedAt),
 		UpdatedAt:        oas.Datetime(src.UpdatedAt),
+
+		UnreadCommentCount: src.UnreadCommentCount,
 	}, nil
 }
 

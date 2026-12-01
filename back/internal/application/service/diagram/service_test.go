@@ -439,11 +439,12 @@ func TestService_Info(t *testing.T) {
 					}, nil)
 
 				q.EXPECT().
-					DiagramCommentStats(mock.Anything, "diagram-1").
+					DiagramCommentStats(mock.Anything, "diagram-1", (*string)(nil)).
 					Return([]sqlc.DiagramCommentStatsRow{
 						{
 							ShapeID:      "shape-1",
 							CommentCount: 5,
+							UnreadCount:  0,
 						},
 					}, nil)
 
@@ -474,6 +475,7 @@ func TestService_Info(t *testing.T) {
 					{
 						ShapeID:      domain.ShapeID("shape-1"),
 						CommentCount: 5,
+						UnreadCount:  0,
 					},
 				},
 			},
@@ -524,7 +526,7 @@ func TestService_Info(t *testing.T) {
 					Return([]sqlc.DiagramConnection{}, nil)
 
 				q.EXPECT().
-					DiagramCommentStats(mock.Anything, "diagram-1").
+					DiagramCommentStats(mock.Anything, "diagram-1", (*string)(nil)).
 					Return([]sqlc.DiagramCommentStatsRow{}, nil)
 
 				return &Service{
@@ -708,11 +710,12 @@ func TestService_InfoByUser(t *testing.T) {
 					}, nil)
 
 				q.EXPECT().
-					DiagramCommentStats(mock.Anything, "diagram-1").
+					DiagramCommentStats(mock.Anything, "diagram-1", new("user-1")).
 					Return([]sqlc.DiagramCommentStatsRow{
 						{
 							ShapeID:      "shape-1",
 							CommentCount: 5,
+							UnreadCount:  2,
 						},
 					}, nil)
 
@@ -743,6 +746,7 @@ func TestService_InfoByUser(t *testing.T) {
 					{
 						ShapeID:      domain.ShapeID("shape-1"),
 						CommentCount: 5,
+						UnreadCount:  2,
 					},
 				},
 			},
@@ -787,7 +791,7 @@ func TestService_InfoByUser(t *testing.T) {
 					Return([]sqlc.DiagramConnection{}, nil)
 
 				q.EXPECT().
-					DiagramCommentStats(mock.Anything, "diagram-1").
+					DiagramCommentStats(mock.Anything, "diagram-1", new("user-1")).
 					Return([]sqlc.DiagramCommentStatsRow{}, nil)
 
 				return &Service{
@@ -1545,6 +1549,7 @@ func TestService_CommentCreate(t *testing.T) {
 func TestService_CommentList(t *testing.T) {
 	tests := []struct {
 		name           string
+		userID         domain.UserID
 		diagramID      domain.DiagramID
 		diagramShapeID domain.ShapeID
 		handler        func(t *testing.T) *Service
@@ -1553,6 +1558,7 @@ func TestService_CommentList(t *testing.T) {
 	}{
 		{
 			name:           "Success",
+			userID:         domain.UserID("user-1"),
 			diagramID:      domain.DiagramID("diagram-1"),
 			diagramShapeID: domain.ShapeID("shape-1"),
 			handler: func(t *testing.T) *Service {
@@ -1560,7 +1566,11 @@ func TestService_CommentList(t *testing.T) {
 
 				q := mocks.NewQuerierMock(t)
 				q.EXPECT().
-					DiagramCommentList(mock.Anything, "diagram-1", "shape-1").
+					DiagramCommentList(mock.Anything, sqlc.DiagramCommentListParams{
+						DiagramID:      "diagram-1",
+						DiagramShapeID: "shape-1",
+						UserID:         "user-1",
+					}).
 					Return([]sqlc.DiagramCommentListRow{
 						{
 							ID:             "comment-1",
@@ -1570,6 +1580,7 @@ func TestService_CommentList(t *testing.T) {
 							Text:           "Test comment",
 							UserName:       "testuser",
 							CreatedAt:      time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
+							IsUnread:       true,
 						},
 					}, nil)
 
@@ -1587,11 +1598,13 @@ func TestService_CommentList(t *testing.T) {
 					UserName:       "testuser",
 					Text:           "Test comment",
 					CreatedAt:      time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
+					IsUnread:       true,
 				},
 			},
 		},
 		{
 			name:           "DB error",
+			userID:         domain.UserID("user-1"),
 			diagramID:      domain.DiagramID("diagram-1"),
 			diagramShapeID: domain.ShapeID("shape-1"),
 			handler: func(t *testing.T) *Service {
@@ -1599,7 +1612,11 @@ func TestService_CommentList(t *testing.T) {
 
 				q := mocks.NewQuerierMock(t)
 				q.EXPECT().
-					DiagramCommentList(mock.Anything, "diagram-1", "shape-1").
+					DiagramCommentList(mock.Anything, sqlc.DiagramCommentListParams{
+						DiagramID:      "diagram-1",
+						DiagramShapeID: "shape-1",
+						UserID:         "user-1",
+					}).
 					Return(nil, errDB)
 
 				return &Service{
@@ -1613,13 +1630,89 @@ func TestService_CommentList(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := tt.handler(t)
-			got, err := svc.CommentList(context.Background(), tt.diagramID, tt.diagramShapeID)
+			got, err := svc.CommentList(context.Background(), tt.userID, tt.diagramID, tt.diagramShapeID)
 			if tt.wantErr != nil {
 				assert.EqualError(t, err, tt.wantErr.Error())
 			} else {
 				assert.NoError(t, err)
 			}
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestService_CommentMarkRead(t *testing.T) {
+	tests := []struct {
+		name           string
+		userID         domain.UserID
+		diagramID      domain.DiagramID
+		diagramShapeID domain.ShapeID
+		lastCommentID  domain.CommentID
+		handler        func(t *testing.T) *Service
+		wantErr        error
+	}{
+		{
+			name:           "Success",
+			userID:         domain.UserID("user-1"),
+			diagramID:      domain.DiagramID("diagram-1"),
+			diagramShapeID: domain.ShapeID("shape-1"),
+			lastCommentID:  domain.CommentID("comment-1"),
+			handler: func(t *testing.T) *Service {
+				t.Helper()
+
+				q := mocks.NewQuerierMock(t)
+				q.EXPECT().
+					DiagramCommentReadUpsert(mock.Anything, sqlc.DiagramCommentReadUpsertParams{
+						ID:             "comment-1",
+						DiagramID:      "diagram-1",
+						DiagramShapeID: "shape-1",
+						UserID:         "user-1",
+					}).
+					Return(nil)
+
+				return &Service{
+					querier: q,
+					log:     zapctx.NewLogger(zap.NewNop()),
+				}
+			},
+		},
+		{
+			name:           "DB error",
+			userID:         domain.UserID("user-1"),
+			diagramID:      domain.DiagramID("diagram-1"),
+			diagramShapeID: domain.ShapeID("shape-1"),
+			lastCommentID:  domain.CommentID("comment-1"),
+			handler: func(t *testing.T) *Service {
+				t.Helper()
+
+				q := mocks.NewQuerierMock(t)
+				q.EXPECT().
+					DiagramCommentReadUpsert(mock.Anything, mock.Anything).
+					Return(errDB)
+
+				return &Service{
+					querier: q,
+					log:     zapctx.NewLogger(zap.NewNop()),
+				}
+			},
+			wantErr: errors.New("mark diagram comment read: db error"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := tt.handler(t)
+			err := svc.CommentMarkRead(
+				context.Background(),
+				tt.userID,
+				tt.diagramID,
+				tt.diagramShapeID,
+				tt.lastCommentID,
+			)
+			if tt.wantErr != nil {
+				assert.EqualError(t, err, tt.wantErr.Error())
+			} else {
+				assert.NoError(t, err)
+			}
 		})
 	}
 }
@@ -2008,7 +2101,7 @@ func TestService_Clone(t *testing.T) {
 					}, nil)
 
 				q.EXPECT().
-					DiagramCommentStats(mock.Anything, "src-diagram-1").
+					DiagramCommentStats(mock.Anything, "src-diagram-1", new("user-1")).
 					Return([]sqlc.DiagramCommentStatsRow{}, nil)
 
 				q.EXPECT().
@@ -2074,7 +2167,7 @@ func TestService_Clone(t *testing.T) {
 					DiagramConnectionList(mock.Anything, "src-diagram-1").
 					Return([]sqlc.DiagramConnection{}, nil)
 				q.EXPECT().
-					DiagramCommentStats(mock.Anything, "src-diagram-1").
+					DiagramCommentStats(mock.Anything, "src-diagram-1", new("user-1")).
 					Return([]sqlc.DiagramCommentStatsRow{}, nil)
 				q.EXPECT().
 					DiagramCommentFlatList(mock.Anything, "src-diagram-1").
@@ -2196,7 +2289,7 @@ func TestService_Clone(t *testing.T) {
 					DiagramConnectionList(mock.Anything, "src-diagram-1").
 					Return([]sqlc.DiagramConnection{}, nil)
 				q.EXPECT().
-					DiagramCommentStats(mock.Anything, "src-diagram-1").
+					DiagramCommentStats(mock.Anything, "src-diagram-1", new("user-1")).
 					Return([]sqlc.DiagramCommentStatsRow{}, nil)
 				q.EXPECT().
 					DiagramCommentFlatList(mock.Anything, "src-diagram-1").
@@ -2231,7 +2324,7 @@ func TestService_Clone(t *testing.T) {
 					DiagramConnectionList(mock.Anything, "src-diagram-1").
 					Return([]sqlc.DiagramConnection{}, nil)
 				q.EXPECT().
-					DiagramCommentStats(mock.Anything, "src-diagram-1").
+					DiagramCommentStats(mock.Anything, "src-diagram-1", new("user-1")).
 					Return([]sqlc.DiagramCommentStatsRow{}, nil)
 				q.EXPECT().
 					DiagramCommentFlatList(mock.Anything, "src-diagram-1").
@@ -2269,7 +2362,7 @@ func TestService_Clone(t *testing.T) {
 					DiagramConnectionList(mock.Anything, "src-diagram-1").
 					Return([]sqlc.DiagramConnection{}, nil)
 				q.EXPECT().
-					DiagramCommentStats(mock.Anything, "src-diagram-1").
+					DiagramCommentStats(mock.Anything, "src-diagram-1", new("user-1")).
 					Return([]sqlc.DiagramCommentStatsRow{}, nil)
 				q.EXPECT().
 					DiagramCommentFlatList(mock.Anything, "src-diagram-1").

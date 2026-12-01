@@ -71,7 +71,8 @@ const {
         removeByShapeIds: vi.fn(),
     },
     mockCommentBadgeManager: {
-        upsert: vi.fn(),
+        set: vi.fn(),
+        increment: vi.fn(),
         updatePosition: vi.fn(),
         remove: vi.fn(),
     },
@@ -518,7 +519,7 @@ describe('CanvasManager', () => {
             expect(result).not.toBeNull();
         });
 
-        it('добавляет badge если commentCount > 0 в restoreState', () => {
+        it('создаёт badge с общим числом и признаком непрочитанных в restoreState', () => {
             const deps = makeDeps();
             const manager = new CanvasManagerClass(deps);
             const canvas = makeCanvas();
@@ -526,11 +527,11 @@ describe('CanvasManager', () => {
             manager.setDiagramInfo(
                 makeDiagramInfo({
                     shapes: [{ id: 's1' } as DiagramShape],
-                    shapeCommentStats: [{ shapeId: 's1', commentCount: 3 }],
+                    shapeCommentStats: [{ shapeId: 's1', commentCount: 3, unreadCount: 2 }],
                 }),
             );
 
-            expect(mockCommentBadgeManager.upsert).toHaveBeenCalledWith(expect.anything(), 3, false);
+            expect(mockCommentBadgeManager.set).toHaveBeenCalledWith(expect.anything(), 3, true);
         });
     });
 
@@ -814,7 +815,7 @@ describe('CanvasManager', () => {
             expect(mockAutoSaveService.setInitialState).toHaveBeenCalledWith([], []);
         });
 
-        it('обрабатывает shapes с commentCount', () => {
+        it('обрабатывает shapes с commentCount и unreadCount', () => {
             const deps = makeDeps();
             const manager = new CanvasManagerClass(deps);
             const canvas = makeCanvas();
@@ -823,13 +824,13 @@ describe('CanvasManager', () => {
             manager.setDiagramInfo(
                 makeDiagramInfo({
                     shapes: [{ id: 's1' } as DiagramShape, { id: 's2' } as DiagramShape],
-                    shapeCommentStats: [{ shapeId: 's1', commentCount: 5 }],
+                    shapeCommentStats: [{ shapeId: 's1', commentCount: 5, unreadCount: 0 }],
                 }),
             );
 
-            // s1 имеет badge с count=5, s2 — нет
-            expect(mockCommentBadgeManager.upsert).toHaveBeenCalledTimes(1);
-            expect(mockCommentBadgeManager.upsert).toHaveBeenCalledWith(expect.anything(), 5, false);
+            // s1 имеет badge с count=5 без подсветки, s2 — нет
+            expect(mockCommentBadgeManager.set).toHaveBeenCalledTimes(1);
+            expect(mockCommentBadgeManager.set).toHaveBeenCalledWith(expect.anything(), 5, false);
         });
 
         it('загружает connections если оба shape существуют', () => {

@@ -376,6 +376,66 @@ func encodeCommentListResponse(response CommentListRes, w http.ResponseWriter) e
 	}
 }
 
+func encodeCommentMarkReadResponse(response CommentMarkReadRes, w http.ResponseWriter) error {
+	switch response := response.(type) {
+	case *CommentMarkReadNoContent:
+		w.WriteHeader(204)
+
+		return nil
+
+	case *CommentMarkReadUnauthorized:
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(401)
+
+		e := new(jx.Encoder)
+		response.Encode(e)
+		if _, err := e.WriteTo(w); err != nil {
+			return errors.Wrap(err, "write")
+		}
+
+		return nil
+
+	case *CommentMarkReadForbidden:
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(403)
+
+		e := new(jx.Encoder)
+		response.Encode(e)
+		if _, err := e.WriteTo(w); err != nil {
+			return errors.Wrap(err, "write")
+		}
+
+		return nil
+
+	case *CommentMarkReadTooManyRequests:
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(429)
+
+		e := new(jx.Encoder)
+		response.Encode(e)
+		if _, err := e.WriteTo(w); err != nil {
+			return errors.Wrap(err, "write")
+		}
+
+		return nil
+
+	case *CommentMarkReadInternalServerError:
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(500)
+
+		e := new(jx.Encoder)
+		response.Encode(e)
+		if _, err := e.WriteTo(w); err != nil {
+			return errors.Wrap(err, "write")
+		}
+
+		return nil
+
+	default:
+		return errors.Errorf("unexpected response type: %T", response)
+	}
+}
+
 func encodeConnectionBatchUpsertResponse(response ConnectionBatchUpsertRes, w http.ResponseWriter) error {
 	switch response := response.(type) {
 	case *ConnectionBatchUpsertNoContent:

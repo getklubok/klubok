@@ -177,13 +177,14 @@ func TestDiagram_DiagramList(t *testing.T) {
 					List(mock.Anything, domain.UserID("user-1")).
 					Return([]domain.Diagram{
 						{
-							ID:               "diag-1",
-							Title:            "Diagram 1",
-							Permission:       domain.DiagramCollaboratorPermissionOwner,
-							HasCollaborators: true,
-							HasEmbeds:        true,
-							CreatedAt:        time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-							UpdatedAt:        time.Date(2024, 1, 2, 0, 0, 0, 0, time.UTC),
+							ID:                 "diag-1",
+							Title:              "Diagram 1",
+							Permission:         domain.DiagramCollaboratorPermissionOwner,
+							HasCollaborators:   true,
+							HasEmbeds:          true,
+							UnreadCommentCount: 3,
+							CreatedAt:          time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
+							UpdatedAt:          time.Date(2024, 1, 2, 0, 0, 0, 0, time.UTC),
 						},
 						{
 							ID:         "diag-2",
@@ -202,13 +203,14 @@ func TestDiagram_DiagramList(t *testing.T) {
 			want: &oas.DiagramListResponse{
 				Diagrams: []oas.Diagram{
 					{
-						ID:               oas.Ulid("diag-1"),
-						Title:            oas.DiagramTitle("Diagram 1"),
-						Permission:       oas.DiagramCollaboratorPermissionEnumOWNER,
-						HasCollaborators: true,
-						HasEmbeds:        true,
-						CreatedAt:        oas.Datetime(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)),
-						UpdatedAt:        oas.Datetime(time.Date(2024, 1, 2, 0, 0, 0, 0, time.UTC)),
+						ID:                 oas.Ulid("diag-1"),
+						Title:              oas.DiagramTitle("Diagram 1"),
+						Permission:         oas.DiagramCollaboratorPermissionEnumOWNER,
+						HasCollaborators:   true,
+						HasEmbeds:          true,
+						UnreadCommentCount: 3,
+						CreatedAt:          oas.Datetime(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)),
+						UpdatedAt:          oas.Datetime(time.Date(2024, 1, 2, 0, 0, 0, 0, time.UTC)),
 					},
 					{
 						ID:         oas.Ulid("diag-2"),
@@ -676,6 +678,7 @@ func TestDiagram_DiagramInfo(t *testing.T) {
 							{
 								ShapeID:      "shape-1",
 								CommentCount: 2,
+								UnreadCount:  1,
 							},
 						},
 					}, nil)
@@ -763,6 +766,7 @@ func TestDiagram_DiagramInfo(t *testing.T) {
 						{
 							ShapeId:      oas.Ulid("shape-1"),
 							CommentCount: 2,
+							UnreadCount:  1,
 						},
 					},
 				},

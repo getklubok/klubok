@@ -218,6 +218,42 @@ type CommentListUnauthorized GeneralError
 
 func (*CommentListUnauthorized) commentListRes() {}
 
+type CommentMarkReadForbidden GeneralError
+
+func (*CommentMarkReadForbidden) commentMarkReadRes() {}
+
+type CommentMarkReadInternalServerError GeneralError
+
+func (*CommentMarkReadInternalServerError) commentMarkReadRes() {}
+
+// CommentMarkReadNoContent is response for CommentMarkRead operation.
+type CommentMarkReadNoContent struct{}
+
+func (*CommentMarkReadNoContent) commentMarkReadRes() {}
+
+// Ref: #/components/schemas/CommentMarkReadRequest
+type CommentMarkReadRequest struct {
+	LastCommentId Ulid `json:"lastCommentId"`
+}
+
+// GetLastCommentId returns the value of LastCommentId.
+func (s *CommentMarkReadRequest) GetLastCommentId() Ulid {
+	return s.LastCommentId
+}
+
+// SetLastCommentId sets the value of LastCommentId.
+func (s *CommentMarkReadRequest) SetLastCommentId(val Ulid) {
+	s.LastCommentId = val
+}
+
+type CommentMarkReadTooManyRequests GeneralError
+
+func (*CommentMarkReadTooManyRequests) commentMarkReadRes() {}
+
+type CommentMarkReadUnauthorized GeneralError
+
+func (*CommentMarkReadUnauthorized) commentMarkReadRes() {}
+
 type ConnectionBatchUpsertBadRequest GeneralError
 
 func (*ConnectionBatchUpsertBadRequest) connectionBatchUpsertRes() {}
@@ -371,13 +407,14 @@ type Datetime time.Time
 
 // Ref: #/components/schemas/Diagram
 type Diagram struct {
-	ID               Ulid                              `json:"id"`
-	Title            DiagramTitle                      `json:"title"`
-	Permission       DiagramCollaboratorPermissionEnum `json:"permission"`
-	HasCollaborators bool                              `json:"hasCollaborators"`
-	HasEmbeds        bool                              `json:"hasEmbeds"`
-	CreatedAt        Datetime                          `json:"createdAt"`
-	UpdatedAt        Datetime                          `json:"updatedAt"`
+	ID                 Ulid                              `json:"id"`
+	Title              DiagramTitle                      `json:"title"`
+	Permission         DiagramCollaboratorPermissionEnum `json:"permission"`
+	HasCollaborators   bool                              `json:"hasCollaborators"`
+	HasEmbeds          bool                              `json:"hasEmbeds"`
+	CreatedAt          Datetime                          `json:"createdAt"`
+	UpdatedAt          Datetime                          `json:"updatedAt"`
+	UnreadCommentCount int32                             `json:"unreadCommentCount"`
 }
 
 // GetID returns the value of ID.
@@ -415,6 +452,11 @@ func (s *Diagram) GetUpdatedAt() Datetime {
 	return s.UpdatedAt
 }
 
+// GetUnreadCommentCount returns the value of UnreadCommentCount.
+func (s *Diagram) GetUnreadCommentCount() int32 {
+	return s.UnreadCommentCount
+}
+
 // SetID sets the value of ID.
 func (s *Diagram) SetID(val Ulid) {
 	s.ID = val
@@ -448,6 +490,11 @@ func (s *Diagram) SetCreatedAt(val Datetime) {
 // SetUpdatedAt sets the value of UpdatedAt.
 func (s *Diagram) SetUpdatedAt(val Datetime) {
 	s.UpdatedAt = val
+}
+
+// SetUnreadCommentCount sets the value of UnreadCommentCount.
+func (s *Diagram) SetUnreadCommentCount(val int32) {
+	s.UnreadCommentCount = val
 }
 
 type DiagramCloneForbidden GeneralError
@@ -595,6 +642,7 @@ type DiagramComment struct {
 	UserName  Username `json:"userName"`
 	Text      string   `json:"text"`
 	CreatedAt Datetime `json:"createdAt"`
+	IsUnread  bool     `json:"isUnread"`
 }
 
 // GetID returns the value of ID.
@@ -617,6 +665,11 @@ func (s *DiagramComment) GetCreatedAt() Datetime {
 	return s.CreatedAt
 }
 
+// GetIsUnread returns the value of IsUnread.
+func (s *DiagramComment) GetIsUnread() bool {
+	return s.IsUnread
+}
+
 // SetID sets the value of ID.
 func (s *DiagramComment) SetID(val Ulid) {
 	s.ID = val
@@ -635,6 +688,11 @@ func (s *DiagramComment) SetText(val string) {
 // SetCreatedAt sets the value of CreatedAt.
 func (s *DiagramComment) SetCreatedAt(val Datetime) {
 	s.CreatedAt = val
+}
+
+// SetIsUnread sets the value of IsUnread.
+func (s *DiagramComment) SetIsUnread(val bool) {
+	s.IsUnread = val
 }
 
 // Ref: #/components/schemas/DiagramConnection
@@ -1192,6 +1250,7 @@ func (s *DiagramShape) SetPv(val OptString) {
 type DiagramShapeCommentStats struct {
 	ShapeId      Ulid  `json:"shapeId"`
 	CommentCount int32 `json:"commentCount"`
+	UnreadCount  int32 `json:"unreadCount"`
 }
 
 // GetShapeId returns the value of ShapeId.
@@ -1204,6 +1263,11 @@ func (s *DiagramShapeCommentStats) GetCommentCount() int32 {
 	return s.CommentCount
 }
 
+// GetUnreadCount returns the value of UnreadCount.
+func (s *DiagramShapeCommentStats) GetUnreadCount() int32 {
+	return s.UnreadCount
+}
+
 // SetShapeId sets the value of ShapeId.
 func (s *DiagramShapeCommentStats) SetShapeId(val Ulid) {
 	s.ShapeId = val
@@ -1212,6 +1276,11 @@ func (s *DiagramShapeCommentStats) SetShapeId(val Ulid) {
 // SetCommentCount sets the value of CommentCount.
 func (s *DiagramShapeCommentStats) SetCommentCount(val int32) {
 	s.CommentCount = val
+}
+
+// SetUnreadCount sets the value of UnreadCount.
+func (s *DiagramShapeCommentStats) SetUnreadCount(val int32) {
+	s.UnreadCount = val
 }
 
 // Horizontal text alignment. Defaults to center.

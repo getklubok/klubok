@@ -124,7 +124,7 @@ func (h *Comment) CommentList(ctx context.Context, params oas.CommentListParams)
 		return &oas.CommentListForbidden{}, nil
 	}
 
-	cs, err := h.diagramService.CommentList(ctx, diagramID, domain.ShapeID(string(params.DiagramShapeId)))
+	cs, err := h.diagramService.CommentList(ctx, claims.UserID, diagramID, domain.ShapeID(string(params.DiagramShapeId)))
 	if err != nil {
 		log.Error("List diagram comments",
 			zap.Error(err),
@@ -135,4 +135,60 @@ func (h *Comment) CommentList(ctx context.Context, params oas.CommentListParams)
 	return &oas.CommentListResponse{
 		Comments: diagramCommentsFromDomain(cs),
 	}, nil
+}
+
+// Mark comments thread as read.
+//
+// PUT /diagrams/{diagramId}/comments/{diagramShapeId}/read.
+func (h *Comment) CommentMarkRead(
+	ctx context.Context,
+	req *oas.CommentMarkReadRequest,
+	params oas.CommentMarkReadParams,
+) (oas.CommentMarkReadRes, error) { //nolint:unparam // It's ok
+	claims, err := domain.ClaimsFromContext(ctx)
+	if err != nil {
+		zapctx.Grasp(ctx, h.log).Error("Get claims from context",
+			zap.Error(err),
+		)
+		return &oas.CommentMarkReadUnauthorized{}, nil
+	}
+
+	diagramID := domain.DiagramID(params.DiagramId)
+
+	log := zapctx.Grasp(ctx, h.log).With(
+		zap.String("diagram_id", diagramID.String()),
+		zap.String("user_id", claims.UserID.String()),
+	)
+
+	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
+		domain.DiagramCollaboratorPermissionOwner,
+		domain.DiagramCollaboratorPermissionView,
+		domain.DiagramCollaboratorPermissionEdit,
+	})
+	if err != nil {
+		log.Error("Check diagram collaborator permission",
+			zap.Error(err),
+		)
+		return &oas.CommentMarkReadInternalServerError{}, nil
+	}
+	if !ok {
+		log.Warn("User is not diagram access")
+		return &oas.CommentMarkReadForbidden{}, nil
+	}
+
+	err = h.diagramService.CommentMarkRead(
+		ctx,
+		claims.UserID,
+		diagramID,
+		domain.ShapeID(string(params.DiagramShapeId)),
+		domain.CommentID(req.LastCommentId),
+	)
+	if err != nil {
+		log.Error("Mark diagram comments read",
+			zap.Error(err),
+		)
+		return &oas.CommentMarkReadInternalServerError{}, nil
+	}
+
+	return &oas.CommentMarkReadNoContent{}, nil
 }

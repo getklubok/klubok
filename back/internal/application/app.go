@@ -250,7 +250,6 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 	})
 
 	sessionService := session.NewService(queries, ctxLog)
-	//nolint:contextcheck // saveLoop управляет собственным контекстом, как и раньше в Run
 	sessionUpdater := session.NewUpdater(sessionService, cfg.HTTP.Cookie.ExpiresDays, log)
 	stops = append(stops, sessionUpdater.Stop)
 
@@ -261,7 +260,6 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 	}
 
 	userService := user.NewService(queries, dbUseCase, sessionService, emailCh, ipMasker, ctxLog)
-	//nolint:contextcheck // cleanupLoop управляет собственным контекстом, как и session.NewUpdater выше
 	userCleaner := user.NewCleaner(userService, log)
 	stops = append(stops, userCleaner.Stop)
 	permissionService := permission.NewService(queries)

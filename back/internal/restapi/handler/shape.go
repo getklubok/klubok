@@ -164,6 +164,7 @@ func diagramShapeCommentStatFromDomain(src domain.DiagramShapeCommentStat) oas.D
 	return oas.DiagramShapeCommentStats{
 		ShapeId:      oas.Ulid(src.ShapeID),
 		CommentCount: src.CommentCount,
+		UnreadCount:  src.UnreadCount,
 	}
 }
 

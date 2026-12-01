@@ -24,7 +24,17 @@ SELECT
                 AND de.is_active = true
         ) THEN true
         ELSE false
-    END AS has_embeds
+    END AS has_embeds,
+    (
+        SELECT COUNT(*)
+        FROM diagram_comments dc
+        LEFT JOIN diagram_comment_reads dcr
+            ON dcr.diagram_shape_id = dc.diagram_shape_id
+                AND dcr.user_id = $1
+        WHERE dc.diagram_id = diagrams.id
+            AND dc.user_id != $1
+            AND (dcr.last_read_at IS NULL OR dc.created_at > dcr.last_read_at)
+    ) AS unread_comment_count
 FROM diagram_collaborators
 JOIN diagrams
     ON diagrams.id = diagram_collaborators.diagram_id

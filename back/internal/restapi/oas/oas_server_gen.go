@@ -63,6 +63,12 @@ type CommentHandler interface {
 	//
 	// GET /diagrams/{diagramId}/comments/{diagramShapeId}
 	CommentList(ctx context.Context, params CommentListParams) (CommentListRes, error)
+	// CommentMarkRead implements CommentMarkRead operation.
+	//
+	// Mark comments thread as read.
+	//
+	// PUT /diagrams/{diagramId}/comments/{diagramShapeId}/read
+	CommentMarkRead(ctx context.Context, req *CommentMarkReadRequest, params CommentMarkReadParams) (CommentMarkReadRes, error)
 }
 
 // ConnectionHandler handles operations described by OpenAPI v3 specification.

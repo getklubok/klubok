@@ -51,6 +51,12 @@ type DiagramComment struct {
 	CreatedAt      time.Time `db:"created_at"`
 }
 
+type DiagramCommentRead struct {
+	DiagramShapeID string    `db:"diagram_shape_id"`
+	UserID         string    `db:"user_id"`
+	LastReadAt     time.Time `db:"last_read_at"`
+}
+
 type DiagramConnection struct {
 	ID          int64     `db:"id"`
 	DiagramID   string    `db:"diagram_id"`

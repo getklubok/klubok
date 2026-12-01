@@ -713,6 +713,35 @@ paths:
           $ref: "#/components/responses/StatusInternalServerError"
       tags:
         - DiagramService
+  /diagrams/{diagramId}/comments/{diagramShapeId}/read:
+    x-ogen-operation-group: Comment
+    put:
+      summary: Mark comments thread as read.
+      operationId: CommentMarkRead
+      parameters:
+        - name: diagramId
+          $ref: "#/components/parameters/DiagramId"
+        - name: diagramShapeId
+          $ref: "#/components/parameters/DiagramShapeId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommentMarkReadRequest"
+      responses:
+        "204":
+          description: A successful response.
+        "401":
+          $ref: "#/components/responses/StatusUnauthorized"
+        "403":
+          $ref: "#/components/responses/StatusForbidden"
+        "429":
+          $ref: "#/components/responses/StatusTooManyRequests"
+        "500":
+          $ref: "#/components/responses/StatusInternalServerError"
+      tags:
+        - DiagramService
 
   /users/register:
     x-ogen-operation-group: User
@@ -1715,6 +1744,13 @@ components:
           $ref: "#/components/schemas/DiagramComment"
       required:
         - comment
+    CommentMarkReadRequest:
+      type: object
+      properties:
+        lastCommentId:
+          $ref: "#/components/schemas/ulid"
+      required:
+        - lastCommentId
 
     UserRegisterRequest:
       type: object
@@ -1872,6 +1908,10 @@ components:
           $ref: "#/components/schemas/datetime"
         updatedAt:
           $ref: "#/components/schemas/datetime"
+        unreadCommentCount:
+          type: integer
+          format: int32
+          x-nullable: false
       required:
         - id
         - title
@@ -1880,6 +1920,7 @@ components:
         - hasEmbeds
         - createdAt
         - updatedAt
+        - unreadCommentCount
 
     DiagramInfo:
       type: object
@@ -1927,9 +1968,14 @@ components:
           type: integer
           format: int32
           x-nullable: false
+        unreadCount:
+          type: integer
+          format: int32
+          x-nullable: false
       required:
         - shapeId
         - commentCount
+        - unreadCount
 
     DiagramShape:
       type: object
@@ -2062,11 +2108,15 @@ components:
           x-nullable: false
         createdAt:
           $ref: "#/components/schemas/datetime"
+        isUnread:
+          type: boolean
+          x-nullable: false
       required:
         - id
         - userName
         - text
         - createdAt
+        - isUnread
 
     OnlineUser:
       type: object

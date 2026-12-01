@@ -27,8 +27,9 @@ type Querier interface {
 	DiagramConnectionList(ctx context.Context, diagramID string) ([]sqlc.DiagramConnection, error)
 
 	DiagramCommentCreate(ctx context.Context, arg sqlc.DiagramCommentCreateParams) (sqlc.DiagramComment, error)
-	DiagramCommentList(ctx context.Context, diagramID string, diagramShapeID string) ([]sqlc.DiagramCommentListRow, error)
-	DiagramCommentStats(ctx context.Context, diagramID string) ([]sqlc.DiagramCommentStatsRow, error)
+	DiagramCommentList(ctx context.Context, arg sqlc.DiagramCommentListParams) ([]sqlc.DiagramCommentListRow, error)
+	DiagramCommentStats(ctx context.Context, diagramID string, userID *string) ([]sqlc.DiagramCommentStatsRow, error)
+	DiagramCommentReadUpsert(ctx context.Context, arg sqlc.DiagramCommentReadUpsertParams) error
 	DiagramCommentFlatList(ctx context.Context, diagramID string) ([]sqlc.DiagramComment, error)
 
 	DiagramCollaboratorUpsert(ctx context.Context, arg sqlc.DiagramCollaboratorUpsertParams) (sqlc.DiagramCollaborator, error)

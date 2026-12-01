@@ -50,7 +50,7 @@ function makeDeps(overrides: Partial<WebSocketManagerDependencies> = {}) {
             mapShapeFromApi: vi.fn().mockReturnValue({ id: 'mapped' }),
             mapConnectionFromApi: vi.fn().mockReturnValue({ fromShapeId: 'a', toShapeId: 'b' }),
             updateCursors: vi.fn(),
-            commentBadgeUpsert: vi.fn(),
+            commentBadgeIncrement: vi.fn(),
             ...overrides,
         } as WebSocketManagerDependencies,
     };
@@ -448,7 +448,7 @@ describe('WebSocketManager', () => {
             expect(deps.invalidateHistory).toHaveBeenCalledWith([], ['a-b']);
         });
 
-        it('обрабатывает comment:added → вызывает commentBadgeUpsert', async () => {
+        it('обрабатывает comment:added → вызывает commentBadgeIncrement', async () => {
             const { deps, ws } = await setup({
                 getShapeById: vi.fn().mockReturnValue({ fabricGroup: 'grp' }),
             });
@@ -456,7 +456,7 @@ describe('WebSocketManager', () => {
             send(ws, 'comment:added', 's1');
 
             expect(deps.getShapeById).toHaveBeenCalledWith('s1');
-            expect(deps.commentBadgeUpsert).toHaveBeenCalledWith('grp', 1, true);
+            expect(deps.commentBadgeIncrement).toHaveBeenCalledWith('grp', true);
         });
 
         it('comment:added → ничего если shape не найден', async () => {
@@ -466,7 +466,7 @@ describe('WebSocketManager', () => {
 
             send(ws, 'comment:added', 'missing');
 
-            expect(deps.commentBadgeUpsert).not.toHaveBeenCalled();
+            expect(deps.commentBadgeIncrement).not.toHaveBeenCalled();
         });
 
         it('обрабатывает cursor:move', async () => {

@@ -2,6 +2,7 @@
     import Fa from 'svelte-fa';
     import { faTimes } from '@fortawesome/free-solid-svg-icons';
     import { onMount } from 'svelte';
+    import type { Group as FabricGroup } from 'fabric/es';
 
     import { commentBadgeManager } from '../services/CommentBadgeManager';
 
@@ -16,15 +17,35 @@
     let newCommentText = '';
 
     async function handleLoadComments() {
-        if (!$commentsSelectedGroup) return;
-        if (!$commentsSelectedGroup.name) return;
+        const group = $commentsSelectedGroup;
+        if (!group) return;
+        const shapeId = group.name;
+        if (!shapeId) return;
 
         try {
-            const response = await api.diagramService.commentList(diagramId, $commentsSelectedGroup.name);
+            const response = await api.diagramService.commentList(diagramId, shapeId);
             comments = response.comments;
+            await markThreadRead(group, shapeId);
         } catch (error) {
             logger.mustError('Ошибка загрузки комментариев:', error);
             comments = [];
+        }
+    }
+
+    /**
+     * Фиксация прочтения по последнему загруженному комментарию (а не по текущему
+     * времени), чтобы пришедшие во время открытия панели комментарии остались
+     * непрочитанными. Флаги isUnread в уже загруженном списке не сбрасываем.
+     */
+    async function markThreadRead(group: FabricGroup, shapeId: string) {
+        const last = comments[comments.length - 1];
+        if (!last) return;
+
+        try {
+            await api.diagramService.commentMarkRead(diagramId, shapeId, { lastCommentId: last.id });
+            commentBadgeManager.markRead(group);
+        } catch (error) {
+            logger.mustError('Ошибка отметки прочтения комментариев:', error);
         }
     }
 
@@ -40,7 +61,7 @@
                 });
                 // eslint-disable-next-line require-atomic-updates
                 newCommentText = '';
-                commentBadgeManager.upsert($commentsSelectedGroup, 1, true);
+                commentBadgeManager.increment($commentsSelectedGroup, false);
                 await handleLoadComments();
             } catch (error) {
                 logger.mustError('Ошибка создания комментария:', error);
@@ -90,10 +111,19 @@
         </div>
 
         {#each comments as comment (comment.id)}
-            <div class="comment" class:own-comment={comment.userName === $currentUser?.username}>
+            <div
+                class="comment"
+                class:own-comment={comment.userName === $currentUser?.username}
+                class:unread-comment={comment.isUnread}
+            >
                 <div class="comment-header">
                     <span class="user-name">{comment.userName}</span>
-                    <span class="created-at">{formatDate(comment.createdAt)}</span>
+                    <span class="comment-meta">
+                        {#if comment.isUnread}
+                            <span class="new-label">новый</span>
+                        {/if}
+                        <span class="created-at">{formatDate(comment.createdAt)}</span>
+                    </span>
                 </div>
                 <div class="comment-text">{comment.text}</div>
             </div>
@@ -172,6 +202,23 @@
         border-color: var(--bs-primary-border-subtle);
     }
 
+    /* Непрочитанные комментарии: переменные Bootstrap сами переключаются по теме */
+    .unread-comment {
+        border-left: 4px solid var(--bs-warning);
+        border-color: var(--bs-warning-border-subtle);
+        background-color: var(--bs-warning-bg-subtle);
+    }
+
+    .new-label {
+        font-size: 0.75em;
+        font-weight: 600;
+        padding: 0.1rem 0.4rem;
+        border-radius: 4px;
+        color: var(--bs-warning-text-emphasis);
+        background-color: var(--bs-warning-bg-subtle);
+        border: 1px solid var(--bs-warning-border-subtle);
+    }
+
     .comment-header {
         display: flex;
         justify-content: space-between;
@@ -185,6 +232,12 @@
     .created-at {
         font-size: 0.9em;
         color: var(--bs-secondary-color);
+    }
+
+    .comment-meta {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
     }
 
     .comment-text {

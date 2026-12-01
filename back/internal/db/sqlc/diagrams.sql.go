@@ -108,7 +108,17 @@ SELECT
                 AND de.is_active = true
         ) THEN true
         ELSE false
-    END AS has_embeds
+    END AS has_embeds,
+    (
+        SELECT COUNT(*)
+        FROM diagram_comments dc
+        LEFT JOIN diagram_comment_reads dcr
+            ON dcr.diagram_shape_id = dc.diagram_shape_id
+                AND dcr.user_id = $1
+        WHERE dc.diagram_id = diagrams.id
+            AND dc.user_id != $1
+            AND (dcr.last_read_at IS NULL OR dc.created_at > dcr.last_read_at)
+    ) AS unread_comment_count
 FROM diagram_collaborators
 JOIN diagrams
     ON diagrams.id = diagram_collaborators.diagram_id
@@ -117,13 +127,14 @@ ORDER BY diagrams.title ASC
 `
 
 type DiagramListRow struct {
-	ID               string                               `db:"id"`
-	Title            string                               `db:"title"`
-	CreatedAt        time.Time                            `db:"created_at"`
-	UpdatedAt        time.Time                            `db:"updated_at"`
-	Permission       domain.DiagramCollaboratorPermission `db:"permission"`
-	HasCollaborators bool                                 `db:"has_collaborators"`
-	HasEmbeds        bool                                 `db:"has_embeds"`
+	ID                 string                               `db:"id"`
+	Title              string                               `db:"title"`
+	CreatedAt          time.Time                            `db:"created_at"`
+	UpdatedAt          time.Time                            `db:"updated_at"`
+	Permission         domain.DiagramCollaboratorPermission `db:"permission"`
+	HasCollaborators   bool                                 `db:"has_collaborators"`
+	HasEmbeds          bool                                 `db:"has_embeds"`
+	UnreadCommentCount int32                                `db:"unread_comment_count"`
 }
 
 func (q *Queries) DiagramList(ctx context.Context, userID string) ([]DiagramListRow, error) {
@@ -143,6 +154,7 @@ func (q *Queries) DiagramList(ctx context.Context, userID string) ([]DiagramList
 			&i.Permission,
 			&i.HasCollaborators,
 			&i.HasEmbeds,
+			&i.UnreadCommentCount,
 		); err != nil {
 			return nil, err
 		}

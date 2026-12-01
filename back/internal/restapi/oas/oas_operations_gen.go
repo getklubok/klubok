@@ -11,6 +11,7 @@ const (
 	CollaboratorUpsertOperation    OperationName = "CollaboratorUpsert"
 	CommentCreateOperation         OperationName = "CommentCreate"
 	CommentListOperation           OperationName = "CommentList"
+	CommentMarkReadOperation       OperationName = "CommentMarkRead"
 	ConnectionBatchUpsertOperation OperationName = "ConnectionBatchUpsert"
 	ConnectionDeleteOperation      OperationName = "ConnectionDelete"
 	ConnectionUpsertOperation      OperationName = "ConnectionUpsert"

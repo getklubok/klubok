@@ -302,9 +302,9 @@ func (_c *DiagramServiceMock_CommentCreate_Call) RunAndReturn(run func(context.C
 	return _c
 }
 
-// CommentList provides a mock function with given fields: ctx, diagramID, diagramShapeID
-func (_m *DiagramServiceMock) CommentList(ctx context.Context, diagramID domain.DiagramID, diagramShapeID domain.ShapeID) ([]domain.DiagramComment, error) {
-	ret := _m.Called(ctx, diagramID, diagramShapeID)
+// CommentList provides a mock function with given fields: ctx, userID, diagramID, diagramShapeID
+func (_m *DiagramServiceMock) CommentList(ctx context.Context, userID domain.UserID, diagramID domain.DiagramID, diagramShapeID domain.ShapeID) ([]domain.DiagramComment, error) {
+	ret := _m.Called(ctx, userID, diagramID, diagramShapeID)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CommentList")
@@ -312,19 +312,19 @@ func (_m *DiagramServiceMock) CommentList(ctx context.Context, diagramID domain.
 
 	var r0 []domain.DiagramComment
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, domain.DiagramID, domain.ShapeID) ([]domain.DiagramComment, error)); ok {
-		return rf(ctx, diagramID, diagramShapeID)
+	if rf, ok := ret.Get(0).(func(context.Context, domain.UserID, domain.DiagramID, domain.ShapeID) ([]domain.DiagramComment, error)); ok {
+		return rf(ctx, userID, diagramID, diagramShapeID)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, domain.DiagramID, domain.ShapeID) []domain.DiagramComment); ok {
-		r0 = rf(ctx, diagramID, diagramShapeID)
+	if rf, ok := ret.Get(0).(func(context.Context, domain.UserID, domain.DiagramID, domain.ShapeID) []domain.DiagramComment); ok {
+		r0 = rf(ctx, userID, diagramID, diagramShapeID)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]domain.DiagramComment)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, domain.DiagramID, domain.ShapeID) error); ok {
-		r1 = rf(ctx, diagramID, diagramShapeID)
+	if rf, ok := ret.Get(1).(func(context.Context, domain.UserID, domain.DiagramID, domain.ShapeID) error); ok {
+		r1 = rf(ctx, userID, diagramID, diagramShapeID)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -339,15 +339,16 @@ type DiagramServiceMock_CommentList_Call struct {
 
 // CommentList is a helper method to define mock.On call
 //   - ctx context.Context
+//   - userID domain.UserID
 //   - diagramID domain.DiagramID
 //   - diagramShapeID domain.ShapeID
-func (_e *DiagramServiceMock_Expecter) CommentList(ctx interface{}, diagramID interface{}, diagramShapeID interface{}) *DiagramServiceMock_CommentList_Call {
-	return &DiagramServiceMock_CommentList_Call{Call: _e.mock.On("CommentList", ctx, diagramID, diagramShapeID)}
+func (_e *DiagramServiceMock_Expecter) CommentList(ctx interface{}, userID interface{}, diagramID interface{}, diagramShapeID interface{}) *DiagramServiceMock_CommentList_Call {
+	return &DiagramServiceMock_CommentList_Call{Call: _e.mock.On("CommentList", ctx, userID, diagramID, diagramShapeID)}
 }
 
-func (_c *DiagramServiceMock_CommentList_Call) Run(run func(ctx context.Context, diagramID domain.DiagramID, diagramShapeID domain.ShapeID)) *DiagramServiceMock_CommentList_Call {
+func (_c *DiagramServiceMock_CommentList_Call) Run(run func(ctx context.Context, userID domain.UserID, diagramID domain.DiagramID, diagramShapeID domain.ShapeID)) *DiagramServiceMock_CommentList_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(domain.DiagramID), args[2].(domain.ShapeID))
+		run(args[0].(context.Context), args[1].(domain.UserID), args[2].(domain.DiagramID), args[3].(domain.ShapeID))
 	})
 	return _c
 }
@@ -357,7 +358,57 @@ func (_c *DiagramServiceMock_CommentList_Call) Return(_a0 []domain.DiagramCommen
 	return _c
 }
 
-func (_c *DiagramServiceMock_CommentList_Call) RunAndReturn(run func(context.Context, domain.DiagramID, domain.ShapeID) ([]domain.DiagramComment, error)) *DiagramServiceMock_CommentList_Call {
+func (_c *DiagramServiceMock_CommentList_Call) RunAndReturn(run func(context.Context, domain.UserID, domain.DiagramID, domain.ShapeID) ([]domain.DiagramComment, error)) *DiagramServiceMock_CommentList_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CommentMarkRead provides a mock function with given fields: ctx, userID, diagramID, diagramShapeID, lastCommentID
+func (_m *DiagramServiceMock) CommentMarkRead(ctx context.Context, userID domain.UserID, diagramID domain.DiagramID, diagramShapeID domain.ShapeID, lastCommentID domain.CommentID) error {
+	ret := _m.Called(ctx, userID, diagramID, diagramShapeID, lastCommentID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CommentMarkRead")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, domain.UserID, domain.DiagramID, domain.ShapeID, domain.CommentID) error); ok {
+		r0 = rf(ctx, userID, diagramID, diagramShapeID, lastCommentID)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// DiagramServiceMock_CommentMarkRead_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CommentMarkRead'
+type DiagramServiceMock_CommentMarkRead_Call struct {
+	*mock.Call
+}
+
+// CommentMarkRead is a helper method to define mock.On call
+//   - ctx context.Context
+//   - userID domain.UserID
+//   - diagramID domain.DiagramID
+//   - diagramShapeID domain.ShapeID
+//   - lastCommentID domain.CommentID
+func (_e *DiagramServiceMock_Expecter) CommentMarkRead(ctx interface{}, userID interface{}, diagramID interface{}, diagramShapeID interface{}, lastCommentID interface{}) *DiagramServiceMock_CommentMarkRead_Call {
+	return &DiagramServiceMock_CommentMarkRead_Call{Call: _e.mock.On("CommentMarkRead", ctx, userID, diagramID, diagramShapeID, lastCommentID)}
+}
+
+func (_c *DiagramServiceMock_CommentMarkRead_Call) Run(run func(ctx context.Context, userID domain.UserID, diagramID domain.DiagramID, diagramShapeID domain.ShapeID, lastCommentID domain.CommentID)) *DiagramServiceMock_CommentMarkRead_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(domain.UserID), args[2].(domain.DiagramID), args[3].(domain.ShapeID), args[4].(domain.CommentID))
+	})
+	return _c
+}
+
+func (_c *DiagramServiceMock_CommentMarkRead_Call) Return(_a0 error) *DiagramServiceMock_CommentMarkRead_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *DiagramServiceMock_CommentMarkRead_Call) RunAndReturn(run func(context.Context, domain.UserID, domain.DiagramID, domain.ShapeID, domain.CommentID) error) *DiagramServiceMock_CommentMarkRead_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -271,6 +271,40 @@ func TestRequestLoggerSkipsPaths(t *testing.T) {
 	}
 }
 
+// TestSetupAPIMiddlewaresCORSAllowedMethods — preflight обязан пропускать каждый
+// метод, который есть в API: без PUT браузер не отправит CommentMarkRead.
+func TestSetupAPIMiddlewaresCORSAllowedMethods(t *testing.T) {
+	tests := []struct {
+		name   string
+		method string
+	}{
+		{name: "PUT", method: http.MethodPut},
+		{name: "POST", method: http.MethodPost},
+		{name: "DELETE", method: http.MethodDelete},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			manager := NewMiddlewareManager(
+				&Configuration{HTTP: HTTPServer{CORS: HTTPCORS{Enabled: true, AllowOrigins: []string{"https://example.com"}}}},
+				passthroughMiddleware,
+				nil,
+			)
+			handler := manager.SetupAPIMiddlewares(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodOptions, "/api/diagrams/1/comments/2/read", nil)
+			req.Header.Set("Origin", "https://example.com")
+			req.Header.Set("Access-Control-Request-Method", tt.method)
+
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			assert.Equal(t, "https://example.com", rec.Header().Get("Access-Control-Allow-Origin"))
+			assert.Contains(t, rec.Header().Get("Access-Control-Allow-Methods"), tt.method)
+		})
+	}
+}
+
 func passthroughMiddleware(next http.Handler) http.Handler {
 	return next
 }

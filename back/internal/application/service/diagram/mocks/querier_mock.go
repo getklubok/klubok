@@ -362,9 +362,9 @@ func (_c *QuerierMock_DiagramCommentFlatList_Call) RunAndReturn(run func(context
 	return _c
 }
 
-// DiagramCommentList provides a mock function with given fields: ctx, diagramID, diagramShapeID
-func (_m *QuerierMock) DiagramCommentList(ctx context.Context, diagramID string, diagramShapeID string) ([]sqlc.DiagramCommentListRow, error) {
-	ret := _m.Called(ctx, diagramID, diagramShapeID)
+// DiagramCommentList provides a mock function with given fields: ctx, arg
+func (_m *QuerierMock) DiagramCommentList(ctx context.Context, arg sqlc.DiagramCommentListParams) ([]sqlc.DiagramCommentListRow, error) {
+	ret := _m.Called(ctx, arg)
 
 	if len(ret) == 0 {
 		panic("no return value specified for DiagramCommentList")
@@ -372,19 +372,19 @@ func (_m *QuerierMock) DiagramCommentList(ctx context.Context, diagramID string,
 
 	var r0 []sqlc.DiagramCommentListRow
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) ([]sqlc.DiagramCommentListRow, error)); ok {
-		return rf(ctx, diagramID, diagramShapeID)
+	if rf, ok := ret.Get(0).(func(context.Context, sqlc.DiagramCommentListParams) ([]sqlc.DiagramCommentListRow, error)); ok {
+		return rf(ctx, arg)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, string) []sqlc.DiagramCommentListRow); ok {
-		r0 = rf(ctx, diagramID, diagramShapeID)
+	if rf, ok := ret.Get(0).(func(context.Context, sqlc.DiagramCommentListParams) []sqlc.DiagramCommentListRow); ok {
+		r0 = rf(ctx, arg)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]sqlc.DiagramCommentListRow)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string, string) error); ok {
-		r1 = rf(ctx, diagramID, diagramShapeID)
+	if rf, ok := ret.Get(1).(func(context.Context, sqlc.DiagramCommentListParams) error); ok {
+		r1 = rf(ctx, arg)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -399,15 +399,14 @@ type QuerierMock_DiagramCommentList_Call struct {
 
 // DiagramCommentList is a helper method to define mock.On call
 //   - ctx context.Context
-//   - diagramID string
-//   - diagramShapeID string
-func (_e *QuerierMock_Expecter) DiagramCommentList(ctx interface{}, diagramID interface{}, diagramShapeID interface{}) *QuerierMock_DiagramCommentList_Call {
-	return &QuerierMock_DiagramCommentList_Call{Call: _e.mock.On("DiagramCommentList", ctx, diagramID, diagramShapeID)}
+//   - arg sqlc.DiagramCommentListParams
+func (_e *QuerierMock_Expecter) DiagramCommentList(ctx interface{}, arg interface{}) *QuerierMock_DiagramCommentList_Call {
+	return &QuerierMock_DiagramCommentList_Call{Call: _e.mock.On("DiagramCommentList", ctx, arg)}
 }
 
-func (_c *QuerierMock_DiagramCommentList_Call) Run(run func(ctx context.Context, diagramID string, diagramShapeID string)) *QuerierMock_DiagramCommentList_Call {
+func (_c *QuerierMock_DiagramCommentList_Call) Run(run func(ctx context.Context, arg sqlc.DiagramCommentListParams)) *QuerierMock_DiagramCommentList_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(string), args[2].(string))
+		run(args[0].(context.Context), args[1].(sqlc.DiagramCommentListParams))
 	})
 	return _c
 }
@@ -417,14 +416,61 @@ func (_c *QuerierMock_DiagramCommentList_Call) Return(_a0 []sqlc.DiagramCommentL
 	return _c
 }
 
-func (_c *QuerierMock_DiagramCommentList_Call) RunAndReturn(run func(context.Context, string, string) ([]sqlc.DiagramCommentListRow, error)) *QuerierMock_DiagramCommentList_Call {
+func (_c *QuerierMock_DiagramCommentList_Call) RunAndReturn(run func(context.Context, sqlc.DiagramCommentListParams) ([]sqlc.DiagramCommentListRow, error)) *QuerierMock_DiagramCommentList_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
-// DiagramCommentStats provides a mock function with given fields: ctx, diagramID
-func (_m *QuerierMock) DiagramCommentStats(ctx context.Context, diagramID string) ([]sqlc.DiagramCommentStatsRow, error) {
-	ret := _m.Called(ctx, diagramID)
+// DiagramCommentReadUpsert provides a mock function with given fields: ctx, arg
+func (_m *QuerierMock) DiagramCommentReadUpsert(ctx context.Context, arg sqlc.DiagramCommentReadUpsertParams) error {
+	ret := _m.Called(ctx, arg)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DiagramCommentReadUpsert")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, sqlc.DiagramCommentReadUpsertParams) error); ok {
+		r0 = rf(ctx, arg)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// QuerierMock_DiagramCommentReadUpsert_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DiagramCommentReadUpsert'
+type QuerierMock_DiagramCommentReadUpsert_Call struct {
+	*mock.Call
+}
+
+// DiagramCommentReadUpsert is a helper method to define mock.On call
+//   - ctx context.Context
+//   - arg sqlc.DiagramCommentReadUpsertParams
+func (_e *QuerierMock_Expecter) DiagramCommentReadUpsert(ctx interface{}, arg interface{}) *QuerierMock_DiagramCommentReadUpsert_Call {
+	return &QuerierMock_DiagramCommentReadUpsert_Call{Call: _e.mock.On("DiagramCommentReadUpsert", ctx, arg)}
+}
+
+func (_c *QuerierMock_DiagramCommentReadUpsert_Call) Run(run func(ctx context.Context, arg sqlc.DiagramCommentReadUpsertParams)) *QuerierMock_DiagramCommentReadUpsert_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(sqlc.DiagramCommentReadUpsertParams))
+	})
+	return _c
+}
+
+func (_c *QuerierMock_DiagramCommentReadUpsert_Call) Return(_a0 error) *QuerierMock_DiagramCommentReadUpsert_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *QuerierMock_DiagramCommentReadUpsert_Call) RunAndReturn(run func(context.Context, sqlc.DiagramCommentReadUpsertParams) error) *QuerierMock_DiagramCommentReadUpsert_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DiagramCommentStats provides a mock function with given fields: ctx, diagramID, userID
+func (_m *QuerierMock) DiagramCommentStats(ctx context.Context, diagramID string, userID *string) ([]sqlc.DiagramCommentStatsRow, error) {
+	ret := _m.Called(ctx, diagramID, userID)
 
 	if len(ret) == 0 {
 		panic("no return value specified for DiagramCommentStats")
@@ -432,19 +478,19 @@ func (_m *QuerierMock) DiagramCommentStats(ctx context.Context, diagramID string
 
 	var r0 []sqlc.DiagramCommentStatsRow
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string) ([]sqlc.DiagramCommentStatsRow, error)); ok {
-		return rf(ctx, diagramID)
+	if rf, ok := ret.Get(0).(func(context.Context, string, *string) ([]sqlc.DiagramCommentStatsRow, error)); ok {
+		return rf(ctx, diagramID, userID)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string) []sqlc.DiagramCommentStatsRow); ok {
-		r0 = rf(ctx, diagramID)
+	if rf, ok := ret.Get(0).(func(context.Context, string, *string) []sqlc.DiagramCommentStatsRow); ok {
+		r0 = rf(ctx, diagramID, userID)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]sqlc.DiagramCommentStatsRow)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, string) error); ok {
-		r1 = rf(ctx, diagramID)
+	if rf, ok := ret.Get(1).(func(context.Context, string, *string) error); ok {
+		r1 = rf(ctx, diagramID, userID)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -460,13 +506,14 @@ type QuerierMock_DiagramCommentStats_Call struct {
 // DiagramCommentStats is a helper method to define mock.On call
 //   - ctx context.Context
 //   - diagramID string
-func (_e *QuerierMock_Expecter) DiagramCommentStats(ctx interface{}, diagramID interface{}) *QuerierMock_DiagramCommentStats_Call {
-	return &QuerierMock_DiagramCommentStats_Call{Call: _e.mock.On("DiagramCommentStats", ctx, diagramID)}
+//   - userID *string
+func (_e *QuerierMock_Expecter) DiagramCommentStats(ctx interface{}, diagramID interface{}, userID interface{}) *QuerierMock_DiagramCommentStats_Call {
+	return &QuerierMock_DiagramCommentStats_Call{Call: _e.mock.On("DiagramCommentStats", ctx, diagramID, userID)}
 }
 
-func (_c *QuerierMock_DiagramCommentStats_Call) Run(run func(ctx context.Context, diagramID string)) *QuerierMock_DiagramCommentStats_Call {
+func (_c *QuerierMock_DiagramCommentStats_Call) Run(run func(ctx context.Context, diagramID string, userID *string)) *QuerierMock_DiagramCommentStats_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(string))
+		run(args[0].(context.Context), args[1].(string), args[2].(*string))
 	})
 	return _c
 }
@@ -476,7 +523,7 @@ func (_c *QuerierMock_DiagramCommentStats_Call) Return(_a0 []sqlc.DiagramComment
 	return _c
 }
 
-func (_c *QuerierMock_DiagramCommentStats_Call) RunAndReturn(run func(context.Context, string) ([]sqlc.DiagramCommentStatsRow, error)) *QuerierMock_DiagramCommentStats_Call {
+func (_c *QuerierMock_DiagramCommentStats_Call) RunAndReturn(run func(context.Context, string, *string) ([]sqlc.DiagramCommentStatsRow, error)) *QuerierMock_DiagramCommentStats_Call {
 	_c.Call.Return(run)
 	return _c
 }

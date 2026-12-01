@@ -626,6 +626,156 @@ func decodeCommentListParams(args [2]string, argsEscaped bool, r *http.Request) 
 	return params, nil
 }
 
+// CommentMarkReadParams is parameters of CommentMarkRead operation.
+type CommentMarkReadParams struct {
+	// Diagram ID.
+	DiagramId Ulid
+	// Diagram shape ID.
+	DiagramShapeId Ulid
+}
+
+func unpackCommentMarkReadParams(packed middleware.Parameters) (params CommentMarkReadParams) {
+	{
+		key := middleware.ParameterKey{
+			Name: "diagramId",
+			In:   "path",
+		}
+		params.DiagramId = packed[key].(Ulid)
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "diagramShapeId",
+			In:   "path",
+		}
+		params.DiagramShapeId = packed[key].(Ulid)
+	}
+	return params
+}
+
+func decodeCommentMarkReadParams(args [2]string, argsEscaped bool, r *http.Request) (params CommentMarkReadParams, _ error) {
+	// Decode path: diagramId.
+	if err := func() error {
+		param := args[0]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[0])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "diagramId",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				var paramsDotDiagramIdVal string
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotDiagramIdVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.DiagramId = Ulid(paramsDotDiagramIdVal)
+				return nil
+			}(); err != nil {
+				return err
+			}
+			if err := func() error {
+				if err := params.DiagramId.Validate(); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "diagramId",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	// Decode path: diagramShapeId.
+	if err := func() error {
+		param := args[1]
+		if argsEscaped {
+			unescaped, err := url.PathUnescape(args[1])
+			if err != nil {
+				return errors.Wrap(err, "unescape path")
+			}
+			param = unescaped
+		}
+		if len(param) > 0 {
+			d := uri.NewPathDecoder(uri.PathDecoderConfig{
+				Param:   "diagramShapeId",
+				Value:   param,
+				Style:   uri.PathStyleSimple,
+				Explode: false,
+			})
+
+			if err := func() error {
+				var paramsDotDiagramShapeIdVal string
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotDiagramShapeIdVal = c
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.DiagramShapeId = Ulid(paramsDotDiagramShapeIdVal)
+				return nil
+			}(); err != nil {
+				return err
+			}
+			if err := func() error {
+				if err := params.DiagramShapeId.Validate(); err != nil {
+					return err
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		} else {
+			return validate.ErrFieldRequired
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "diagramShapeId",
+			In:   "path",
+			Err:  err,
+		}
+	}
+	return params, nil
+}
+
 // ConnectionBatchUpsertParams is parameters of ConnectionBatchUpsert operation.
 type ConnectionBatchUpsertParams struct {
 	// Diagram ID.

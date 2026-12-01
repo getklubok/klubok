@@ -23,6 +23,8 @@ func diagramListRowToDomain(s sqlc.DiagramListRow) domain.Diagram {
 		HasEmbeds:        s.HasEmbeds,
 		CreatedAt:        s.CreatedAt,
 		UpdatedAt:        s.UpdatedAt,
+
+		UnreadCommentCount: s.UnreadCommentCount,
 	}
 }
 

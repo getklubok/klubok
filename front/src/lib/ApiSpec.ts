@@ -216,6 +216,11 @@ export interface CommentCreateResponse {
   comment: DiagramComment;
 }
 
+export interface CommentMarkReadRequest {
+  /** ID */
+  lastCommentId: Ulid;
+}
+
 export interface UserRegisterRequest {
   /** User email address */
   email: Email;
@@ -308,6 +313,8 @@ export interface Diagram {
   createdAt: Datetime;
   /** Datetime */
   updatedAt: Datetime;
+  /** @format int32 */
+  unreadCommentCount: number;
 }
 
 export interface DiagramInfo {
@@ -331,6 +338,8 @@ export interface DiagramShapeCommentStats {
   shapeId: Ulid;
   /** @format int32 */
   commentCount: number;
+  /** @format int32 */
+  unreadCount: number;
 }
 
 export interface DiagramShape {
@@ -423,6 +432,7 @@ export interface DiagramComment {
   text: string;
   /** Datetime */
   createdAt: Datetime;
+  isUnread: boolean;
 }
 
 export interface OnlineUser {
@@ -1309,6 +1319,35 @@ export class ApiSpec<SecurityDataType extends unknown> {
         secure: true,
         type: "application/json",
         format: "json",
+        ...params,
+      }),
+
+    /**
+     * No description
+     *
+     * @tags DiagramService
+     * @name CommentMarkRead
+     * @summary Mark comments thread as read.
+     * @request PUT:/diagrams/{diagramId}/comments/{diagramShapeId}/read
+     * @secure
+     * @response `204` `void` A successful response.
+     * @response `401` `GeneralError`
+     * @response `403` `GeneralError`
+     * @response `429` `GeneralError`
+     * @response `500` `GeneralError`
+     */
+    commentMarkRead: (
+      diagramId: Ulid,
+      diagramShapeId: Ulid,
+      data: CommentMarkReadRequest,
+      params: RequestParams = {},
+    ) =>
+      this.http.request<void, GeneralError>({
+        path: `/diagrams/${diagramId}/comments/${diagramShapeId}/read`,
+        method: "PUT",
+        body: data,
+        secure: true,
+        type: "application/json",
         ...params,
       }),
 

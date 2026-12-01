@@ -75,7 +75,7 @@ export interface WebSocketManagerDependencies {
     mapShapeFromApi: (shape: DiagramShape) => ShapeElement;
     mapConnectionFromApi: (conn: DiagramConnection) => ConnectionElement;
     updateCursors: (fn: (cursors: CursorData[]) => CursorData[]) => void;
-    commentBadgeUpsert: (group: FabricGroup, count: number, increment: boolean) => void;
+    commentBadgeIncrement: (group: FabricGroup, unread: boolean) => void;
 }
 
 const defaultDeps: WebSocketManagerDependencies = {
@@ -106,7 +106,7 @@ const defaultDeps: WebSocketManagerDependencies = {
     mapShapeFromApi: mapShapeFromApi,
     mapConnectionFromApi: mapConnectionFromApi,
     updateCursors: (fn) => cursors.update(fn),
-    commentBadgeUpsert: (group, count, increment) => commentBadgeManager.upsert(group, count, increment),
+    commentBadgeIncrement: (group, unread) => commentBadgeManager.increment(group, unread),
 };
 
 export class WebSocketManager {
@@ -345,7 +345,7 @@ export class WebSocketManager {
             return;
         }
 
-        this.deps.commentBadgeUpsert(shape.fabricGroup as FabricGroup, 1, true);
+        this.deps.commentBadgeIncrement(shape.fabricGroup as FabricGroup, true);
     }
 
     private cursorMove(cursorData: CursorPosition) {

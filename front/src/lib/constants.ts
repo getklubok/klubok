@@ -38,3 +38,11 @@ export const IMAGE_INSERT_SIZE = 320;
 
 // Глубина истории undo/redo (в памяти вкладки, не переживает перезагрузку страницы).
 export const HISTORY_LIMIT = 25;
+
+// Бейдж комментариев на фигуре: светлые исходники цветов, тёмный вариант
+// считает applyThemeColor. Общее число показывается всегда, янтарный фон —
+// только когда есть непрочитанные комментарии.
+export const COMMENT_BADGE_READ_FILL: string = '#333333';
+export const COMMENT_BADGE_READ_TEXT: string = 'white';
+export const COMMENT_BADGE_UNREAD_FILL: string = '#F59E0B';
+export const COMMENT_BADGE_UNREAD_TEXT: string = '#333333';

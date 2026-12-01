@@ -32,6 +32,8 @@ type Diagram struct {
 	HasEmbeds        bool
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+
+	UnreadCommentCount int32
 }
 
 type DiagramShape struct {
@@ -149,6 +151,7 @@ type DiagramConnection struct {
 type DiagramShapeCommentStat struct {
 	ShapeID      ShapeID
 	CommentCount int32
+	UnreadCount  int32
 }
 
 type DiagramComment struct {
@@ -159,6 +162,7 @@ type DiagramComment struct {
 	UserName       string    `json:"userName"`
 	Text           string    `json:"text"`
 	CreatedAt      time.Time `json:"createdAt"`
+	IsUnread       bool      `json:"isUnread"`
 }
 
 type DiagramCollaborator struct {

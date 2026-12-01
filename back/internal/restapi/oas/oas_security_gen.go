@@ -39,6 +39,7 @@ var operationRolesSessionCookie = map[string][]string{
 	CollaboratorUpsertOperation:    []string{},
 	CommentCreateOperation:         []string{},
 	CommentListOperation:           []string{},
+	CommentMarkReadOperation:       []string{},
 	ConnectionBatchUpsertOperation: []string{},
 	ConnectionDeleteOperation:      []string{},
 	ConnectionUpsertOperation:      []string{},

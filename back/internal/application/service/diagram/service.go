@@ -125,7 +125,8 @@ func (s *Service) Info(ctx context.Context, diagramID domain.DiagramID) (domain.
 		return domain.DiagramInfo{}, fmt.Errorf("get diagram: %w", err)
 	}
 
-	scs, err := s.getShConCom(ctx, diagramID)
+	// Embed не имеет пользователя: непрочитанные не считаются, общий счётчик сохраняется.
+	scs, err := s.getShConCom(ctx, diagramID, nil)
 	if err != nil {
 		return domain.DiagramInfo{}, fmt.Errorf("get shapes, connections and comments: %w", err)
 	}
@@ -151,7 +152,7 @@ func (s *Service) InfoByUser(ctx context.Context, diagramID domain.DiagramID, us
 		return domain.DiagramInfo{}, fmt.Errorf("get diagram: %w", err)
 	}
 
-	scs, err := s.getShConCom(ctx, diagramID)
+	scs, err := s.getShConCom(ctx, diagramID, &userID)
 	if err != nil {
 		return domain.DiagramInfo{}, fmt.Errorf("get shapes, connections and comments: %w", err)
 	}
@@ -382,13 +383,43 @@ func (s *Service) CommentCreate(ctx context.Context, userID domain.UserID, comme
 	return commentToDomain(res), nil
 }
 
-func (s *Service) CommentList(ctx context.Context, diagramID domain.DiagramID, diagramShapeID domain.ShapeID) ([]domain.DiagramComment, error) {
-	res, err := s.querier.DiagramCommentList(ctx, diagramID.String(), diagramShapeID.String())
+func (s *Service) CommentList(
+	ctx context.Context,
+	userID domain.UserID,
+	diagramID domain.DiagramID,
+	diagramShapeID domain.ShapeID,
+) ([]domain.DiagramComment, error) {
+	res, err := s.querier.DiagramCommentList(ctx, sqlc.DiagramCommentListParams{
+		DiagramID:      diagramID.String(),
+		DiagramShapeID: diagramShapeID.String(),
+		UserID:         userID.String(),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("get diagram comments: %w", err)
 	}
 
 	return commentListRowsToDomains(res), nil
+}
+
+// CommentMarkRead фиксирует прочтение треда по времени создания lastCommentID.
+// Операция идемпотентна: чужой или устаревший комментарий не сдвигает отметку назад.
+func (s *Service) CommentMarkRead(
+	ctx context.Context,
+	userID domain.UserID,
+	diagramID domain.DiagramID,
+	diagramShapeID domain.ShapeID,
+	lastCommentID domain.CommentID,
+) error {
+	if err := s.querier.DiagramCommentReadUpsert(ctx, sqlc.DiagramCommentReadUpsertParams{
+		ID:             lastCommentID.String(),
+		DiagramID:      diagramID.String(),
+		DiagramShapeID: diagramShapeID.String(),
+		UserID:         userID.String(),
+	}); err != nil {
+		return fmt.Errorf("mark diagram comment read: %w", err)
+	}
+
+	return nil
 }
 
 func (s *Service) CollaboratorUpsert(ctx context.Context, collaborator domain.DiagramCollaborator) (domain.DiagramCollaborator, error) {
@@ -710,7 +741,7 @@ func (s *Service) enrichPreviews(ctx context.Context, diagramID domain.DiagramID
 	return nil
 }
 
-func (s *Service) getShConCom(ctx context.Context, diagramID domain.DiagramID) (shConCom, error) {
+func (s *Service) getShConCom(ctx context.Context, diagramID domain.DiagramID, userID *domain.UserID) (shConCom, error) {
 	dbShapes, err := s.querier.DiagramShapeList(ctx, diagramID.String())
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return shConCom{}, fmt.Errorf("get diagram shapes: %w", err)
@@ -736,7 +767,13 @@ func (s *Service) getShConCom(ctx context.Context, diagramID domain.DiagramID) (
 		})
 	}
 
-	shapeCommentStats, err := s.querier.DiagramCommentStats(ctx, diagramID.String())
+	var commentUserID *string
+	if userID != nil {
+		id := userID.String()
+		commentUserID = &id
+	}
+
+	shapeCommentStats, err := s.querier.DiagramCommentStats(ctx, diagramID.String(), commentUserID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return shConCom{}, fmt.Errorf("get diagram comment shapes: %w", err)
 	}

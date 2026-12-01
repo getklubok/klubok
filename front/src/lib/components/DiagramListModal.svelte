@@ -9,6 +9,7 @@
         faFileImport,
         faPlus,
         faCode,
+        faCommentDots,
     } from '@fortawesome/free-solid-svg-icons';
 
     import { onMount } from 'svelte';
@@ -253,6 +254,12 @@
                                         </span>
                                     {/if}
                                     <PermissionBadge permission={diagram.permission} />
+                                    {#if diagram.unreadCommentCount > 0}
+                                        <span class="badge bg-warning text-dark" title="Непрочитанные комментарии">
+                                            <Fa icon={faCommentDots} />
+                                            {diagram.unreadCommentCount}
+                                        </span>
+                                    {/if}
                                 </div>
 
                                 <!-- Колонка действий -->

@@ -22,6 +22,7 @@ func commentListRowToDomain(src sqlc.DiagramCommentListRow) domain.DiagramCommen
 		UserID:         domain.UserID(src.UserID),
 		UserName:       src.UserName,
 		Text:           src.Text,
+		IsUnread:       src.IsUnread,
 		CreatedAt:      src.CreatedAt,
 	}
 }
@@ -50,5 +51,6 @@ func commentStatRow(src sqlc.DiagramCommentStatsRow) domain.DiagramShapeCommentS
 	return domain.DiagramShapeCommentStat{
 		ShapeID:      domain.ShapeID(src.ShapeID),
 		CommentCount: src.CommentCount,
+		UnreadCount:  src.UnreadCount,
 	}
 }

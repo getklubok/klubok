@@ -10,6 +10,7 @@ func diagramCommentFromDomain(src domain.DiagramComment) oas.DiagramComment {
 		ID:        oas.Ulid(src.ID),
 		UserName:  oas.Username(src.UserName),
 		Text:      src.Text,
+		IsUnread:  src.IsUnread,
 		CreatedAt: oas.Datetime(src.CreatedAt),
 	}
 }

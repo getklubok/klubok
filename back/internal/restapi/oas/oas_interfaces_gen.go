@@ -21,6 +21,10 @@ type CommentListRes interface {
 	commentListRes()
 }
 
+type CommentMarkReadRes interface {
+	commentMarkReadRes()
+}
+
 type ConnectionBatchUpsertRes interface {
 	connectionBatchUpsertRes()
 }

@@ -120,7 +120,7 @@ func (m *MiddlewareManager) apiCORS() func(http.Handler) http.Handler {
 
 	return cors.Handler(cors.Options{
 		AllowedOrigins:   m.cfg.HTTP.CORS.AllowOrigins,
-		AllowedMethods:   []string{"GET", "POST", "PATCH", "DELETE"},
+		AllowedMethods:   []string{"GET", "POST", "PATCH", "PUT", "DELETE"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-Auth-Token"},
 		AllowCredentials: m.cfg.HTTP.CORS.AllowCredentials,
 		MaxAge:           defaultCORSMaxAge, // Maximum value not ignored by any of major browsers

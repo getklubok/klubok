@@ -98,7 +98,22 @@ func (q *Queries) DiagramCommentFlatList(ctx context.Context, diagramID string) 
 }
 
 const diagramCommentList = `-- name: DiagramCommentList :many
-SELECT diagram_comments.id, diagram_comments.diagram_id, diagram_comments.diagram_shape_id, diagram_comments.user_id, diagram_comments.text, diagram_comments.created_at, users.username AS user_name
+SELECT
+    diagram_comments.id, diagram_comments.diagram_id, diagram_comments.diagram_shape_id, diagram_comments.user_id, diagram_comments.text, diagram_comments.created_at,
+    users.username AS user_name,
+    CASE
+        WHEN diagram_comments.user_id = $3 THEN false
+        WHEN diagram_comments.created_at > COALESCE(
+            (
+                SELECT diagram_comment_reads.last_read_at
+                FROM diagram_comment_reads
+                WHERE diagram_comment_reads.diagram_shape_id = diagram_comments.diagram_shape_id
+                    AND diagram_comment_reads.user_id = $3
+            ),
+            'epoch'::timestamptz
+        ) THEN true
+        ELSE false
+    END AS is_unread
 FROM diagram_comments
 JOIN users
     ON users.id = diagram_comments.user_id
@@ -106,6 +121,12 @@ WHERE diagram_comments.diagram_id = $1
     AND diagram_comments.diagram_shape_id = $2
 ORDER BY diagram_comments.created_at ASC
 `
+
+type DiagramCommentListParams struct {
+	DiagramID      string `db:"diagram_id"`
+	DiagramShapeID string `db:"diagram_shape_id"`
+	UserID         string `db:"user_id"`
+}
 
 type DiagramCommentListRow struct {
 	ID             string    `db:"id"`
@@ -115,10 +136,11 @@ type DiagramCommentListRow struct {
 	Text           string    `db:"text"`
 	CreatedAt      time.Time `db:"created_at"`
 	UserName       string    `db:"user_name"`
+	IsUnread       bool      `db:"is_unread"`
 }
 
-func (q *Queries) DiagramCommentList(ctx context.Context, diagramID string, diagramShapeID string) ([]DiagramCommentListRow, error) {
-	rows, err := q.db.Query(ctx, diagramCommentList, diagramID, diagramShapeID)
+func (q *Queries) DiagramCommentList(ctx context.Context, arg DiagramCommentListParams) ([]DiagramCommentListRow, error) {
+	rows, err := q.db.Query(ctx, diagramCommentList, arg.DiagramID, arg.DiagramShapeID, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -134,6 +156,7 @@ func (q *Queries) DiagramCommentList(ctx context.Context, diagramID string, diag
 			&i.Text,
 			&i.CreatedAt,
 			&i.UserName,
+			&i.IsUnread,
 		); err != nil {
 			return nil, err
 		}
@@ -145,22 +168,63 @@ func (q *Queries) DiagramCommentList(ctx context.Context, diagramID string, diag
 	return items, nil
 }
 
+const diagramCommentReadUpsert = `-- name: DiagramCommentReadUpsert :exec
+INSERT INTO diagram_comment_reads (diagram_shape_id, user_id, last_read_at)
+SELECT comments.diagram_shape_id, $4, comments.created_at
+FROM diagram_comments AS comments
+WHERE comments.id = $1
+    AND comments.diagram_id = $2
+    AND comments.diagram_shape_id = $3
+ON CONFLICT (diagram_shape_id, user_id) DO UPDATE
+SET last_read_at = GREATEST(diagram_comment_reads.last_read_at, EXCLUDED.last_read_at)
+`
+
+type DiagramCommentReadUpsertParams struct {
+	ID             string `db:"id"`
+	DiagramID      string `db:"diagram_id"`
+	DiagramShapeID string `db:"diagram_shape_id"`
+	UserID         string `db:"user_id"`
+}
+
+func (q *Queries) DiagramCommentReadUpsert(ctx context.Context, arg DiagramCommentReadUpsertParams) error {
+	_, err := q.db.Exec(ctx, diagramCommentReadUpsert,
+		arg.ID,
+		arg.DiagramID,
+		arg.DiagramShapeID,
+		arg.UserID,
+	)
+	return err
+}
+
 const diagramCommentStats = `-- name: DiagramCommentStats :many
 SELECT
-    diagram_shape_id AS shape_id,
-    COUNT(*) AS comment_count
+    diagram_comments.diagram_shape_id AS shape_id,
+    COUNT(*) AS comment_count,
+    COUNT(*) FILTER (
+        WHERE diagram_comments.user_id != $2
+            AND diagram_comments.created_at > COALESCE(
+                (
+                    SELECT diagram_comment_reads.last_read_at
+                    FROM diagram_comment_reads
+                    WHERE diagram_comment_reads.diagram_shape_id = diagram_comments.diagram_shape_id
+                        AND diagram_comment_reads.user_id = $2
+                ),
+                'epoch'::timestamptz
+            )
+    ) AS unread_count
 FROM diagram_comments
-WHERE diagram_id = $1
-GROUP BY diagram_shape_id
+WHERE diagram_comments.diagram_id = $1
+GROUP BY diagram_comments.diagram_shape_id
 `
 
 type DiagramCommentStatsRow struct {
 	ShapeID      string `db:"shape_id"`
 	CommentCount int32  `db:"comment_count"`
+	UnreadCount  int32  `db:"unread_count"`
 }
 
-func (q *Queries) DiagramCommentStats(ctx context.Context, diagramID string) ([]DiagramCommentStatsRow, error) {
-	rows, err := q.db.Query(ctx, diagramCommentStats, diagramID)
+func (q *Queries) DiagramCommentStats(ctx context.Context, diagramID string, userID *string) ([]DiagramCommentStatsRow, error) {
+	rows, err := q.db.Query(ctx, diagramCommentStats, diagramID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +232,7 @@ func (q *Queries) DiagramCommentStats(ctx context.Context, diagramID string) ([]
 	items := []DiagramCommentStatsRow{}
 	for rows.Next() {
 		var i DiagramCommentStatsRow
-		if err := rows.Scan(&i.ShapeID, &i.CommentCount); err != nil {
+		if err := rows.Scan(&i.ShapeID, &i.CommentCount, &i.UnreadCount); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

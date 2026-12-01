@@ -29,8 +29,9 @@ type Querier interface {
 	DiagramCommentClear(ctx context.Context, diagramID string, diagramShapeID string) error
 	DiagramCommentCreate(ctx context.Context, arg DiagramCommentCreateParams) (DiagramComment, error)
 	DiagramCommentFlatList(ctx context.Context, diagramID string) ([]DiagramComment, error)
-	DiagramCommentList(ctx context.Context, diagramID string, diagramShapeID string) ([]DiagramCommentListRow, error)
-	DiagramCommentStats(ctx context.Context, diagramID string) ([]DiagramCommentStatsRow, error)
+	DiagramCommentList(ctx context.Context, arg DiagramCommentListParams) ([]DiagramCommentListRow, error)
+	DiagramCommentReadUpsert(ctx context.Context, arg DiagramCommentReadUpsertParams) error
+	DiagramCommentStats(ctx context.Context, diagramID string, userID *string) ([]DiagramCommentStatsRow, error)
 	DiagramConnectionBulkInsert(ctx context.Context, arg []DiagramConnectionBulkInsertParams) (int64, error)
 	DiagramConnectionDelete(ctx context.Context, arg DiagramConnectionDeleteParams) error
 	DiagramConnectionList(ctx context.Context, diagramID string) ([]DiagramConnection, error)

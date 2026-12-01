@@ -1,10 +1,16 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CommentBadgeManager, type CommentBadgeManagerDependencies } from './CommentBadgeManager';
-import type { FabricObject } from 'fabric/es';
-
+import { themeStore } from '../stores/theme';
+import { darkenColor } from '../utils/color';
+import {
+    COMMENT_BADGE_READ_FILL,
+    COMMENT_BADGE_READ_TEXT,
+    COMMENT_BADGE_UNREAD_FILL,
+    COMMENT_BADGE_UNREAD_TEXT,
+} from '../constants';
 function makeDeps(overrides: Partial<CommentBadgeManagerDependencies> = {}): CommentBadgeManagerDependencies {
     return {
-        createBadge: vi.fn().mockReturnValue({} as FabricObject),
+        createBadge: vi.fn().mockReturnValue(makeBadge()),
         ...overrides,
     };
 }
@@ -17,26 +23,40 @@ function makeCanvas() {
     } as unknown as import('fabric/es').Canvas;
 }
 
-function makeBadge(text = '1') {
-    let currentText = text;
-    const textObj = {
-        set: vi.fn((opts: Record<string, unknown>) => {
-            if (opts.text !== undefined) currentText = opts.text as string;
+function makeObj(fill: string) {
+    const obj = {
+        fill,
+        sourceFill: undefined as string | undefined,
+        // applyThemeColor пишет цвет как obj.set('fill', …), а не объектом опций
+        set: vi.fn((keyOrProps: unknown, value?: unknown) => {
+            if (keyOrProps === 'fill') {
+                obj.fill = value as string;
+            } else if (typeof keyOrProps === 'object' && keyOrProps !== null && 'fill' in keyOrProps) {
+                obj.fill = (keyOrProps as { fill: string }).fill;
+            }
         }),
-        get text() {
-            return currentText;
-        },
     };
-    const circleObj = {
-        type: 'circle',
-        set: vi.fn(),
-    };
+
+    return obj;
+}
+
+function makeBadge(options: { unread?: boolean } = {}) {
+    const unread = options.unread ?? false;
+
+    const textObj = makeObj(unread ? COMMENT_BADGE_UNREAD_TEXT : COMMENT_BADGE_READ_TEXT);
+    const circleObj = makeObj(unread ? COMMENT_BADGE_UNREAD_FILL : COMMENT_BADGE_READ_FILL);
+
     return {
         selectable: true,
         evented: true,
         set: vi.fn(),
         getObjects: () => [circleObj, textObj],
-    } as unknown as import('fabric/es').Group;
+        circleObj,
+        textObj,
+    } as unknown as import('fabric/es').Group & {
+        circleObj: ReturnType<typeof makeObj>;
+        textObj: ReturnType<typeof makeObj> & { text: string };
+    };
 }
 
 function makeShape(name = 'shape-1') {
@@ -49,13 +69,16 @@ function makeShape(name = 'shape-1') {
 }
 
 describe('CommentBadgeManager', () => {
-    describe('upsert', () => {
+    beforeEach(() => {
+        themeStore.set('light');
+    });
+
+    describe('set', () => {
         it('ничего не делает если canvas не задан', () => {
             const deps = makeDeps();
             const manager = new CommentBadgeManager(deps);
-            const shape = makeShape();
 
-            manager.upsert(shape, 1, false);
+            manager.set(makeShape(), 1, false);
 
             expect(deps.createBadge).not.toHaveBeenCalled();
         });
@@ -66,63 +89,147 @@ describe('CommentBadgeManager', () => {
             manager.setCanvas(makeCanvas());
             const shape = { ...makeShape(), name: '' } as unknown as import('fabric/es').Group;
 
-            manager.upsert(shape, 1, false);
+            manager.set(shape, 1, false);
 
             expect(deps.createBadge).not.toHaveBeenCalled();
         });
 
-        it('создаёт новый badge и добавляет на canvas', () => {
-            const badge = makeBadge();
-            const deps = makeDeps({
-                createBadge: vi.fn().mockReturnValue(badge),
-            });
+        it('создаёт badge с общим числом и признаком непрочитанных', () => {
+            const badge = makeBadge({ unread: true });
+            const deps = makeDeps({ createBadge: vi.fn().mockReturnValue(badge) });
             const manager = new CommentBadgeManager(deps);
             const canvas = makeCanvas();
             manager.setCanvas(canvas);
-            const shape = makeShape();
 
-            manager.upsert(shape, 1, false);
+            manager.set(makeShape(), 4, true);
 
-            expect(deps.createBadge).toHaveBeenCalledWith(1);
+            expect(deps.createBadge).toHaveBeenCalledWith(4, true);
             expect(badge.selectable).toBe(false);
             expect(badge.evented).toBe(false);
             expect(canvas.add).toHaveBeenCalledWith(badge);
+            expect(badge.circleObj.fill).toBe(COMMENT_BADGE_UNREAD_FILL);
         });
 
-        it('обновляет существующий badge без increment', () => {
-            const badge = makeBadge('3');
-            const deps = makeDeps({
-                createBadge: vi.fn().mockReturnValue(badge),
-            });
+        it('обновляет существующий badge: текст без пересоздания', () => {
+            const badge = makeBadge();
+            const deps = makeDeps({ createBadge: vi.fn().mockReturnValue(badge) });
             const manager = new CommentBadgeManager(deps);
             const canvas = makeCanvas();
             manager.setCanvas(canvas);
             const shape = makeShape();
 
-            manager.upsert(shape, 3, false);
-            manager.upsert(shape, 5, false);
+            manager.set(shape, 3, false);
+            manager.set(shape, 5, false);
 
             expect(deps.createBadge).toHaveBeenCalledTimes(1);
-            const textObj = badge.getObjects()[1] as unknown as { set: ReturnType<typeof vi.fn> };
-            expect(textObj.set).toHaveBeenCalledWith({ text: '5' });
+            expect(badge.textObj.set).toHaveBeenCalledWith({ text: '5' });
             expect(canvas.requestRenderAll).toHaveBeenCalled();
         });
+    });
 
-        it('инкрементирует текст badge при increment=true', () => {
-            const badge = makeBadge('2');
-            const deps = makeDeps({
-                createBadge: vi.fn().mockReturnValue(badge),
-            });
+    describe('подсветка непрочитанных', () => {
+        it('светлая тема: непрочитанный тред — янтарный фон и тёмный текст', () => {
+            const badge = makeBadge();
+            const deps = makeDeps({ createBadge: vi.fn().mockReturnValue(badge) });
             const manager = new CommentBadgeManager(deps);
-            const canvas = makeCanvas();
-            manager.setCanvas(canvas);
+            manager.setCanvas(makeCanvas());
+
+            manager.set(makeShape(), 2, true);
+
+            expect(badge.circleObj.fill).toBe(COMMENT_BADGE_UNREAD_FILL);
+            expect(badge.textObj.fill).toBe(COMMENT_BADGE_UNREAD_TEXT);
+        });
+
+        it('светлая тема: прочитанный тред — тёмный фон и белый текст', () => {
+            const badge = makeBadge({ unread: true });
+            const deps = makeDeps({ createBadge: vi.fn().mockReturnValue(badge) });
+            const manager = new CommentBadgeManager(deps);
+            manager.setCanvas(makeCanvas());
+
+            manager.set(makeShape(), 2, false);
+
+            expect(badge.circleObj.fill).toBe(COMMENT_BADGE_READ_FILL);
+            expect(badge.textObj.fill).toBe(COMMENT_BADGE_READ_TEXT);
+        });
+
+        it('тёмная тема: цвета пересчитываются от светлых исходников', () => {
+            themeStore.set('dark');
+
+            const badge = makeBadge();
+            const deps = makeDeps({ createBadge: vi.fn().mockReturnValue(badge) });
+            const manager = new CommentBadgeManager(deps);
+            manager.setCanvas(makeCanvas());
+
+            manager.set(makeShape(), 2, true);
+
+            expect(badge.circleObj.fill).toBe(darkenColor(COMMENT_BADGE_UNREAD_FILL));
+            expect(badge.textObj.fill).toBe(darkenColor(COMMENT_BADGE_UNREAD_TEXT));
+        });
+
+        it('markRead снимает подсветку и сохраняет общее число', () => {
+            const badge = makeBadge();
+            const deps = makeDeps({ createBadge: vi.fn().mockReturnValue(badge) });
+            const manager = new CommentBadgeManager(deps);
+            manager.setCanvas(makeCanvas());
             const shape = makeShape();
 
-            manager.upsert(shape, 2, false);
-            manager.upsert(shape, 0, true);
+            manager.set(shape, 2, true);
+            manager.markRead(shape);
 
-            const textObj = badge.getObjects()[1] as unknown as { set: ReturnType<typeof vi.fn> };
-            expect(textObj.set).toHaveBeenCalledWith({ text: '3' });
+            expect(badge.circleObj.fill).toBe(COMMENT_BADGE_READ_FILL);
+            expect(badge.textObj.set).not.toHaveBeenCalledWith({ text: '1' });
+            expect(deps.createBadge).toHaveBeenCalledTimes(1);
+        });
+
+        it('markRead ничего не делает если badge не создан', () => {
+            const deps = makeDeps();
+            const manager = new CommentBadgeManager(deps);
+            manager.setCanvas(makeCanvas());
+
+            manager.markRead(makeShape());
+
+            expect(deps.createBadge).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('increment', () => {
+        it('чужой комментарий увеличивает число и включает подсветку', () => {
+            const badge = makeBadge();
+            const deps = makeDeps({ createBadge: vi.fn().mockReturnValue(badge) });
+            const manager = new CommentBadgeManager(deps);
+            manager.setCanvas(makeCanvas());
+            const shape = makeShape();
+
+            manager.set(shape, 2, false);
+            manager.increment(shape, true);
+
+            expect(badge.textObj.set).toHaveBeenCalledWith({ text: '3' });
+            expect(badge.circleObj.fill).toBe(COMMENT_BADGE_UNREAD_FILL);
+        });
+
+        it('свой комментарий увеличивает число без подсветки', () => {
+            const badge = makeBadge({ unread: true });
+            const deps = makeDeps({ createBadge: vi.fn().mockReturnValue(badge) });
+            const manager = new CommentBadgeManager(deps);
+            manager.setCanvas(makeCanvas());
+            const shape = makeShape();
+
+            manager.set(shape, 2, true);
+            manager.increment(shape, false);
+
+            expect(badge.textObj.set).toHaveBeenCalledWith({ text: '3' });
+            expect(badge.circleObj.fill).toBe(COMMENT_BADGE_UNREAD_FILL);
+        });
+
+        it('создаёт badge если его ещё не было', () => {
+            const badge = makeBadge();
+            const deps = makeDeps({ createBadge: vi.fn().mockReturnValue(badge) });
+            const manager = new CommentBadgeManager(deps);
+            manager.setCanvas(makeCanvas());
+
+            manager.increment(makeShape(), false);
+
+            expect(deps.createBadge).toHaveBeenCalledWith(1, false);
         });
     });
 
@@ -143,15 +250,13 @@ describe('CommentBadgeManager', () => {
 
         it('обновляет позицию badge если он существует', () => {
             const badge = makeBadge();
-            const deps = makeDeps({
-                createBadge: vi.fn().mockReturnValue(badge),
-            });
+            const deps = makeDeps({ createBadge: vi.fn().mockReturnValue(badge) });
             const manager = new CommentBadgeManager(deps);
             const canvas = makeCanvas();
             manager.setCanvas(canvas);
             const shape = makeShape();
 
-            manager.upsert(shape, 1, false);
+            manager.set(shape, 1, false);
             const badgeSet = badge.set as unknown as ReturnType<typeof vi.fn>;
             badgeSet.mockClear();
 
@@ -191,15 +296,13 @@ describe('CommentBadgeManager', () => {
 
         it('удаляет badge с canvas', () => {
             const badge = makeBadge();
-            const deps = makeDeps({
-                createBadge: vi.fn().mockReturnValue(badge),
-            });
+            const deps = makeDeps({ createBadge: vi.fn().mockReturnValue(badge) });
             const manager = new CommentBadgeManager(deps);
             const canvas = makeCanvas();
             manager.setCanvas(canvas);
             const shape = makeShape();
 
-            manager.upsert(shape, 1, false);
+            manager.set(shape, 1, false);
             manager.remove(shape);
 
             expect(canvas.remove).toHaveBeenCalledWith(badge);
@@ -220,15 +323,13 @@ describe('CommentBadgeManager', () => {
     describe('setCanvas', () => {
         it('сбрасывает badges при смене canvas', () => {
             const badge = makeBadge();
-            const deps = makeDeps({
-                createBadge: vi.fn().mockReturnValue(badge),
-            });
+            const deps = makeDeps({ createBadge: vi.fn().mockReturnValue(badge) });
             const manager = new CommentBadgeManager(deps);
             const canvasA = makeCanvas();
             manager.setCanvas(canvasA);
 
             const shape = makeShape();
-            manager.upsert(shape, 1, false);
+            manager.set(shape, 1, false);
 
             const canvasB = makeCanvas();
             manager.setCanvas(canvasB);
@@ -238,8 +339,8 @@ describe('CommentBadgeManager', () => {
             expect(canvasA.remove).not.toHaveBeenCalled();
             expect(canvasB.remove).not.toHaveBeenCalled();
 
-            // Повторный upsert создаёт badge заново
-            manager.upsert(shape, 1, false);
+            // Повторный set создаёт badge заново
+            manager.set(shape, 1, false);
             expect(deps.createBadge).toHaveBeenCalledTimes(2);
         });
     });

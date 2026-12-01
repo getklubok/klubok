@@ -97,7 +97,19 @@ type DiagramService interface {
 	ConnectionBatchUpsert(ctx context.Context, userID domain.UserID, diagramID domain.DiagramID, connections []domain.DiagramConnection) error
 
 	CommentCreate(ctx context.Context, userID domain.UserID, comment domain.DiagramComment) (domain.DiagramComment, error)
-	CommentList(ctx context.Context, diagramID domain.DiagramID, diagramShapeID domain.ShapeID) ([]domain.DiagramComment, error)
+	CommentList(
+		ctx context.Context,
+		userID domain.UserID,
+		diagramID domain.DiagramID,
+		diagramShapeID domain.ShapeID,
+	) ([]domain.DiagramComment, error)
+	CommentMarkRead(
+		ctx context.Context,
+		userID domain.UserID,
+		diagramID domain.DiagramID,
+		diagramShapeID domain.ShapeID,
+		lastCommentID domain.CommentID,
+	) error
 
 	CollaboratorUpsert(ctx context.Context, collaborator domain.DiagramCollaborator) (domain.DiagramCollaborator, error)
 	CollaboratorList(ctx context.Context, diagramID domain.DiagramID) ([]domain.DiagramCollaborator, error)

@@ -63,7 +63,13 @@ import { historyManager } from './HistoryManager';
 import { textEditorManager } from './TextEditorManager';
 import { DoubleTapRecognizer } from './DoubleTapRecognizer';
 
-import type { DiagramCollaboratorPermissionEnum, DiagramInfo, ImageUploadResponse, OnlineUser } from '../ApiSpec';
+import type {
+    DiagramCollaboratorPermissionEnum,
+    DiagramInfo,
+    DiagramShapeCommentStats,
+    ImageUploadResponse,
+    OnlineUser,
+} from '../ApiSpec';
 import { getBoundingBox } from '../utils/getBoundingBox';
 import { isShapeGroup } from '../utils/isShapeGroup';
 import { calcBoxLine, calcBoxText } from '../utils/calcBox';
@@ -1095,7 +1101,6 @@ export class CanvasManager {
         this.redrawPage(next);
     }
 
-    // eslint-disable-next-line complexity
     public moveObject(name: string, direction: 'up' | 'down' | 'front' | 'back') {
         if (!this.canvas) return;
 
@@ -1251,12 +1256,12 @@ export class CanvasManager {
             connectionsData = this.diagramInfo.connections.map((conn) => this.deps.mapConnectionFromApi(conn));
         }
 
-        const shapeCommentStats: Record<string, number> = this.diagramInfo.shapeCommentStats.reduce(
+        const shapeCommentStats: Record<string, DiagramShapeCommentStats> = this.diagramInfo.shapeCommentStats.reduce(
             (items, v) => {
-                items[v.shapeId] = v.commentCount;
+                items[v.shapeId] = v;
                 return items;
             },
-            {} as Record<string, number>,
+            {} as Record<string, DiagramShapeCommentStats>,
         );
 
         // Подготавливаем canvas: размеры, сетка, рамка
@@ -1268,9 +1273,9 @@ export class CanvasManager {
 
         // Загружаем shapes
         orderedShapesData.forEach((shape: ShapeElement) => {
-            const commentCount = shapeCommentStats[shape.id] || 0;
-            logger.log(shape.id, commentCount);
-            this.addShape(shape, commentCount);
+            const commentStats = shapeCommentStats[shape.id];
+            logger.log(shape.id, commentStats);
+            this.addShape(shape, commentStats);
         });
 
         // Загружаем connections
@@ -1416,7 +1421,7 @@ export class CanvasManager {
         this.canvas.requestRenderAll();
     }
 
-    private addShape(element: ShapeElement, commentCount: number = 0): FabricGroup | null {
+    private addShape(element: ShapeElement, commentStats?: DiagramShapeCommentStats): FabricGroup | null {
         if (!this.canvas) return null;
         if (!this.diagramInfo) return null;
 
@@ -1450,8 +1455,8 @@ export class CanvasManager {
         element.fabricGroup = shape;
         shapeStoreManager.add(element);
 
-        if (commentCount > 0) {
-            commentBadgeManager.upsert(shape, commentCount, false);
+        if (commentStats && commentStats.commentCount > 0) {
+            commentBadgeManager.set(shape, commentStats.commentCount, commentStats.unreadCount > 0);
         }
 
         this.canvas.add(shape);
