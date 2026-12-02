@@ -1,8 +1,3 @@
-.PHONY: init
-init:
-	@codegraph init
-	@openspec init --language "Russian (ru-RU)"
-
 .PHONY: docpages
 docpages:
 	@docpages -serve 127.0.0.1:7340 docs
@@ -48,12 +43,6 @@ dev-restart:
 dev-status:
 	@bash scripts/dev.sh status || true
 
-# UI-стенд (браузерные E2E-сценарии, front/e2e/README.md): требует работающего
-# make dev. Имя сценария через ARGS: make e2e-ui ARGS=realtime-echo.
-.PHONY: e2e-ui
-e2e-ui:
-	@bash scripts/e2e-ui.sh $(ARGS)
-
 .PHONY: dev-logs
 dev-logs:
 	@bash scripts/dev.sh logs $(ARGS)
@@ -75,3 +64,9 @@ dev-replicas-status:
 .PHONY: dev-replicas-logs
 dev-replicas-logs:
 	@bash scripts/dev-replicas.sh logs $(ARGS)
+
+# UI-стенд (браузерные E2E-сценарии, front/e2e/README.md): требует работающего
+# make dev. Имя сценария через ARGS: make e2e-ui ARGS=realtime-echo.
+.PHONY: e2e-ui
+e2e-ui:
+	@bash scripts/e2e-ui.sh $(ARGS)

@@ -49,15 +49,7 @@ export FEATURE_DEV_LOGIN_EMAILS="user1@example.com,user2@example.com"
 
 ## AI-ассистент
 
-1. Инициализируйте CodeGraph:
-    ```json
-    codegraph init
-    ```
-2. Инициализируйте OpenSpec:
-    ```bash
-    openspec init --language "Russian (ru-RU)"
-    ```
-3. Для проверки UI в реальном браузере поставьте chromium для UI-стенда:
+1. Для проверки UI в реальном браузере поставьте chromium для UI-стенда:
     ```bash
     cd front && make browser-install
     ```
