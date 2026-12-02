@@ -20,9 +20,15 @@ browser-install:
 update:
 	@bun update
 
-# Аудит безопасности зависимостей
+# Аудит безопасности зависимостей: prod only
 .PHONY: audit
 audit:
+	@bunx cve-lite-cli ./ --prod-only
+	@bun audit --prod
+
+# Полный аудит безопасности зависимостей: dev и prod
+.PHONY: audit-full
+audit-full:
 	@bunx cve-lite-cli ./
 	@bun audit
 
