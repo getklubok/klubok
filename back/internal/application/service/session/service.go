@@ -9,6 +9,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"klubok/internal/application/tracer"
 	"klubok/internal/application/zapctx"
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
@@ -29,6 +30,9 @@ func NewService(querier Querier, log zapctx.Logging) *Service {
 }
 
 func (s *Service) Create(ctx context.Context, session domain.Session) (domain.Session, error) {
+	ctx, span := tracer.Start(ctx, "session.Create")
+	defer span.End()
+
 	sess, err := s.querier.SessionCreate(ctx, sqlc.SessionCreateParams{
 		ID:        session.ID.String(),
 		Cid:       session.CookieID.String(),
@@ -50,6 +54,9 @@ func (s *Service) Create(ctx context.Context, session domain.Session) (domain.Se
 }
 
 func (s *Service) UpdateCheckedAt(ctx context.Context, id domain.SessionID, checkedAt time.Time) error {
+	ctx, span := tracer.Start(ctx, "session.UpdateCheckedAt")
+	defer span.End()
+
 	_, err := s.querier.SessionUpdateCheckedAt(ctx, id.String(), checkedAt)
 	if err != nil {
 		return fmt.Errorf("update session: %w", err)
@@ -59,6 +66,9 @@ func (s *Service) UpdateCheckedAt(ctx context.Context, id domain.SessionID, chec
 }
 
 func (s *Service) DeleteByID(ctx context.Context, id domain.SessionID) error {
+	ctx, span := tracer.Start(ctx, "session.DeleteByID")
+	defer span.End()
+
 	if err := s.querier.SessionDeleteByID(ctx, id.String()); err != nil {
 		return fmt.Errorf("delete session: %w", err)
 	}
@@ -67,6 +77,9 @@ func (s *Service) DeleteByID(ctx context.Context, id domain.SessionID) error {
 }
 
 func (s *Service) CancelOld(ctx context.Context, olderThan time.Time) error {
+	ctx, span := tracer.Start(ctx, "session.CancelOld")
+	defer span.End()
+
 	if err := s.querier.SessionCancelOld(ctx, olderThan); err != nil {
 		return fmt.Errorf("cancel old sessions: %w", err)
 	}
@@ -75,6 +88,9 @@ func (s *Service) CancelOld(ctx context.Context, olderThan time.Time) error {
 }
 
 func (s *Service) FindByID(ctx context.Context, id domain.SessionID) (domain.Session, error) {
+	ctx, span := tracer.Start(ctx, "session.FindByID")
+	defer span.End()
+
 	sess, err := s.querier.SessionFindByID(ctx, id.String())
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -88,6 +104,9 @@ func (s *Service) FindByID(ctx context.Context, id domain.SessionID) (domain.Ses
 }
 
 func (s *Service) FindByCID(ctx context.Context, cid domain.CookieID) (domain.Session, error) {
+	ctx, span := tracer.Start(ctx, "session.FindByCID")
+	defer span.End()
+
 	sess, err := s.querier.SessionFindByCID(ctx, cid.String())
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -101,6 +120,9 @@ func (s *Service) FindByCID(ctx context.Context, cid domain.CookieID) (domain.Se
 }
 
 func (s *Service) FindByUID(ctx context.Context, uid domain.UserID) ([]domain.Session, error) {
+	ctx, span := tracer.Start(ctx, "session.FindByUID")
+	defer span.End()
+
 	sess, err := s.querier.SessionFindByUID(ctx, uid.String())
 	if err != nil {
 		return nil, fmt.Errorf("find session: %w", err)

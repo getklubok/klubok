@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	"klubok/internal/application/service/image"
+	"klubok/internal/application/tracer"
 	"klubok/internal/application/websocket"
 	"klubok/internal/application/zapctx"
 	"klubok/internal/db"
@@ -71,6 +72,9 @@ func NewService(
 }
 
 func (s *Service) Create(ctx context.Context, title string, userID domain.UserID) (domain.Diagram, error) {
+	ctx, span := tracer.Start(ctx, "diagram.Create")
+	defer span.End()
+
 	id := s.idFunc()
 
 	d, err := s.dbUseCase.DiagramCreate(ctx, id, title, sqlc.DiagramCollaboratorUpsertParams{
@@ -87,6 +91,9 @@ func (s *Service) Create(ctx context.Context, title string, userID domain.UserID
 }
 
 func (s *Service) List(ctx context.Context, userID domain.UserID) ([]domain.Diagram, error) {
+	ctx, span := tracer.Start(ctx, "diagram.List")
+	defer span.End()
+
 	ds, err := s.querier.DiagramList(ctx, userID.String())
 	if err != nil {
 		return nil, fmt.Errorf("find diagrams: %w", err)
@@ -96,6 +103,9 @@ func (s *Service) List(ctx context.Context, userID domain.UserID) ([]domain.Diag
 }
 
 func (s *Service) Delete(ctx context.Context, diagramID domain.DiagramID) error {
+	ctx, span := tracer.Start(ctx, "diagram.Delete")
+	defer span.End()
+
 	blobs, err := s.dbUseCase.DiagramDeleteWithImages(ctx, diagramID.String())
 	if err != nil {
 		return fmt.Errorf("delete diagram: %w", err)
@@ -107,6 +117,9 @@ func (s *Service) Delete(ctx context.Context, diagramID domain.DiagramID) error 
 }
 
 func (s *Service) SetTitle(ctx context.Context, id domain.DiagramID, title string) error {
+	ctx, span := tracer.Start(ctx, "diagram.SetTitle")
+	defer span.End()
+
 	err := s.querier.DiagramSetTitle(ctx, id.String(), title)
 	if err != nil {
 		return fmt.Errorf("set title diagram: %w", err)
@@ -116,6 +129,9 @@ func (s *Service) SetTitle(ctx context.Context, id domain.DiagramID, title strin
 }
 
 func (s *Service) Info(ctx context.Context, diagramID domain.DiagramID) (domain.DiagramInfo, error) {
+	ctx, span := tracer.Start(ctx, "diagram.Info")
+	defer span.End()
+
 	diagram, err := s.querier.DiagramGet(ctx, diagramID.String())
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -143,6 +159,9 @@ func (s *Service) Info(ctx context.Context, diagramID domain.DiagramID) (domain.
 }
 
 func (s *Service) InfoByUser(ctx context.Context, diagramID domain.DiagramID, userID domain.UserID) (domain.DiagramInfo, error) {
+	ctx, span := tracer.Start(ctx, "diagram.InfoByUser")
+	defer span.End()
+
 	diagram, err := s.querier.DiagramGetByUser(ctx, userID.String(), diagramID.String())
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -169,6 +188,9 @@ func (s *Service) InfoByUser(ctx context.Context, diagramID domain.DiagramID, us
 }
 
 func (s *Service) ShapeUpsert(ctx context.Context, userID domain.UserID, diagramID domain.DiagramID, shape domain.DiagramShape) error {
+	ctx, span := tracer.Start(ctx, "diagram.ShapeUpsert")
+	defer span.End()
+
 	incomingImages := 0
 	if shape.Type == domain.DiagramShapeTypeImage {
 		incomingImages = 1
@@ -205,6 +227,9 @@ func (s *Service) ShapeBatchUpsert(
 	diagramID domain.DiagramID,
 	shapes []domain.DiagramShape,
 ) error {
+	ctx, span := tracer.Start(ctx, "diagram.ShapeBatchUpsert")
+	defer span.End()
+
 	if len(shapes) == 0 {
 		return nil
 	}
@@ -242,6 +267,9 @@ func (s *Service) ShapeBatchUpsert(
 }
 
 func (s *Service) ShapeDelete(ctx context.Context, userID domain.UserID, diagramID domain.DiagramID, shapeID domain.ShapeID) error {
+	ctx, span := tracer.Start(ctx, "diagram.ShapeDelete")
+	defer span.End()
+
 	blobs, err := s.dbUseCase.DiagramShapeDeleteWithImage(ctx, diagramID.String(), shapeID.String())
 	if err != nil {
 		return fmt.Errorf("delete diagram shape: %w", err)
@@ -268,6 +296,9 @@ func (s *Service) ShapeDelete(ctx context.Context, userID domain.UserID, diagram
 
 //nolint:dupl // similar to ConnectionDelete
 func (s *Service) ConnectionUpsert(ctx context.Context, userID domain.UserID, diagramID domain.DiagramID, connection domain.DiagramConnection) error {
+	ctx, span := tracer.Start(ctx, "diagram.ConnectionUpsert")
+	defer span.End()
+
 	if err := s.querier.DiagramConnectionUpsert(ctx, sqlc.DiagramConnectionUpsertParams{
 		DiagramID:   diagramID.String(),
 		FromShapeID: connection.FromShapeID.String(),
@@ -299,6 +330,9 @@ func (s *Service) ConnectionBatchUpsert(
 	diagramID domain.DiagramID,
 	connections []domain.DiagramConnection,
 ) error {
+	ctx, span := tracer.Start(ctx, "diagram.ConnectionBatchUpsert")
+	defer span.End()
+
 	if len(connections) == 0 {
 		return nil
 	}
@@ -329,6 +363,9 @@ func (s *Service) ConnectionBatchUpsert(
 
 //nolint:dupl // similar to ConnectionUpsert
 func (s *Service) ConnectionDelete(ctx context.Context, userID domain.UserID, diagramID domain.DiagramID, connection domain.DiagramConnection) error {
+	ctx, span := tracer.Start(ctx, "diagram.ConnectionDelete")
+	defer span.End()
+
 	if err := s.querier.DiagramConnectionDelete(ctx, sqlc.DiagramConnectionDeleteParams{
 		DiagramID:   diagramID.String(),
 		FromShapeID: connection.FromShapeID.String(),
@@ -355,6 +392,9 @@ func (s *Service) ConnectionDelete(ctx context.Context, userID domain.UserID, di
 }
 
 func (s *Service) CommentCreate(ctx context.Context, userID domain.UserID, comment domain.DiagramComment) (domain.DiagramComment, error) {
+	ctx, span := tracer.Start(ctx, "diagram.CommentCreate")
+	defer span.End()
+
 	res, err := s.querier.DiagramCommentCreate(ctx, sqlc.DiagramCommentCreateParams{
 		ID:             s.idFunc(),
 		DiagramID:      comment.DiagramID.String(),
@@ -389,6 +429,9 @@ func (s *Service) CommentList(
 	diagramID domain.DiagramID,
 	diagramShapeID domain.ShapeID,
 ) ([]domain.DiagramComment, error) {
+	ctx, span := tracer.Start(ctx, "diagram.CommentList")
+	defer span.End()
+
 	res, err := s.querier.DiagramCommentList(ctx, sqlc.DiagramCommentListParams{
 		DiagramID:      diagramID.String(),
 		DiagramShapeID: diagramShapeID.String(),
@@ -410,6 +453,9 @@ func (s *Service) CommentMarkRead(
 	diagramShapeID domain.ShapeID,
 	lastCommentID domain.CommentID,
 ) error {
+	ctx, span := tracer.Start(ctx, "diagram.CommentMarkRead")
+	defer span.End()
+
 	if err := s.querier.DiagramCommentReadUpsert(ctx, sqlc.DiagramCommentReadUpsertParams{
 		ID:             lastCommentID.String(),
 		DiagramID:      diagramID.String(),
@@ -423,6 +469,9 @@ func (s *Service) CommentMarkRead(
 }
 
 func (s *Service) CollaboratorUpsert(ctx context.Context, collaborator domain.DiagramCollaborator) (domain.DiagramCollaborator, error) {
+	ctx, span := tracer.Start(ctx, "diagram.CollaboratorUpsert")
+	defer span.End()
+
 	res, err := s.querier.DiagramCollaboratorUpsert(ctx, sqlc.DiagramCollaboratorUpsertParams{
 		ID:         s.idFunc(),
 		DiagramID:  collaborator.DiagramID.String(),
@@ -437,6 +486,9 @@ func (s *Service) CollaboratorUpsert(ctx context.Context, collaborator domain.Di
 }
 
 func (s *Service) CollaboratorList(ctx context.Context, diagramID domain.DiagramID) ([]domain.DiagramCollaborator, error) {
+	ctx, span := tracer.Start(ctx, "diagram.CollaboratorList")
+	defer span.End()
+
 	res, err := s.querier.DiagramCollaboratorList(ctx, diagramID.String())
 	if err != nil {
 		return nil, fmt.Errorf("get diagram collaborators: %w", err)
@@ -446,6 +498,9 @@ func (s *Service) CollaboratorList(ctx context.Context, diagramID domain.Diagram
 }
 
 func (s *Service) CollaboratorDelete(ctx context.Context, diagramID domain.DiagramID, collaboratorID domain.CollaboratorID) error {
+	ctx, span := tracer.Start(ctx, "diagram.CollaboratorDelete")
+	defer span.End()
+
 	err := s.querier.DiagramCollaboratorDelete(ctx, diagramID.String(), collaboratorID.String())
 	if err != nil {
 		return fmt.Errorf("delete diagram collaborator: %w", err)
@@ -459,6 +514,9 @@ func (s *Service) OnlineUsers(_ context.Context, diagramID domain.DiagramID) []d
 }
 
 func (s *Service) Clone(ctx context.Context, diagramID domain.DiagramID, userID domain.UserID) (domain.Diagram, error) {
+	ctx, span := tracer.Start(ctx, "diagram.Clone")
+	defer span.End()
+
 	src, err := s.InfoByUser(ctx, diagramID, userID)
 	if err != nil {
 		return domain.Diagram{}, fmt.Errorf("get source diagram info: %w", err)
@@ -546,6 +604,9 @@ func (s *Service) Clone(ctx context.Context, diagramID domain.DiagramID, userID 
 }
 
 func (s *Service) Import(ctx context.Context, userID domain.UserID, diagramInfo domain.DiagramInfo) (domain.Diagram, error) {
+	ctx, span := tracer.Start(ctx, "diagram.Import")
+	defer span.End()
+
 	shapeIDMap := make(map[domain.ShapeID]string, len(diagramInfo.Shapes))
 	newShapes := make([]db.DiagramShapeClone, 0, len(diagramInfo.Shapes))
 	for _, shape := range diagramInfo.Shapes {

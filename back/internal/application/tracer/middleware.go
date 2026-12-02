@@ -3,6 +3,7 @@ package tracer
 import (
 	"fmt"
 	"net/http"
+	"regexp"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
@@ -11,6 +12,21 @@ import (
 
 	"klubok/internal/domain"
 )
+
+var (
+	ulidRegex       = regexp.MustCompile(`[0123456789ABCDEFGHJKMNPQRSTVWXYZ]{26}`)
+	embedTokenRegex = regexp.MustCompile(`^/embed/[^/]+$`)
+)
+
+// cleanPath убирает из имени span'а идентификаторы и embed-токены,
+// чтобы число операций в трейсере не росло с каждой диаграммой.
+func cleanPath(s string) string {
+	if embedTokenRegex.MatchString(s) {
+		return "/embed/:token"
+	}
+
+	return ulidRegex.ReplaceAllString(s, ":id")
+}
 
 func Middleware(tracerName string, ipMasker domain.IPMasker, excludedPaths ...string) func(http.Handler) http.Handler {
 	tracer := otel.Tracer(tracerName)
@@ -27,7 +43,7 @@ func Middleware(tracerName string, ipMasker domain.IPMasker, excludedPaths ...st
 				return
 			}
 
-			ctx, span := tracer.Start(r.Context(), fmt.Sprintf("%s %s", r.Method, r.URL.Path),
+			ctx, span := tracer.Start(r.Context(), fmt.Sprintf("%s %s", r.Method, cleanPath(r.URL.Path)),
 				trace.WithSpanKind(trace.SpanKindServer),
 				trace.WithAttributes(
 					semconv.HTTPRequestMethodKey.String(r.Method),

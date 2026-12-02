@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	"klubok/internal/application/service/mailer"
+	"klubok/internal/application/tracer"
 	"klubok/internal/application/zapctx"
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
@@ -85,6 +86,9 @@ func NewService(
 }
 
 func (s *Service) Register(ctx context.Context, user domain.User, ip domain.IP) (domain.User, error) {
+	ctx, span := tracer.Start(ctx, "user.Register")
+	defer span.End()
+
 	_, err := s.FindByEmail(ctx, user.Email)
 	if err != nil && !errors.Is(err, domain.ErrUserNotFound) {
 		return domain.User{}, fmt.Errorf("find user by email: %w", err)
@@ -128,6 +132,9 @@ func (s *Service) Register(ctx context.Context, user domain.User, ip domain.IP) 
 }
 
 func (s *Service) Activate(ctx context.Context, userID domain.UserID, code string) (cookieID domain.CookieID, err error) {
+	ctx, span := tracer.Start(ctx, "user.Activate")
+	defer span.End()
+
 	log := s.log.With(
 		zap.String("user_id", userID.String()),
 	)
@@ -170,6 +177,9 @@ func (s *Service) Activate(ctx context.Context, userID domain.UserID, code strin
 }
 
 func (s *Service) Login(ctx context.Context, email string) error {
+	ctx, span := tracer.Start(ctx, "user.Login")
+	defer span.End()
+
 	log := s.log.With(
 		zap.String("email", email),
 	)
@@ -217,6 +227,9 @@ func (s *Service) Login(ctx context.Context, email string) error {
 }
 
 func (s *Service) LoginVerify(ctx context.Context, email string, code string) (cookieID domain.CookieID, err error) {
+	ctx, span := tracer.Start(ctx, "user.LoginVerify")
+	defer span.End()
+
 	if err := s.CancelOldAuthCodes(ctx); err != nil {
 		return "", err
 	}
@@ -249,6 +262,9 @@ func (s *Service) LoginVerify(ctx context.Context, email string, code string) (c
 // CancelOldAuthCodes удаляет устаревшие коды авторизации.
 // Вызывается лениво в LoginVerify (порог свежести кода) и периодически из Cleaner.
 func (s *Service) CancelOldAuthCodes(ctx context.Context) error {
+	ctx, span := tracer.Start(ctx, "user.CancelOldAuthCodes")
+	defer span.End()
+
 	outdatedTime := s.nowFunc().Add(-authCodeExpires)
 	if err := s.querier.AuthCodeCancelOld(ctx, outdatedTime); err != nil {
 		return fmt.Errorf("cancel old auth codes: %w", err)
@@ -260,6 +276,9 @@ func (s *Service) CancelOldAuthCodes(ctx context.Context) error {
 // CancelNotActivated удаляет неактивированных пользователей, у которых истёк код активации.
 // Вызывается лениво в Activate и периодически из Cleaner.
 func (s *Service) CancelNotActivated(ctx context.Context) error {
+	ctx, span := tracer.Start(ctx, "user.CancelNotActivated")
+	defer span.End()
+
 	outdatedTime := s.nowFunc().Add(-activateCodeExpires)
 	if err := s.querier.UserDeleteNotActivated(ctx, outdatedTime); err != nil {
 		return fmt.Errorf("cancel not activated users: %w", err)
@@ -272,6 +291,9 @@ func (s *Service) CancelNotActivated(ctx context.Context) error {
 // Вызывается только из локального окружения, список разрешённых email
 // проверяется в обработчике.
 func (s *Service) DevLogin(ctx context.Context, email string) (domain.User, domain.CookieID, error) {
+	ctx, span := tracer.Start(ctx, "user.DevLogin")
+	defer span.End()
+
 	log := s.log.With(
 		zap.String("email", email),
 	)
@@ -310,6 +332,9 @@ func (s *Service) LoginSSO(
 	preferredUsername string,
 	ip domain.IP,
 ) (cookieID domain.CookieID, err error) {
+	ctx, span := tracer.Start(ctx, "user.LoginSSO")
+	defer span.End()
+
 	user, err := s.FindOrCreateBySSO(ctx, issuer, sub, email, preferredUsername, ip)
 	if err != nil {
 		return "", fmt.Errorf("find or create by sso: %w", err)
@@ -331,6 +356,9 @@ func (s *Service) LoginSSO(
 }
 
 func (s *Service) Update(ctx context.Context, user domain.User) (domain.User, error) {
+	ctx, span := tracer.Start(ctx, "user.Update")
+	defer span.End()
+
 	u, err := s.querier.UserUpdate(ctx, sqlc.UserUpdateParams{
 		ID:       user.ID.String(),
 		Email:    user.Email,
@@ -344,6 +372,9 @@ func (s *Service) Update(ctx context.Context, user domain.User) (domain.User, er
 }
 
 func (s *Service) FindByID(ctx context.Context, id domain.UserID) (*domain.User, error) {
+	ctx, span := tracer.Start(ctx, "user.FindByID")
+	defer span.End()
+
 	u, err := s.querier.UserFindByID(ctx, id.String())
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -359,6 +390,9 @@ func (s *Service) FindByID(ctx context.Context, id domain.UserID) (*domain.User,
 }
 
 func (s *Service) FindByEmail(ctx context.Context, email string) (*domain.User, error) {
+	ctx, span := tracer.Start(ctx, "user.FindByEmail")
+	defer span.End()
+
 	u, err := s.querier.UserFindByEmail(ctx, email)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -374,6 +408,9 @@ func (s *Service) FindByEmail(ctx context.Context, email string) (*domain.User, 
 }
 
 func (s *Service) FindByName(ctx context.Context, name string) (*domain.User, error) {
+	ctx, span := tracer.Start(ctx, "user.FindByName")
+	defer span.End()
+
 	u, err := s.querier.UserFindByName(ctx, name)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -389,6 +426,9 @@ func (s *Service) FindByName(ctx context.Context, name string) (*domain.User, er
 }
 
 func (s *Service) FindOrCreateBySSO(ctx context.Context, issuer string, sub string, email string, preferredUsername string, ip domain.IP) (domain.User, error) {
+	ctx, span := tracer.Start(ctx, "user.FindOrCreateBySSO")
+	defer span.End()
+
 	identity, err := s.querier.UserSSOIdentityFind(ctx, issuer, sub)
 	if err == nil {
 		user, err := s.FindByID(ctx, domain.UserID(identity.UserID))
@@ -480,6 +520,9 @@ func isSSOUsernameChar(r rune) bool {
 }
 
 func (s *Service) CreateFake(ctx context.Context, ip domain.IP) (domain.User, domain.CookieID, error) {
+	ctx, span := tracer.Start(ctx, "user.CreateFake")
+	defer span.End()
+
 	email := s.generateFakeEmail()
 	nickname := s.generateFakeNickname()
 

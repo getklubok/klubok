@@ -38,6 +38,23 @@ func findAttr(attrs []attribute.KeyValue, key attribute.Key) (attribute.Value, b
 	return attribute.Value{}, false
 }
 
+func TestCleanPath(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		want string
+	}{
+		{name: "ulid", path: "/api/diagrams/01ARZ3NDEKTSV4RRFFQ69G5FAV", want: "/api/diagrams/:id"},
+		{name: "embed token", path: "/embed/abc123", want: "/embed/:token"},
+		{name: "static", path: "/assets/app.js", want: "/assets/app.js"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, cleanPath(tt.path))
+		})
+	}
+}
+
 func TestMiddleware_ClientAddressMasking(t *testing.T) {
 	tests := []struct {
 		name   string

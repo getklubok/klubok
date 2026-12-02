@@ -518,7 +518,10 @@ func newOASServer(
 		oas.WithNotFound(notFoundHandler),
 		oas.WithMethodNotAllowed(methodNotAllowedHandler),
 		oas.WithErrorHandler(errorHandler),
-		oas.WithMiddleware(httpToOgenMiddleware(middlewareManager.SetupMiddlewares)),
+		oas.WithMiddleware(
+			tracer.OgenMiddleware(),
+			httpToOgenMiddleware(middlewareManager.SetupMiddlewares),
+		),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("create server: %w", err)

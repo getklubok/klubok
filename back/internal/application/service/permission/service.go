@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 
+	"klubok/internal/application/tracer"
 	"klubok/internal/domain"
 )
 
@@ -26,6 +27,9 @@ func (s *Service) HasDiagramPermission(
 	userID domain.UserID,
 	permissions []domain.DiagramCollaboratorPermission,
 ) (bool, error) {
+	ctx, span := tracer.Start(ctx, "permission.HasDiagramPermission")
+	defer span.End()
+
 	record, err := s.querier.DiagramCollaboratorExist(ctx, diagramID.String(), userID.String())
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

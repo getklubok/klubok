@@ -13,6 +13,7 @@ import (
 
 	xdraw "golang.org/x/image/draw"
 
+	"klubok/internal/application/tracer"
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
 )
@@ -53,6 +54,9 @@ func NewAvatarService(querier AvatarQuerier, cfg AvatarConfig) *AvatarService {
 // Set декодирует изображение, вырезает центральный квадрат, сжимает его до
 // 100x100 и сохраняет JPEG в БД.
 func (s *AvatarService) Set(ctx context.Context, userID domain.UserID, body io.Reader) error {
+	ctx, span := tracer.Start(ctx, "image.AvatarSet")
+	defer span.End()
+
 	avatar, err := avatarJPEG(body, s.cfg.MaxFileSizeBytes, s.cfg.MaxPixels)
 	if err != nil {
 		return err
@@ -67,6 +71,9 @@ func (s *AvatarService) Set(ctx context.Context, userID domain.UserID, body io.R
 
 // Get возвращает сохранённый JPEG аватарки.
 func (s *AvatarService) Get(ctx context.Context, userID domain.UserID) ([]byte, error) {
+	ctx, span := tracer.Start(ctx, "image.AvatarGet")
+	defer span.End()
+
 	avatar, err := s.querier.AvatarGet(ctx, userID.String())
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -81,6 +88,9 @@ func (s *AvatarService) Get(ctx context.Context, userID domain.UserID) ([]byte, 
 
 // Delete удаляет аватарку пользователя. Отсутствие аватарки ошибкой не считается.
 func (s *AvatarService) Delete(ctx context.Context, userID domain.UserID) error {
+	ctx, span := tracer.Start(ctx, "image.AvatarDelete")
+	defer span.End()
+
 	if err := s.querier.AvatarDelete(ctx, userID.String()); err != nil {
 		return fmt.Errorf("delete avatar: %w", err)
 	}

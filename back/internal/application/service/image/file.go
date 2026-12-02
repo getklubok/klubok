@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 
+	"klubok/internal/application/tracer"
 	"klubok/internal/domain"
 	"klubok/internal/provider/storage"
 )
@@ -51,6 +52,9 @@ func (s *Service) Open(
 	imageID domain.ImageID,
 	variant Variant,
 ) (File, error) {
+	ctx, span := tracer.Start(ctx, "image.Open")
+	defer span.End()
+
 	row, err := s.querier.ImageGet(ctx, imageID.String(), diagramID.String())
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"klubok/internal/application/tracer"
 	"klubok/internal/application/zapctx"
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
@@ -39,6 +40,9 @@ func (s *Service) Create(
 	diagramID domain.DiagramID,
 	userID domain.UserID,
 ) (domain.DiagramEmbedInfo, error) {
+	ctx, span := tracer.Start(ctx, "embed.Create")
+	defer span.End()
+
 	token := s.randFunc(domain.EmbedTokenLength)
 
 	embed, err := s.querier.EmbedCreate(ctx, sqlc.EmbedCreateParams{
@@ -55,6 +59,9 @@ func (s *Service) Create(
 }
 
 func (s *Service) List(ctx context.Context, diagramID domain.DiagramID) ([]domain.DiagramEmbedInfo, error) {
+	ctx, span := tracer.Start(ctx, "embed.List")
+	defer span.End()
+
 	embeds, err := s.querier.EmbedListByDiagram(ctx, diagramID.String())
 	if err != nil {
 		return nil, fmt.Errorf("list embeds: %w", err)
@@ -68,6 +75,9 @@ func (s *Service) List(ctx context.Context, diagramID domain.DiagramID) ([]domai
 }
 
 func (s *Service) GetByID(ctx context.Context, embedID domain.EmbedID) (domain.DiagramEmbedInfo, error) {
+	ctx, span := tracer.Start(ctx, "embed.GetByID")
+	defer span.End()
+
 	embed, err := s.querier.EmbedGetByID(ctx, embedID.String())
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -80,6 +90,9 @@ func (s *Service) GetByID(ctx context.Context, embedID domain.EmbedID) (domain.D
 }
 
 func (s *Service) GetByToken(ctx context.Context, token string) (domain.DiagramEmbedInfo, error) {
+	ctx, span := tracer.Start(ctx, "embed.GetByToken")
+	defer span.End()
+
 	embed, err := s.querier.EmbedGetByToken(ctx, token)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -96,6 +109,9 @@ func (s *Service) GetByToken(ctx context.Context, token string) (domain.DiagramE
 }
 
 func (s *Service) SoftDelete(ctx context.Context, embedID domain.EmbedID) error {
+	ctx, span := tracer.Start(ctx, "embed.SoftDelete")
+	defer span.End()
+
 	if err := s.querier.EmbedSoftDelete(ctx, embedID.String()); err != nil {
 		return fmt.Errorf("soft delete embed: %w", err)
 	}
@@ -103,6 +119,9 @@ func (s *Service) SoftDelete(ctx context.Context, embedID domain.EmbedID) error 
 }
 
 func (s *Service) IncrementViews(ctx context.Context, embedID domain.EmbedID) error {
+	ctx, span := tracer.Start(ctx, "embed.IncrementViews")
+	defer span.End()
+
 	if err := s.querier.EmbedIncrementViews(ctx, embedID.String()); err != nil {
 		return fmt.Errorf("increment embed views: %w", err)
 	}

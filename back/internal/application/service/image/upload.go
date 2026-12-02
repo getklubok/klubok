@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 
+	"klubok/internal/application/tracer"
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
 	"klubok/internal/provider/storage"
@@ -59,6 +60,9 @@ func (s *Service) Upload(
 	originalName string,
 	body io.Reader,
 ) (UploadResult, error) {
+	ctx, span := tracer.Start(ctx, "image.Upload")
+	defer span.End()
+
 	tmp, err := os.CreateTemp("", "klubok-image-*")
 	if err != nil {
 		return UploadResult{}, fmt.Errorf("create temp file: %w", err)

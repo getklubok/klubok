@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"klubok/internal/application/tracer"
 )
 
 type ConfigDB struct {
@@ -37,6 +39,7 @@ func NewDB(ctx context.Context, cfg ConfigDB) (*pgxpool.Pool, error) {
 	connConfig.MaxConnLifetime = cfg.ConnMaxLifetime
 	connConfig.MaxConns = cfg.MaxOpenConns
 	connConfig.MinIdleConns = cfg.MaxIdleConns
+	connConfig.ConnConfig.Tracer = tracer.NewPGX()
 
 	dbpool, err := pgxpool.NewWithConfig(ctx, connConfig)
 	if err != nil {
