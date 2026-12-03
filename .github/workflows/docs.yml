@@ -35,7 +35,7 @@ jobs:
           go-version: "1.27.3"
 
       - name: Install docpages
-        run: go install github.com/romshark/docpages/cmd/docpages@v0.2.0
+        run: go install github.com/romshark/docpages/cmd/docpages@v0.4.0
 
       - name: Build docs site
         run: docpages -o site/docs docs
