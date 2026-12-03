@@ -15,6 +15,7 @@ const {
     mockViewportManager,
     mockHistoryManager,
     mockTextEditorManager,
+    mockImageUploading,
 } = vi.hoisted(() => ({
     mockFabricManager: {
         createShape: vi.fn().mockReturnValue({
@@ -107,6 +108,10 @@ const {
     mockTextEditorManager: {
         startEditing: vi.fn(),
     },
+    mockImageUploading: {
+        update: vi.fn(),
+        set: vi.fn(),
+    },
 }));
 
 vi.mock('./FabricManager', () => ({ fabricManager: mockFabricManager }));
@@ -129,6 +134,7 @@ vi.mock('../stores', () => ({
     contextMenu: { set: vi.fn() },
     selectedObject: { set: vi.fn(), update: vi.fn() },
     imageViewerUrl: { set: vi.fn() },
+    imageUploading: mockImageUploading,
 }));
 
 import { contextMenu, imageViewerUrl } from '../stores';
@@ -1601,6 +1607,32 @@ describe('CanvasManager', () => {
             expect(created.height).toBe(320);
         });
 
+        it('показывает прелоадер на время загрузки', async () => {
+            let resolveUpload!: (value: typeof uploadedResponse) => void;
+            const imageUpload = vi.fn().mockReturnValue(
+                new Promise((resolve) => {
+                    resolveUpload = resolve;
+                }),
+            );
+            const deps = makeDeps({ imageUpload });
+            const manager = new CanvasManagerClass(deps);
+            manager.init(makeCanvas());
+            manager.setDiagramInfo(makeDiagramInfo());
+
+            const upload = manager.uploadImage({} as File, { x: 10, y: 10 });
+
+            expect(mockImageUploading.update).toHaveBeenCalledTimes(1);
+            const increment = mockImageUploading.update.mock.calls[0][0] as (count: number) => number;
+            expect(increment(0)).toBe(1);
+
+            resolveUpload(uploadedResponse);
+            await upload;
+
+            expect(mockImageUploading.update).toHaveBeenCalledTimes(2);
+            const decrement = mockImageUploading.update.mock.calls[1][0] as (count: number) => number;
+            expect(decrement(1)).toBe(0);
+        });
+
         it('не создаёт шейп при ошибке загрузки', async () => {
             const imageUpload = vi.fn().mockRejectedValue(new Error('413'));
             const deps = makeDeps({ imageUpload });
@@ -1612,6 +1644,7 @@ describe('CanvasManager', () => {
             await manager.uploadImage({} as File, { x: 10, y: 10 });
 
             expect(mockShapeStoreManager.add).not.toHaveBeenCalled();
+            expect(mockImageUploading.update).toHaveBeenCalledTimes(2);
         });
 
         it('не отправляет запрос при праве VIEW', async () => {

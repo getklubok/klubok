@@ -22,6 +22,7 @@ import {
     selectedObject,
     contextMenu,
     imageViewerUrl,
+    imageUploading,
 } from '../stores';
 import {
     PAGE_GRID_STEP,
@@ -202,6 +203,7 @@ export class CanvasManager {
         this.cancelLongPress();
         this.doubleTap.reset();
         historyManager.reset();
+        imageUploading.set(0);
 
         contextMenu.set({
             visible: false,
@@ -801,12 +803,15 @@ export class CanvasManager {
         }
 
         let uploaded: ImageUploadResponse;
+        imageUploading.update((count) => count + 1);
         try {
             uploaded = await this.deps.imageUpload(this.diagramInfo.id, { file });
         } catch (error) {
             logger.mustError('Image upload failed:', error);
             showAlert({ message: 'Не удалось загрузить изображение', type: 'danger' });
             return;
+        } finally {
+            imageUploading.update((count) => Math.max(0, count - 1));
         }
 
         const center = point ?? this.getViewportCenter();

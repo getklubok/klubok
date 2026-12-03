@@ -37,6 +37,7 @@
         commentsSelectedGroup,
         cursors,
         contextMenu,
+        imageUploading,
     } from '../stores';
 
     import { resolvedThemeStore, type ResolvedTheme } from '../stores/theme';
@@ -260,6 +261,15 @@
 
     <ImageViewer />
 
+    {#if $imageUploading > 0}
+        <div class="upload-overlay" role="status" aria-live="polite">
+            <div class="upload-indicator">
+                <div class="spinner-border text-primary" aria-hidden="true"></div>
+                <span>Загрузка изображения…</span>
+            </div>
+        </div>
+    {/if}
+
     {#if $commentsShow && $commentsSelectedGroup}
         <Comments diagramId={currentDiagramId} />
     {/if}
@@ -335,5 +345,26 @@
         border-radius: 8px;
         box-shadow: var(--shadow);
         z-index: 998;
+    }
+
+    .upload-overlay {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+        z-index: 2000;
+    }
+
+    .upload-indicator {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.75rem 1rem;
+        background: var(--surface-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        box-shadow: var(--shadow);
     }
 </style>

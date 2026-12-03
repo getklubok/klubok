@@ -175,6 +175,9 @@ export const contextMenu = writable<ContextMenuState>({
 // URL полноэкранного варианта изображения (null — оверлей закрыт).
 export const imageViewerUrl = writable<string | null>(null);
 
+// Число идущих сейчас загрузок изображений: пока > 0, показываем прелоадер.
+export const imageUploading = writable<number>(0);
+
 // Store фича-флагов: загружается один раз при старте приложения.
 export interface FeaturesState {
     captchaEnabled: boolean;
