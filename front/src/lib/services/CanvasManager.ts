@@ -7,6 +7,7 @@ import {
     FabricObject,
     IText as FabricIText,
     type ActiveSelection as FabricActiveSelection,
+    type Image as FabricImage,
 } from 'fabric/es';
 import { ulid } from 'ulid';
 
@@ -74,6 +75,7 @@ import type {
 import { getBoundingBox } from '../utils/getBoundingBox';
 import { isShapeGroup } from '../utils/isShapeGroup';
 import { calcBoxLine, calcBoxText } from '../utils/calcBox';
+import { calcImageCover } from '../utils/calcImageCover';
 import { applyTextHorizontalAlign } from '../utils/textAlign';
 import { alert as showAlert } from '../utils/alert';
 import { api, getImageUrl } from '../Api';
@@ -1939,10 +1941,18 @@ export class CanvasManager {
             case 'image':
                 {
                     shape.set({ width, height });
-                    const preview = obj.getObjects().find((child) => child.type === 'image');
-                    if (preview && preview.width && preview.height) {
-                        const previewScale = Math.min(width / preview.width, height / preview.height);
-                        preview.set({ scaleX: previewScale, scaleY: previewScale });
+                    const preview = obj.getObjects().find((child) => child.type === 'image') as FabricImage | undefined;
+                    if (preview) {
+                        const original = preview.getOriginalSize();
+                        const cover = calcImageCover(original.width, original.height, width, height);
+                        preview.set({
+                            cropX: cover.cropX,
+                            cropY: cover.cropY,
+                            width: cover.width,
+                            height: cover.height,
+                            scaleX: cover.scale,
+                            scaleY: cover.scale,
+                        });
                     }
                 }
                 break;

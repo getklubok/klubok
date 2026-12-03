@@ -273,6 +273,9 @@ vi.mock('fabric/es', () => {
         static fromURL(...args: unknown[]) {
             return mockImageFromURL(...args);
         }
+        getOriginalSize() {
+            return { width: this.width, height: this.height };
+        }
         type = 'image';
         set = mockShapeSet;
     }
@@ -380,7 +383,16 @@ function makeCursorData(overrides: Partial<CursorData> = {}): CursorData {
 }
 
 function makeImageMock(width: number, height: number) {
-    return { width, height, left: 0, top: 0, scaleX: 1, scaleY: 1, set: mockShapeSet };
+    return {
+        width,
+        height,
+        getOriginalSize: () => ({ width, height }),
+        left: 0,
+        top: 0,
+        scaleX: 1,
+        scaleY: 1,
+        set: mockShapeSet,
+    };
 }
 
 function makeRectMock(overrides: Record<string, unknown> = {}) {
@@ -509,7 +521,7 @@ describe('FabricManager', () => {
             expect(mockGroupAdd).not.toHaveBeenCalled();
         });
 
-        it('должен рисовать preview по принципу contain и центрировать его', async () => {
+        it('должен заполнять preview по принципу cover и центрировать его', async () => {
             mockGetCenterPoint.mockReturnValue(new FabricPoint(250, 150));
             mockImageFromURL.mockResolvedValue(makeImageMock(1600, 900));
             const element = makeShapeElement({
@@ -525,21 +537,29 @@ describe('FabricManager', () => {
 
             expect(mockImageFromURL).toHaveBeenCalledWith(element.pv);
             const image = mockGroupAdd.mock.calls[0][0] as {
+                cropX: number;
+                cropY: number;
+                width: number;
+                height: number;
                 scaleX: number;
                 scaleY: number;
                 left: number;
                 top: number;
             };
-            // 16:9 вписывается по ширине: 320/1600 = 0.2, высота 900*0.2 = 180 < 320.
-            expect(image.scaleX).toBeCloseTo(0.2);
-            expect(image.scaleY).toBeCloseTo(0.2);
+            // 16:9 в квадратной рамке: режем бока до 900×900, масштаб 320/900.
+            expect(image.cropX).toBeCloseTo(350);
+            expect(image.cropY).toBeCloseTo(0);
+            expect(image.width).toBeCloseTo(900);
+            expect(image.height).toBeCloseTo(900);
+            expect(image.scaleX).toBeCloseTo(320 / 900);
+            expect(image.scaleY).toBeCloseTo(320 / 900);
             // add() сам пересчитает канвасные координаты в локальные, поэтому preview
             // передаётся в центр группы, а не в (0, 0).
             expect(image.left).toBe(250);
             expect(image.top).toBe(150);
         });
 
-        it('должен вписывать высокое preview по высоте', async () => {
+        it('должен обрезать высокое preview по принципу cover', async () => {
             mockImageFromURL.mockResolvedValue(makeImageMock(500, 1000));
             const element = makeShapeElement({
                 type: 'image',
@@ -552,9 +572,21 @@ describe('FabricManager', () => {
             fabricManager.createShape(element);
             await Promise.resolve();
 
-            const image = mockGroupAdd.mock.calls[0][0] as { scaleX: number; scaleY: number };
-            expect(image.scaleX).toBeCloseTo(0.32);
-            expect(image.scaleY).toBeCloseTo(0.32);
+            const image = mockGroupAdd.mock.calls[0][0] as {
+                cropX: number;
+                cropY: number;
+                width: number;
+                height: number;
+                scaleX: number;
+                scaleY: number;
+            };
+            // 1:2 в квадратной рамке: режем верх и низ до 500×500, масштаб 0.64.
+            expect(image.cropX).toBeCloseTo(0);
+            expect(image.cropY).toBeCloseTo(250);
+            expect(image.width).toBeCloseTo(500);
+            expect(image.height).toBeCloseTo(500);
+            expect(image.scaleX).toBeCloseTo(0.64);
+            expect(image.scaleY).toBeCloseTo(0.64);
         });
 
         it('должен оставлять placeholder при ошибке загрузки preview', async () => {

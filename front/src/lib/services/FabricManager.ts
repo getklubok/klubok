@@ -34,6 +34,7 @@ import {
 } from '../constants';
 
 import { calcBoxLine, calcBoxText } from '../utils/calcBox';
+import { calcImageCover } from '../utils/calcImageCover';
 import { resolveColor } from '../utils/color';
 import { applyTextHorizontalAlign } from '../utils/textAlign';
 
@@ -470,8 +471,8 @@ class FabricManager {
     }
 
     /**
-     * Подставляет preview в Image-шейп по принципу contain: изображение целиком
-     * помещается в фигуру, центрируется и не обрезается. Без pv остаётся placeholder.
+     * Подставляет preview в Image-шейп по принципу cover: изображение заполняет
+     * фигуру целиком, лишнее обрезается по центру. Без pv остаётся placeholder.
      * Размер берём у рамки: её могли изменить, пока preview загружался.
      */
     private loadImagePreview(group: FabricGroup, element: IImageElement, frame: FabricObject): void {
@@ -479,7 +480,8 @@ class FabricManager {
 
         FabricImage.fromURL(element.pv)
             .then((image) => {
-                const scale = Math.min(frame.width / image.width, frame.height / image.height);
+                const original = image.getOriginalSize();
+                const cover = calcImageCover(original.width, original.height, frame.width, frame.height);
                 // add() пересчитывает координаты из плоскости канваса в плоскость группы,
                 // поэтому ставим preview в центр группы — внутри он окажется в (0, 0).
                 const center = group.getCenterPoint();
@@ -488,8 +490,12 @@ class FabricManager {
                     top: center.y,
                     originX: 'center',
                     originY: 'center',
-                    scaleX: scale,
-                    scaleY: scale,
+                    cropX: cover.cropX,
+                    cropY: cover.cropY,
+                    width: cover.width,
+                    height: cover.height,
+                    scaleX: cover.scale,
+                    scaleY: cover.scale,
                     selectable: false,
                     evented: false,
                 });

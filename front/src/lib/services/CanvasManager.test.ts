@@ -1699,7 +1699,13 @@ describe('CanvasManager', () => {
 
             const frame = { type: 'rect', width: 320, height: 180, set: vi.fn() };
             const text = { type: 'i-text', width: 10, scaleX: 1, set: vi.fn() };
-            const preview = { type: 'image', width: 1600, height: 900, set: vi.fn() };
+            const preview = {
+                type: 'image',
+                width: 1600,
+                height: 900,
+                getOriginalSize: () => ({ width: 1600, height: 900 }),
+                set: vi.fn(),
+            };
             const group = {
                 type: 'group',
                 name: 'img-1',
@@ -1733,10 +1739,64 @@ describe('CanvasManager', () => {
                 top: 200,
             });
             expect(frame.set).toHaveBeenCalledWith({ width: 640, height: 360 });
-            // contain 16:9 в 640×360 → 0.4.
-            const previewSet = preview.set.mock.calls[0][0] as { scaleX: number; scaleY: number };
-            expect(previewSet.scaleX).toBeCloseTo(0.4);
-            expect(previewSet.scaleY).toBeCloseTo(0.4);
+            // cover 16:9 в 640×360: пропорции совпадают, кропа нет, масштаб 0.4.
+            expect(preview.set).toHaveBeenCalledWith({
+                cropX: 0,
+                cropY: 0,
+                width: 1600,
+                height: 900,
+                scaleX: 0.4,
+                scaleY: 0.4,
+            });
+        });
+
+        it('обрезает preview при несовпадении пропорций', () => {
+            const deps = makeDeps();
+            const manager = new CanvasManagerClass(deps);
+            manager.init(makeCanvas());
+
+            const frame = { type: 'rect', width: 320, height: 240, set: vi.fn() };
+            const text = { type: 'i-text', width: 10, scaleX: 1, set: vi.fn() };
+            const preview = {
+                type: 'image',
+                width: 1600,
+                height: 900,
+                getOriginalSize: () => ({ width: 1600, height: 900 }),
+                set: vi.fn(),
+            };
+            const group = {
+                type: 'group',
+                name: 'img-1',
+                shapeType: 'image',
+                left: 200,
+                top: 200,
+                width: 320,
+                height: 240,
+                scaleX: 2,
+                scaleY: 2,
+                __corner: 'br',
+                item: vi.fn((index: number) => [frame, text, preview][index]),
+                getObjects: vi.fn().mockReturnValue([frame, text, preview]),
+                set: vi.fn(),
+                setCoords: vi.fn(),
+            };
+            mockShapeStoreManager.getById.mockReturnValue(makeShape({ id: 'img-1' }));
+
+            (manager as unknown as { snapToGridObj(obj: unknown, action: 'scaling'): void }).snapToGridObj(
+                group,
+                'scaling',
+            );
+
+            expect(frame.set).toHaveBeenCalledWith({ width: 640, height: 480 });
+            // 16:9 в 4:3: режем бока до 1200×900, масштаб 640/1200.
+            expect(preview.set).toHaveBeenCalledWith({
+                cropX: 200,
+                cropY: 0,
+                width: 1200,
+                height: 900,
+                scaleX: 640 / 1200,
+                scaleY: 640 / 1200,
+            });
         });
     });
 
