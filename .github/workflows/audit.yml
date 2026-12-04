@@ -150,7 +150,7 @@ jobs:
           format: table
 
       - name: Run OWASP/cve-lite-cli for code
-        uses: OWASP/cve-lite-cli@c2a8b2380052f783d83915866a4a1b0307fa76ad # v1.42.0
+        uses: OWASP/cve-lite-cli@568f89f9d19be93b16d2bdf487042f67c0b31b4d # v1.44.0
         with:
           path: ./front
           version: "1.42.0"
