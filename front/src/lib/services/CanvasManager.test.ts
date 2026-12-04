@@ -159,6 +159,7 @@ function makeCanvas() {
         bringObjectToFront: vi.fn(),
         on: vi.fn(),
         selection: true,
+        uniformScaling: true,
         skipTargetFind: false,
         getActiveObject: vi.fn().mockReturnValue(undefined),
         discardActiveObject: vi.fn(),
@@ -218,6 +219,53 @@ function makeDiagramInfo(overrides: Partial<DiagramInfo> = {}): DiagramInfo {
         permission: 'OWNER',
         ...overrides,
     } as DiagramInfo;
+}
+
+function makeScalingGroup(options: {
+    shapeType: ShapeElement['type'];
+    corner: string;
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+    scaleX?: number;
+    scaleY?: number;
+}) {
+    const frame = { type: 'rect', width: 0, height: 0, set: vi.fn() };
+    const text = { type: 'i-text', width: 10, scaleX: 1, set: vi.fn() };
+    const preview = {
+        type: 'image',
+        width: 1600,
+        height: 900,
+        getOriginalSize: () => ({ width: 1600, height: 900 }),
+        set: vi.fn(),
+    };
+    const group = {
+        type: 'group',
+        name: 's1',
+        shapeType: options.shapeType,
+        left: options.left,
+        top: options.top,
+        width: options.width,
+        height: options.height,
+        scaleX: options.scaleX ?? 1,
+        scaleY: options.scaleY ?? 1,
+        __corner: options.corner,
+        item: vi.fn((index: number) => [frame, text, preview][index]),
+        getObjects: vi.fn().mockReturnValue([frame, text, preview]),
+        set: vi.fn(),
+        setCoords: vi.fn(),
+    };
+
+    return { group, frame, preview };
+}
+
+function snapScaling(manager: CanvasManagerClass, group: unknown, keepRatio: boolean) {
+    (
+        manager as unknown as {
+            snapToGridObj(obj: unknown, action: 'scaling', keepRatio?: boolean): void;
+        }
+    ).snapToGridObj(group, 'scaling', keepRatio);
 }
 
 describe('CanvasManager', () => {
@@ -1691,6 +1739,57 @@ describe('CanvasManager', () => {
         });
     });
 
+    describe('ручки изменения размера', () => {
+        it('у изображения оставляет углы и запрещает отражение', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            manager.init(makeCanvas());
+            manager.setDiagramInfo(makeDiagramInfo());
+
+            const group = manager.upsertShape(makeShape({ type: 'image' }));
+
+            expect(group?.controls.tl).toBeDefined();
+            expect(group?.controls.tr).toBeDefined();
+            expect(group?.controls.bl).toBeDefined();
+            expect(group?.controls.br).toBeDefined();
+            expect(group?.controls.ml).toBeDefined();
+            expect(group?.controls.mr).toBeDefined();
+            expect(group?.controls.mt).toBeDefined();
+            expect(group?.controls.mb).toBeDefined();
+            expect(group?.controls.mtr).toBeUndefined();
+            expect(group?.lockScalingFlip).toBe(true);
+            expect(group?.noScaleCache).toBe(false);
+        });
+
+        it('у остальных фигур оставляет только стороны', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            manager.init(makeCanvas());
+            manager.setDiagramInfo(makeDiagramInfo());
+
+            const group = manager.upsertShape(makeShape({ type: 'square' }));
+
+            expect(group?.controls.tl).toBeUndefined();
+            expect(group?.controls.tr).toBeUndefined();
+            expect(group?.controls.bl).toBeUndefined();
+            expect(group?.controls.br).toBeUndefined();
+            expect(group?.controls.ml).toBeDefined();
+            expect(group?.controls.mr).toBeDefined();
+            expect(group?.controls.mt).toBeDefined();
+            expect(group?.controls.mb).toBeDefined();
+        });
+
+        it('без прав на редактирование убирает все ручки', () => {
+            const manager = new CanvasManagerClass(makeDeps({ hasPermission: vi.fn().mockReturnValue(false) }));
+            manager.init(makeCanvas());
+            manager.setDiagramInfo(makeDiagramInfo());
+
+            const group = manager.upsertShape(makeShape({ type: 'image' }));
+
+            expect(group?.controls).toEqual({});
+            expect(group?.lockMovementX).toBe(true);
+            expect(group?.lockMovementY).toBe(true);
+        });
+    });
+
     describe('snapToGridObj (image)', () => {
         it('подгоняет рамку и preview под новый размер группы', () => {
             const deps = makeDeps();
@@ -1797,6 +1896,217 @@ describe('CanvasManager', () => {
                 scaleX: 640 / 1200,
                 scaleY: 640 / 1200,
             });
+        });
+
+        it.each([
+            { corner: 'tl', left: -140, top: -35 },
+            { corner: 'tr', left: 340, top: -35 },
+            { corner: 'bl', left: -140, top: 235 },
+            { corner: 'br', left: 340, top: 235 },
+        ])('угол $corner сохраняет пропорции и фиксирует противоположный угол', ({ corner, left, top }) => {
+            const manager = new CanvasManagerClass(makeDeps());
+            manager.init(makeCanvas());
+            const { group } = makeScalingGroup({
+                shapeType: 'image',
+                corner,
+                left,
+                top,
+                width: 320,
+                height: 180,
+                scaleX: 1.5,
+                scaleY: 1.5,
+            });
+
+            snapScaling(manager, group, true);
+
+            expect(group.set).toHaveBeenCalledWith({
+                width: 480,
+                height: 270,
+                scaleX: 1,
+                scaleY: 1,
+                left,
+                top,
+            });
+        });
+
+        it('выводит вторую сторону из отношения рамки, а не из сетки', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            manager.init(makeCanvas());
+            const { group } = makeScalingGroup({
+                shapeType: 'image',
+                corner: 'br',
+                left: 300,
+                top: 233.125,
+                width: 320,
+                height: 213,
+                scaleX: 1.25,
+                scaleY: 1.25,
+            });
+
+            snapScaling(manager, group, true);
+
+            // 320×213 (3:2) → 400×266, а не 400×260 по сетке.
+            expect(group.set).toHaveBeenCalledWith({
+                width: 400,
+                height: 266,
+                scaleX: 1,
+                scaleY: 1,
+                left: 300,
+                top: 233,
+            });
+        });
+
+        it('без сохранения пропорций (Shift) привязывает обе стороны к сетке', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            manager.init(makeCanvas());
+            const { group } = makeScalingGroup({
+                shapeType: 'image',
+                corner: 'br',
+                left: 300,
+                top: 233.125,
+                width: 320,
+                height: 213,
+                scaleX: 1.25,
+                scaleY: 1.25,
+            });
+
+            snapScaling(manager, group, false);
+
+            expect(group.set).toHaveBeenCalledWith({
+                width: 400,
+                height: 260,
+                scaleX: 1,
+                scaleY: 1,
+                left: 300,
+                top: 230,
+            });
+        });
+
+        it('при угловом ресайзе 16:9 не меняет кроп preview', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            manager.init(makeCanvas());
+            const { group, preview } = makeScalingGroup({
+                shapeType: 'image',
+                corner: 'br',
+                left: 340,
+                top: 235,
+                width: 320,
+                height: 180,
+                scaleX: 1.5,
+                scaleY: 1.5,
+            });
+
+            snapScaling(manager, group, true);
+
+            expect(preview.set).toHaveBeenCalledWith({
+                cropX: 0,
+                cropY: 0,
+                width: 1600,
+                height: 900,
+                scaleX: 0.3,
+                scaleY: 0.3,
+            });
+        });
+    });
+
+    describe('snapToGridObj (боковые ручки)', () => {
+        it('горизонтальная ручка не меняет высоту и вертикальную позицию', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            manager.init(makeCanvas());
+            const { group } = makeScalingGroup({
+                shapeType: 'square',
+                corner: 'mr',
+                left: 200,
+                top: 200,
+                width: 320,
+                height: 213,
+                scaleX: 1.1,
+            });
+
+            snapScaling(manager, group, false);
+
+            expect(group.set).toHaveBeenCalledWith({
+                width: 360,
+                height: 213,
+                scaleX: 1,
+                scaleY: 1,
+                left: 200,
+                top: 200,
+            });
+        });
+
+        it('вертикальная ручка не меняет ширину и горизонтальную позицию', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            manager.init(makeCanvas());
+            const { group } = makeScalingGroup({
+                shapeType: 'square',
+                corner: 'mt',
+                left: 200,
+                top: 200,
+                width: 320,
+                height: 213,
+                scaleY: 1.5,
+            });
+
+            snapScaling(manager, group, false);
+
+            expect(group.set).toHaveBeenCalledWith({
+                width: 320,
+                height: 320,
+                scaleX: 1,
+                scaleY: 1,
+                left: 200,
+                top: 200,
+            });
+        });
+    });
+
+    describe('onObjectScaling', () => {
+        function spyOnSnap(manager: CanvasManagerClass) {
+            return vi
+                .spyOn(manager as unknown as { snapToGridObj: (...args: unknown[]) => void }, 'snapToGridObj')
+                .mockImplementation(() => undefined);
+        }
+
+        it('включает сохранение пропорций для угла без Shift', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            manager.init(makeCanvas());
+            const snapSpy = spyOnSnap(manager);
+            const { group } = makeScalingGroup({
+                shapeType: 'image',
+                corner: 'br',
+                left: 0,
+                top: 0,
+                width: 320,
+                height: 180,
+            });
+            // Fabric сбрасывает __corner при движении курсора — угол берём из transform.
+            group.__corner = '';
+
+            manager.onObjectScaling({ target: group, transform: { corner: 'br' }, e: { shiftKey: false } });
+            expect(snapSpy).toHaveBeenLastCalledWith(group, 'scaling', true, 'br');
+
+            manager.onObjectScaling({ target: group, transform: { corner: 'br' }, e: { shiftKey: true } });
+            expect(snapSpy).toHaveBeenLastCalledWith(group, 'scaling', false, 'br');
+        });
+
+        it('не сохраняет пропорции для боковой ручки', () => {
+            const manager = new CanvasManagerClass(makeDeps());
+            manager.init(makeCanvas());
+            const snapSpy = spyOnSnap(manager);
+            const { group } = makeScalingGroup({
+                shapeType: 'image',
+                corner: 'mr',
+                left: 0,
+                top: 0,
+                width: 320,
+                height: 180,
+            });
+            group.__corner = '';
+
+            manager.onObjectScaling({ target: group, transform: { corner: 'mr' }, e: { shiftKey: false } });
+
+            expect(snapSpy).toHaveBeenLastCalledWith(group, 'scaling', false, 'mr');
         });
     });
 

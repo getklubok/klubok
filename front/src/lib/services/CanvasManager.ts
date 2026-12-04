@@ -109,6 +109,13 @@ export interface CanvasManagerDependencies {
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_MOVE_TOLERANCE = 10;
 
+// Имена контролов Fabric: стороны масштабируют одну ось, углы — обе.
+const CORNER_CONTROLS = ['tl', 'tr', 'bl', 'br'];
+const HORIZONTAL_SIDE_CONTROLS = ['ml', 'mr'];
+const VERTICAL_SIDE_CONTROLS = ['mt', 'mb'];
+const LEFT_EDGE_CONTROLS = ['tl', 'ml', 'bl'];
+const TOP_EDGE_CONTROLS = ['tl', 'mt', 'tr'];
+
 type ClientPoint = { x: number; y: number };
 
 function isTouchEvent(event: MouseEvent | TouchEvent): boolean {
@@ -514,7 +521,14 @@ export class CanvasManager {
         if (!isShapeGroup(options.target)) return;
 
         const obj = options.target as FabricGroup;
-        this.snapToGridObj(obj, 'scaling');
+        // target.__corner сбрасывается Fabric на каждом mousemove, когда курсор
+        // уходит с ручки, поэтому угол берём из transform текущего жеста.
+        const corner = options.transform?.corner ?? obj.__corner ?? '';
+        const isCorner = CORNER_CONTROLS.includes(corner);
+        // Fabric при угловом драге масштабирует пропорционально (Shift — свободно).
+        const keepRatio = isCorner && this.canvas.uniformScaling && !options.e?.shiftKey;
+
+        this.snapToGridObj(obj, 'scaling', keepRatio, corner);
         this.updateDebug(obj);
         this.updateConnectionByShapeId(obj.name || '');
         commentBadgeManager.updatePosition(obj);
@@ -1438,17 +1452,27 @@ export class CanvasManager {
         }
 
         const shape = fabricManager.createShape(element);
+        const canEdit = this.deps.hasPermission(this.diagramInfo.permission);
 
         // Поворот
         delete shape.controls.mtr;
 
-        // Углы
-        delete shape.controls.tl; // top-left scaling
-        delete shape.controls.tr; // top-right scaling
-        delete shape.controls.bl; // bottom-left scaling
-        delete shape.controls.br; // bottom-right scaling
+        // Отражение не поддерживается: отрицательный масштаб ломает привязку к сетке
+        shape.lockScalingFlip = true;
 
-        if (!this.deps.hasPermission(this.diagramInfo.permission)) {
+        // Кэш группы должен пересчитываться под новый размер прямо во время
+        // ресайза, иначе внутренние объекты обрезаются по старой рамке до отпускания мыши.
+        shape.noScaleCache = false;
+
+        // Углы — только у изображений: угловой ресайз сохраняет пропорции кадра
+        if (element.type !== 'image' || !canEdit) {
+            delete shape.controls.tl; // top-left scaling
+            delete shape.controls.tr; // top-right scaling
+            delete shape.controls.bl; // bottom-left scaling
+            delete shape.controls.br; // bottom-right scaling
+        }
+
+        if (!canEdit) {
             // Центры сторон
             delete shape.controls.ml; // top-left scalingXOrSkewingY
             delete shape.controls.mr; // top-right scalingXOrSkewingY
@@ -1811,7 +1835,7 @@ export class CanvasManager {
         fabricManager.applyThemeColor(line, this.isDark);
     }
 
-    private snapToGridObj(obj: FabricGroup, action: 'moving' | 'scaling') {
+    private snapToGridObj(obj: FabricGroup, action: 'moving' | 'scaling', keepRatio = false, corner?: string) {
         switch (action) {
             case 'moving':
                 {
@@ -1824,83 +1848,134 @@ export class CanvasManager {
                 }
                 break;
             case 'scaling':
-                {
-                    const corner = obj.__corner; // 'tl', 'tr', 'bl', 'br', 'ml', 'mr', 'mt', 'mb'
-
-                    const realW = obj.width * obj.scaleX;
-                    const realH = obj.height * obj.scaleY;
-
-                    // Привязываем размеры к сетке
-                    const snappedW = this.snapValue(realW);
-                    const snappedH = this.snapValue(realH);
-
-                    // Вычисляем все четыре края ПЕРЕД изменением размеров
-                    const leftEdge = obj.left - realW / 2;
-                    const rightEdge = obj.left + realW / 2;
-                    const topEdge = obj.top - realH / 2;
-                    const bottomEdge = obj.top + realH / 2;
-
-                    let newLeft: number;
-                    let newTop: number;
-
-                    // ─── Горизонталь ───
-                    // Если тяним левый край → фиксируем правый край
-                    if (corner === 'tl' || corner === 'ml' || corner === 'bl') {
-                        const snappedRightEdge = this.snapValue(rightEdge);
-                        newLeft = snappedRightEdge - snappedW / 2;
-                    } else {
-                        // Тянем правый край → фиксируем левый край
-                        const snappedLeftEdge = this.snapValue(leftEdge);
-                        newLeft = snappedLeftEdge + snappedW / 2;
-                    }
-
-                    // ─── Вертикаль ───
-                    // Если тяним верхний край → фиксируем нижний край
-                    if (corner === 'tl' || corner === 'mt' || corner === 'tr') {
-                        const snappedBottomEdge = this.snapValue(bottomEdge);
-                        newTop = snappedBottomEdge - snappedH / 2;
-                    } else {
-                        // Тянем нижний край → фиксируем верхний край
-                        const snappedTopEdge = this.snapValue(topEdge);
-                        newTop = snappedTopEdge + snappedH / 2;
-                    }
-
-                    // Применяем
-                    obj.set({
-                        width: snappedW,
-                        height: snappedH,
-                        scaleX: DEFAULT_SCALE,
-                        scaleY: DEFAULT_SCALE,
-                        left: newLeft,
-                        top: newTop,
-                    });
-
-                    // Обновляем внутренние объекты: фигуру подгоняем под размер группы, текст сохраняем масштаб
-                    const shape = obj.item(0);
-                    const text = obj.item(1) as FabricIText;
-
-                    if (text) {
-                        // Сохраняем постоянный размер текста, компенсируя масштаб группы
-                        text.set({ scaleX: DEFAULT_SCALE, scaleY: DEFAULT_SCALE });
-                    }
-
-                    obj.setCoords();
-
-                    if (shape) {
-                        this.resizeInnerShape(obj, shape, snappedW, snappedH);
-                    }
-
-                    applyTextHorizontalAlign(
-                        text,
-                        snappedW,
-                        shapeStoreManager.getById(obj.name || '')?.textAlign ?? 'center',
-                        obj.shapeType,
-                    );
-                    obj.dirty = true;
-                    obj.setCoords();
-                }
+                this.snapScalingObj(obj, keepRatio, corner);
                 break;
         }
+    }
+
+    private snapScalingObj(obj: FabricGroup, keepRatio: boolean, activeCorner?: string) {
+        const corner = activeCorner ?? obj.__corner ?? '';
+        const isHorizontalSide = HORIZONTAL_SIDE_CONTROLS.includes(corner);
+        const isVerticalSide = VERTICAL_SIDE_CONTROLS.includes(corner);
+
+        const realW = obj.width * obj.scaleX;
+        const realH = obj.height * obj.scaleY;
+
+        const { width: snappedW, height: snappedH } = this.snapScalingSize(
+            obj,
+            corner,
+            keepRatio && obj.shapeType === 'image',
+        );
+
+        // Вычисляем все четыре края ПЕРЕД изменением размеров
+        const leftEdge = obj.left - realW / 2;
+        const rightEdge = obj.left + realW / 2;
+        const topEdge = obj.top - realH / 2;
+        const bottomEdge = obj.top + realH / 2;
+
+        let newLeft: number;
+        let newTop: number;
+
+        // ─── Горизонталь ───
+        // Если тяним левый край → фиксируем правый край
+        if (isVerticalSide) {
+            // Вертикальная ручка не двигает объект по горизонтали
+            newLeft = obj.left;
+        } else if (LEFT_EDGE_CONTROLS.includes(corner)) {
+            const snappedRightEdge = this.snapValue(rightEdge);
+            newLeft = snappedRightEdge - snappedW / 2;
+        } else {
+            // Тянем правый край → фиксируем левый край
+            const snappedLeftEdge = this.snapValue(leftEdge);
+            newLeft = snappedLeftEdge + snappedW / 2;
+        }
+
+        // ─── Вертикаль ───
+        // Если тяним верхний край → фиксируем нижний край
+        if (isHorizontalSide) {
+            // Горизонтальная ручка не двигает объект по вертикали
+            newTop = obj.top;
+        } else if (TOP_EDGE_CONTROLS.includes(corner)) {
+            const snappedBottomEdge = this.snapValue(bottomEdge);
+            newTop = snappedBottomEdge - snappedH / 2;
+        } else {
+            // Тянем нижний край → фиксируем верхний край
+            const snappedTopEdge = this.snapValue(topEdge);
+            newTop = snappedTopEdge + snappedH / 2;
+        }
+
+        this.applyScaling(obj, { width: snappedW, height: snappedH }, { left: newLeft, top: newTop });
+    }
+
+    /** Размер после ресайза: угол картинки сохраняет отношение сторон рамки. */
+    private snapScalingSize(obj: FabricGroup, corner: string, keepRatio: boolean) {
+        const realW = obj.width * obj.scaleX;
+        const realH = obj.height * obj.scaleY;
+        let width = this.snapValue(realW);
+        let height = this.snapValue(realH);
+
+        // Длинную сторону привязываем к сетке, вторую выводим из отношения —
+        // иначе пропорции уедут от округления. Отношение берём из store: там
+        // размеры начала жеста, пока объект не сохранён после ресайза.
+        if (keepRatio && CORNER_CONTROLS.includes(corner) && realW > 0 && realH > 0) {
+            const shape = shapeStoreManager.getById(obj.name || '');
+            const ratio = shape && shape.width > 0 && shape.height > 0 ? shape.width / shape.height : realW / realH;
+            if (realW >= realH) {
+                height = Math.max(1, Math.round(width / ratio));
+            } else {
+                width = Math.max(1, Math.round(height * ratio));
+            }
+        }
+
+        // Боковая ручка меняет только одну ось — вторую не трогаем,
+        // иначе её размер прыгает к сетке при каждом ресайзе.
+        if (HORIZONTAL_SIDE_CONTROLS.includes(corner)) height = realH;
+        if (VERTICAL_SIDE_CONTROLS.includes(corner)) width = realW;
+
+        return { width, height };
+    }
+
+    private applyScaling(
+        obj: FabricGroup,
+        size: { width: number; height: number },
+        position: { left: number; top: number },
+    ) {
+        const { width, height } = size;
+        const { left, top } = position;
+
+        // Применяем
+        obj.set({
+            width,
+            height,
+            scaleX: DEFAULT_SCALE,
+            scaleY: DEFAULT_SCALE,
+            left,
+            top,
+        });
+
+        // Обновляем внутренние объекты: фигуру подгоняем под размер группы, текст сохраняем масштаб
+        const shape = obj.item(0);
+        const text = obj.item(1) as FabricIText;
+
+        if (text) {
+            // Сохраняем постоянный размер текста, компенсируя масштаб группы
+            text.set({ scaleX: DEFAULT_SCALE, scaleY: DEFAULT_SCALE });
+        }
+
+        obj.setCoords();
+
+        if (shape) {
+            this.resizeInnerShape(obj, shape, width, height);
+        }
+
+        applyTextHorizontalAlign(
+            text,
+            width,
+            shapeStoreManager.getById(obj.name || '')?.textAlign ?? 'center',
+            obj.shapeType,
+        );
+        obj.dirty = true;
+        obj.setCoords();
     }
 
     /** Подгоняет внутренние объекты группы под новый размер при масштабировании. */
