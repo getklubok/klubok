@@ -153,7 +153,6 @@ jobs:
         uses: OWASP/cve-lite-cli@568f89f9d19be93b16d2bdf487042f67c0b31b4d # v1.44.0
         with:
           path: ./front
-          version: "1.42.0"
           fail-on: high
           prod-only: "true"
 
