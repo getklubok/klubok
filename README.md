@@ -27,6 +27,12 @@
 
 Исходники документации — в каталоге [docs](docs/).
 
+## Поддержка проекта
+
+<a href="https://pay.cloudtips.ru/p/821585ef"><img src="cloudtips-banner.png" alt="Клубок — спасибо за поддержку!"></a>
+
+Поддержать проект: <a href="https://pay.cloudtips.ru/p/821585ef">https://pay.cloudtips.ru/p/821585ef</a>
+
 ## Лицензия
 
 [GNU AGPL v3](LICENSE).
