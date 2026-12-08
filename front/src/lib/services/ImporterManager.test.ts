@@ -150,6 +150,32 @@ describe('ImporterManager', () => {
             expect(window.location.hash).toBe('/diagrams/diag-1');
         });
 
+        it('ждёт завершения запроса импорта', async () => {
+            let resolveImport!: (value: unknown) => void;
+            mockApi.diagramService.diagramImport.mockReturnValue(
+                new Promise((resolve) => {
+                    resolveImport = resolve;
+                }),
+            );
+            const file = makeFile(JSON.stringify(makeValidDiagramJson()));
+
+            let settled = false;
+            const fromFilePromise = manager.fromFile(file).then(() => {
+                settled = true;
+            });
+
+            // FileReader асинхронен: дожидаемся, пока запрос уйдёт на сервер
+            await vi.waitFor(() => expect(mockApi.diagramService.diagramImport).toHaveBeenCalled());
+            expect(settled).toBe(false);
+            expect(window.location.hash).toBe('');
+
+            resolveImport({ diagram: { id: 'diag-1' } });
+            await fromFilePromise;
+
+            expect(settled).toBe(true);
+            expect(window.location.hash).toBe('/diagrams/diag-1');
+        });
+
         it('выбрасывает ошибку при невалидном source', async () => {
             const diagramData = makeValidDiagramJson({ source: 'invalid' });
             const file = makeFile(JSON.stringify(diagramData));

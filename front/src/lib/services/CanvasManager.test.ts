@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
+import type { Group as FabricGroup } from 'fabric/es';
 import type { ShapeElement, ConnectionElement } from '../stores';
 import type { DiagramInfo, DiagramShape, DiagramConnection } from '../ApiSpec';
 
@@ -157,6 +158,8 @@ function makeCanvas() {
         zoomToPoint: vi.fn(),
         sendObjectToBack: vi.fn(),
         bringObjectToFront: vi.fn(),
+        bringObjectForward: vi.fn(),
+        sendObjectBackwards: vi.fn(),
         on: vi.fn(),
         selection: true,
         uniformScaling: true,
@@ -690,6 +693,97 @@ describe('CanvasManager', () => {
             expect(mockConnectionStoreManager.getByShapeIds).toHaveBeenCalledWith('a', 'b');
             expect(mockConnectionStoreManager.removeByShapeIds).toHaveBeenCalledWith('a', 'b');
             expect(canvas.remove).toHaveBeenCalled();
+        });
+    });
+
+    describe('moveObject', () => {
+        const ORDERS = { a: 'a0', b: 'a1', c: 'a2' } as const;
+
+        function makeGroup(name: string, order: string) {
+            return { type: 'group', name, order } as unknown as FabricGroup;
+        }
+
+        function setupMove() {
+            const manager = new CanvasManagerClass(makeDeps());
+            const canvas = makeCanvas();
+            manager.init(canvas);
+
+            const groups = {
+                a: makeGroup('a', ORDERS.a),
+                b: makeGroup('b', ORDERS.b),
+                c: makeGroup('c', ORDERS.c),
+            };
+            const shapes = [
+                makeShape({ id: 'a', order: ORDERS.a, fabricGroup: groups.a }),
+                makeShape({ id: 'b', order: ORDERS.b, fabricGroup: groups.b }),
+                makeShape({ id: 'c', order: ORDERS.c, fabricGroup: groups.c }),
+            ];
+
+            // Служебные объекты (страница, пустая группа, связь) не участвуют в перестановке
+            canvas.getObjects = vi
+                .fn()
+                .mockReturnValue([
+                    { type: 'rect', name: 'page' },
+                    groups.a,
+                    { type: 'group', name: '' },
+                    groups.b,
+                    { type: 'polyline', name: '' },
+                    groups.c,
+                ]);
+            mockShapeStoreManager.getById.mockImplementation((id: string) => shapes.find((s) => s.id === id));
+
+            return { manager, canvas, groups };
+        }
+
+        it.each([
+            { direction: 'up', fabricMethod: 'bringObjectForward', lower: 'c', upper: null },
+            { direction: 'down', fabricMethod: 'sendObjectBackwards', lower: null, upper: 'a' },
+            { direction: 'front', fabricMethod: 'bringObjectToFront', lower: 'c', upper: null },
+            { direction: 'back', fabricMethod: 'sendObjectToBack', lower: null, upper: 'a' },
+        ] as const)(
+            '$direction: переставляет b и сохраняет новый order',
+            ({ direction, fabricMethod, lower, upper }) => {
+                const { manager, canvas, groups } = setupMove();
+
+                manager.moveObject('b', direction);
+
+                expect(mockHistoryManager.run).toHaveBeenCalledWith('z-order', expect.any(Function));
+
+                const updateCalls = mockShapeStoreManager.update.mock.calls;
+                const updated = updateCalls[updateCalls.length - 1]?.[0] as ShapeElement | undefined;
+                expect(updated).toMatchObject({ id: 'b', order: expect.any(String) });
+
+                const newOrder = updated!.order;
+                if (lower) expect(newOrder > ORDERS[lower]).toBe(true);
+                if (upper) expect(newOrder < ORDERS[upper]).toBe(true);
+                expect(groups.b.order).toBe(newOrder);
+
+                const fabricCall = (canvas as unknown as Record<string, Mock>)[fabricMethod];
+                expect(fabricCall).toHaveBeenCalledWith(groups.b);
+            },
+        );
+
+        it.each([
+            { direction: 'up', name: 'c', title: 'up у верхней границы' },
+            { direction: 'down', name: 'a', title: 'down у нижней границы' },
+        ] as const)('$title: порядок не меняется', ({ direction, name }) => {
+            const { manager, canvas } = setupMove();
+
+            manager.moveObject(name, direction);
+
+            expect(mockShapeStoreManager.update).not.toHaveBeenCalled();
+            expect(canvas.bringObjectForward).not.toHaveBeenCalled();
+            expect(canvas.sendObjectBackwards).not.toHaveBeenCalled();
+        });
+
+        it('ничего не меняет если фигуры нет в store', () => {
+            const { manager, canvas } = setupMove();
+            mockShapeStoreManager.getById.mockReturnValue(undefined);
+
+            manager.moveObject('b', 'up');
+
+            expect(mockShapeStoreManager.update).not.toHaveBeenCalled();
+            expect(canvas.bringObjectForward).not.toHaveBeenCalled();
         });
     });
 

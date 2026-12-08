@@ -221,7 +221,8 @@ export class AutoSaveService {
     }
 
     private async performSave() {
-        if (!this.currentDiagramId) return;
+        const diagramId = this.currentDiagramId;
+        if (!diagramId) return;
         if (!this.deps.hasPermission(this.deps.getPermission())) return;
 
         try {
@@ -267,29 +268,33 @@ export class AutoSaveService {
 
             // Batch upsert for shapes
             if (shapesToUpsert.length > 0) {
-                await this.deps.shapeBatchUpsert(this.currentDiagramId, { shapes: shapesToUpsert });
+                await this.deps.shapeBatchUpsert(diagramId, { shapes: shapesToUpsert });
             }
 
             // Batch upsert for connections
             if (connectionsToUpsert.length > 0) {
-                await this.deps.connectionBatchUpsert(this.currentDiagramId, {
+                await this.deps.connectionBatchUpsert(diagramId, {
                     connections: connectionsToUpsert,
                 });
             }
 
             // Individual deletes (for now without batch delete)
             for (const shapeId of shapesToDelete) {
-                await this.deps.shapeDelete(this.currentDiagramId, shapeId);
+                await this.deps.shapeDelete(diagramId, shapeId);
                 await new Promise((resolve) => {
                     setTimeout(resolve, this.requestDelay);
                 });
             }
             for (const conn of connectionsToDelete) {
-                await this.deps.connectionDelete(this.currentDiagramId, conn.fromShapeId, conn.toShapeId);
+                await this.deps.connectionDelete(diagramId, conn.fromShapeId, conn.toShapeId);
                 await new Promise((resolve) => {
                     setTimeout(resolve, this.requestDelay);
                 });
             }
+
+            // Пока шёл запрос, пользователь мог переключить диаграмму. Тогда это
+            // сохранение уже не про текущий документ: не трогаем его базу.
+            if (this.currentDiagramId !== diagramId) return;
 
             // Снимок сделан до запросов: база запоминает состояние на момент
             // сохранения. Удалённые события, пришедшие во время POST, затираются

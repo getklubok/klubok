@@ -13,7 +13,7 @@ export class ImporterManager {
         return new Promise((resolve, reject) => {
             const reader = new FileReader();
 
-            reader.onload = (e) => {
+            reader.onload = async (e) => {
                 try {
                     const content = e.target?.result as string;
                     const data = JSON.parse(content);
@@ -21,7 +21,7 @@ export class ImporterManager {
                         throw new Error('Invalid file format');
                     }
 
-                    this.importData(data);
+                    await this.importData(data);
 
                     resolve();
                 } catch (error) {

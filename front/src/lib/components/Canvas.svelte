@@ -174,9 +174,31 @@
 
         const unsubscribeTheme = resolvedThemeStore.subscribe(applyCanvasBackground);
 
+        // Подписки на изменения режима рисования и автосохранение
+        const unsubscribeDrawingMode = drawingMode.subscribe((mode) => {
+            canvasManager.setCurrentDrawingMode(mode);
+        });
+
+        // Подписки на изменения для автосохранения
+        const unsubscribeShapes = shapes.subscribe(() => {
+            autoSaveService.triggerAutoSave();
+        });
+        const unsubscribeConnections = connections.subscribe(() => {
+            autoSaveService.triggerAutoSave();
+        });
+
+        // Подписываемся на изменения курсоров
+        const unsubscribeCursors = cursors.subscribe((items) => {
+            canvasManager.upsertCursors(items);
+        });
+
         return () => {
             // Отменяем подписку до очистки canvas, чтобы не обращаться к устаревшему экземпляру
             unsubscribeTheme();
+            unsubscribeDrawingMode();
+            unsubscribeShapes();
+            unsubscribeConnections();
+            unsubscribeCursors();
             tutorialService.stop();
             window.removeEventListener('keydown', handleKeyDown);
             window.removeEventListener('keyup', handleKeyUp);
@@ -209,24 +231,6 @@
 
     $effect(() => {
         autoSaveService.setDiagramId(currentDiagramId);
-    });
-
-    // Подписываемся на изменения режима рисования
-    drawingMode.subscribe((mode) => {
-        canvasManager.setCurrentDrawingMode(mode);
-    });
-
-    // Подписки на изменения для автосохранения
-    shapes.subscribe(() => {
-        autoSaveService.triggerAutoSave();
-    });
-    connections.subscribe(() => {
-        autoSaveService.triggerAutoSave();
-    });
-
-    // Подписываемся на изменения курсоров
-    cursors.subscribe((items) => {
-        canvasManager.upsertCursors(items);
     });
 </script>
 

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest';
 import { ControlsManager, type ControlsManagerDependencies } from './ControlsManager';
-import { FabricObject } from 'fabric/es';
+import { FabricObject, type Transform, type TPointerEvent } from 'fabric/es';
 
-function makeDeps(_overrides: Partial<ControlsManagerDependencies> = {}): ControlsManagerDependencies {
+function makeDeps(overrides: Partial<ControlsManagerDependencies> = {}): ControlsManagerDependencies {
     return {
         removeConnection: vi.fn().mockReturnValue(true),
+        ...overrides,
     };
 }
 
@@ -26,6 +27,24 @@ describe('ControlsManager', () => {
 
             expect(obj.controls.connectionDeleteControl).toBeDefined();
             expect(obj.controls.connectionDeleteControl.mouseUpHandler).toBeInstanceOf(Function);
+        });
+
+        it.each([true, false])('mouseUpHandler удаляет связь и возвращает %s', (expected) => {
+            const removeConnection = vi.fn().mockReturnValue(expected);
+            const manager = new ControlsManager({ removeConnection });
+            const obj = makeFabricObj();
+            manager.addConnectionDeleteControl(obj);
+
+            const target = new FabricObject();
+            const result = obj.controls.connectionDeleteControl.mouseUpHandler!(
+                {} as TPointerEvent,
+                { target } as Transform,
+                0,
+                0,
+            );
+
+            expect(removeConnection).toHaveBeenCalledWith(target);
+            expect(result).toBe(expected);
         });
     });
 });

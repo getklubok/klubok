@@ -215,13 +215,21 @@ describe('WebSocketManager', () => {
             expect(sent.data).toEqual(position);
         });
 
-        it('не отправляет если WebSocket не открыт', async () => {
-            const { deps } = makeDeps();
+        it.each([
+            ['CONNECTING', WebSocket.CONNECTING],
+            ['CLOSING', WebSocket.CLOSING],
+            ['CLOSED', WebSocket.CLOSED],
+        ])('не отправляет если WebSocket в состоянии %s', async (_name, state) => {
+            const { deps, ws } = makeDeps();
             const manager = new WebSocketManager(deps);
+
+            await manager.connect('d1');
+            ws.readyState = state;
 
             manager.sendCursorMove('d1', { userId: 'u1', username: 'u', x: 0, y: 0 });
 
-            expect(deps.wsFactory).not.toHaveBeenCalled();
+            expect(deps.wsFactory).toHaveBeenCalled();
+            expect(ws.send).not.toHaveBeenCalled();
         });
     });
 

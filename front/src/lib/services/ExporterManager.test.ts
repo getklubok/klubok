@@ -158,6 +158,17 @@ describe('ExporterManager', () => {
             canvas.getObjects = vi.fn().mockReturnValue([obj]);
             mockGetBoundingBox.mockReturnValue({ left: 50, top: 30, width: 200, height: 150 });
 
+            // Фиксируем размеры и смещение viewport в момент рисования PNG
+            let sizeAtExport: { width: number; height: number; viewportTransform: number[] } | undefined;
+            canvas.toDataURL = vi.fn().mockImplementation(() => {
+                sizeAtExport = {
+                    width: canvas.width,
+                    height: canvas.height,
+                    viewportTransform: [...canvas.viewportTransform],
+                };
+                return 'data:image/png;base64,fake';
+            });
+
             const mockLink = {
                 download: '',
                 href: '',
@@ -181,6 +192,13 @@ describe('ExporterManager', () => {
             manager.toPNG();
 
             expect(mockGetBoundingBox).toHaveBeenCalledWith([obj]);
+
+            // Границы 200×150 + padding 10 с каждой стороны
+            expect(sizeAtExport).toEqual({
+                width: 220,
+                height: 170,
+                viewportTransform: [1, 0, 0, 1, -40, -20],
+            });
 
             expect(mockLink.download).toBe('klubok_2026-05-08-1430.png');
             expect(mockLink.href).toBe('data:image/png;base64,fake');
@@ -230,6 +248,33 @@ describe('ExporterManager', () => {
             expect(mockLink.click).toHaveBeenCalled();
 
             clickSpy.mockRestore();
+        });
+
+        it('восстанавливает состояние при исключении из toDataURL', () => {
+            manager.setCanvas(canvas);
+            const hidden = makeFabricObject({ excludeFromExport: true, visible: true });
+            const visible = makeFabricObject({ visible: true });
+            canvas.getObjects = vi.fn().mockReturnValue([hidden, visible]);
+            mockGetBoundingBox.mockReturnValue({ left: 50, top: 30, width: 200, height: 150 });
+            mockCanvasManagerIsDarkTheme.mockReturnValue(true);
+            canvas.toDataURL = vi.fn().mockImplementation(() => {
+                throw new Error('boom');
+            });
+
+            const originalWidth = canvas.width;
+            const originalHeight = canvas.height;
+            const originalViewportTransform = [...canvas.viewportTransform];
+
+            expect(() => manager.toPNG()).toThrow('boom');
+
+            // Временные изменения откатились, несмотря на исключение
+            expect(canvas.width).toBe(originalWidth);
+            expect(canvas.height).toBe(originalHeight);
+            expect(canvas.viewportTransform).toEqual(originalViewportTransform);
+            expect(canvas.backgroundColor).toBe('#f8f9fa');
+            expect(hidden.visible).toBe(true);
+            expect(mockCanvasManagerRecolorAll).toHaveBeenNthCalledWith(1, false);
+            expect(mockCanvasManagerRecolorAll).toHaveBeenNthCalledWith(2, true);
         });
 
         it('создаёт ссылку для скачивания', () => {

@@ -360,6 +360,54 @@ describe('AutoSaveService', () => {
             expect(deps.connectionBatchUpsert).not.toHaveBeenCalled();
             expect(deps.setSyncStatus).toHaveBeenCalledWith('saved');
         });
+
+        it('не дописывает новую диаграмму, если во время сохранения переключились', async () => {
+            const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+            // Сохранение shapes зависает — в этот момент пользователь уходит на другую диаграмму
+            let resolveShapes!: (value?: unknown) => void;
+            const shapeBatchUpsert = vi.fn().mockImplementation(
+                () =>
+                    new Promise((resolve) => {
+                        resolveShapes = resolve;
+                    }),
+            );
+            const fabricConn = {
+                fromElement: { name: 'a' } as unknown as Connection['fromElement'],
+                toElement: { name: 'b' } as unknown as Connection['toElement'],
+                connectionObject: {} as Connection['connectionObject'],
+            };
+            const deps = makeDeps({
+                getShapes: () => [makeShape({ id: 'a' })],
+                getConnections: () => [fabricConn],
+                shapeBatchUpsert,
+            });
+            const service = new AutoSaveService(deps);
+            service.setDiagramId('A');
+            service.setInitialState([], []);
+
+            service.triggerAutoSave();
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(shapeBatchUpsert).toHaveBeenCalledWith('A', {
+                shapes: [expect.objectContaining({ id: 'a' })],
+            });
+
+            // Переключились на B и задали базу нового (пустого) документа
+            service.setDiagramId('B');
+            service.setInitialState([], []);
+
+            resolveShapes();
+            await vi.runAllTimersAsync();
+
+            // Связи диаграммы A не должны уйти с идентификатором B
+            expect(deps.connectionBatchUpsert).not.toHaveBeenCalledWith('B', expect.anything());
+            expect(deps.setSyncStatus).not.toHaveBeenCalledWith('saved');
+
+            // База B не затёрта состоянием A: иначе пустой документ отправил бы удаление a
+            expect(service.generateOperations([], [])).toEqual([]);
+
+            consoleLog.mockRestore();
+        });
     });
 
     describe('удалённые изменения (WS)', () => {
