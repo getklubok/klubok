@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
 	"klubok/internal/application/service/diagram/mocks"
@@ -34,12 +35,29 @@ func seqIDFunc(prefix string) func() string {
 	}
 }
 
-// broadcastOfType строит аргумент-матчер для BroadcastToDiagram, сверяющий
-// тип WS-сообщения.
-func broadcastOfType(msgType domain.WebSocketMessageType) any {
+// broadcastOf строит аргумент-матчер для BroadcastToDiagram, сверяющий
+// сообщение целиком: тип, диаграмму, фиксированное время и данные.
+func broadcastOf(diagramID domain.DiagramID, msgType domain.WebSocketMessageType, data any) any {
+	want := websocket.Message{
+		Type:      msgType,
+		DiagramID: diagramID,
+		Timestamp: time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC).Unix(),
+		Data:      data,
+	}
+
 	return mock.MatchedBy(func(m websocket.Message) bool {
-		return m.Type == msgType
+		return assert.ObjectsAreEqual(want, m)
 	})
+}
+
+// wireShape переводит шейп в формат, который сервис кладёт в Data рассылки.
+func wireShape(t *testing.T, shape domain.DiagramShape) domain.DiagramShapeWire {
+	t.Helper()
+
+	wire, err := shape.Wire()
+	require.NoError(t, err)
+
+	return wire
 }
 
 // notForUser строит аргумент-матчер третьего параметра BroadcastToDiagram:
@@ -955,30 +973,36 @@ func TestService_ShapeUpsert(t *testing.T) {
 			handler: func(t *testing.T) *Service {
 				t.Helper()
 
+				shape := domain.DiagramShape{
+					ID:     domain.ShapeID("shape-1"),
+					Type:   domain.DiagramShapeTypeSquare,
+					Left:   10,
+					Top:    20,
+					Width:  30,
+					Height: 40,
+					ScaleX: 1,
+					ScaleY: 1,
+					Fill:   "red",
+					Stroke: "blue",
+					Text:   "text",
+				}
+
 				q := mocks.NewQuerierMock(t)
 				q.EXPECT().
 					DiagramShapeUpsert(mock.Anything, sqlc.DiagramShapeUpsertParams{
 						ID:        "shape-1",
 						DiagramID: "diagram-1",
-						Data: domain.DiagramShape{
-							ID:     domain.ShapeID("shape-1"),
-							Type:   domain.DiagramShapeTypeSquare,
-							Left:   10,
-							Top:    20,
-							Width:  30,
-							Height: 40,
-							ScaleX: 1,
-							ScaleY: 1,
-							Fill:   "red",
-							Stroke: "blue",
-							Text:   "text",
-						},
+						Data:      shape,
 					}).
 					Return(nil)
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeUpserted), notForUser(domain.UserID("user-1"))).
+					BroadcastToDiagram(
+						domain.DiagramID("diagram-1"),
+						broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeShapeUpserted, wireShape(t, shape)),
+						notForUser(domain.UserID("user-1")),
+					).
 					Return(nil)
 
 				return &Service{
@@ -1028,12 +1052,13 @@ func TestService_ShapeUpsert(t *testing.T) {
 				ws.EXPECT().
 					BroadcastToDiagram(
 						domain.DiagramID("diagram-1"),
-						mock.MatchedBy(func(msg websocket.Message) bool {
-							shape, ok := msg.Data.(domain.DiagramShapeWire)
-
-							return ok && shape.Pv == "data:image/jpeg;base64,cHJldmlldw=="
-						}),
-						mock.Anything,
+						broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeShapeUpserted, wireShape(t, domain.DiagramShape{
+							ID:   domain.ShapeID("shape-1"),
+							Type: domain.DiagramShapeTypeImage,
+							Img:  "image-1",
+							Pv:   "data:image/jpeg;base64,cHJldmlldw==",
+						})),
+						notForUser(domain.UserID("user-1")),
 					).
 					Return(nil)
 
@@ -1075,7 +1100,15 @@ func TestService_ShapeUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeUpserted), notForUser(domain.UserID("user-1"))).
+					BroadcastToDiagram(
+						domain.DiagramID("diagram-1"),
+						broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeShapeUpserted, wireShape(t, domain.DiagramShape{
+							ID:   domain.ShapeID("shape-1"),
+							Type: domain.DiagramShapeTypeImage,
+							Img:  "image-1",
+						})),
+						notForUser(domain.UserID("user-1")),
+					).
 					Return(nil)
 
 				return &Service{
@@ -1130,7 +1163,14 @@ func TestService_ShapeUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeUpserted), notForUser(domain.UserID("user-1"))).
+					BroadcastToDiagram(
+						domain.DiagramID("diagram-1"),
+						broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeShapeUpserted, wireShape(t, domain.DiagramShape{
+							ID:   domain.ShapeID("shape-1"),
+							Type: domain.DiagramShapeTypeSquare,
+						})),
+						notForUser(domain.UserID("user-1")),
+					).
 					Return(nil)
 
 				return &Service{
@@ -1204,7 +1244,7 @@ func TestService_ShapeDelete(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeDeleted), notForUser(domain.UserID("user-1"))).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeShapeDeleted, domain.ShapeID("shape-1")), notForUser(domain.UserID("user-1"))).
 					Return(nil)
 
 				cleaner := mocks.NewBlobCleanerMock(t)
@@ -1236,7 +1276,7 @@ func TestService_ShapeDelete(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeDeleted), notForUser(domain.UserID("user-1"))).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeShapeDeleted, domain.ShapeID("shape-1")), notForUser(domain.UserID("user-1"))).
 					Return(nil)
 
 				return &Service{
@@ -1315,7 +1355,14 @@ func TestService_ConnectionUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeConnectionUpserted), notForUser(domain.UserID("user-1"))).
+					BroadcastToDiagram(
+						domain.DiagramID("diagram-1"),
+						broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeConnectionUpserted, domain.DiagramConnection{
+							FromShapeID: domain.ShapeID("shape-1"),
+							ToShapeID:   domain.ShapeID("shape-2"),
+						}),
+						notForUser(domain.UserID("user-1")),
+					).
 					Return(nil)
 
 				return &Service{
@@ -1395,7 +1442,10 @@ func TestService_ConnectionDelete(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeConnectionDeleted), notForUser(domain.UserID("user-1"))).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeConnectionDeleted, domain.DiagramConnection{
+						FromShapeID: domain.ShapeID("shape-1"),
+						ToShapeID:   domain.ShapeID("shape-2"),
+					}), notForUser(domain.UserID("user-1"))).
 					Return(nil)
 
 				return &Service{
@@ -1485,7 +1535,7 @@ func TestService_CommentCreate(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeCommentAdded), notForUser(domain.UserID("user-1"))).
+					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeCommentAdded, domain.ShapeID("shape-1")), notForUser(domain.UserID("user-1"))).
 					Return(nil)
 
 				return &Service{
@@ -2482,9 +2532,43 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeUpserted), notForUser(domain.UserID("user-1"))).
-					Return(nil).
-					Times(2)
+					BroadcastToDiagram(
+						domain.DiagramID("diagram-1"),
+						broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeShapeUpserted, wireShape(t, domain.DiagramShape{
+							ID:     domain.ShapeID("shape-1"),
+							Type:   domain.DiagramShapeTypeSquare,
+							Left:   10,
+							Top:    20,
+							Width:  30,
+							Height: 40,
+							ScaleX: 1,
+							ScaleY: 1,
+							Fill:   "red",
+							Stroke: "blue",
+							Text:   "text1",
+						})),
+						notForUser(domain.UserID("user-1")),
+					).
+					Return(nil)
+				ws.EXPECT().
+					BroadcastToDiagram(
+						domain.DiagramID("diagram-1"),
+						broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeShapeUpserted, wireShape(t, domain.DiagramShape{
+							ID:     domain.ShapeID("shape-2"),
+							Type:   domain.DiagramShapeTypeEllipse,
+							Left:   50,
+							Top:    60,
+							Width:  70,
+							Height: 80,
+							ScaleX: 1,
+							ScaleY: 1,
+							Fill:   "green",
+							Stroke: "black",
+							Text:   "text2",
+						})),
+						notForUser(domain.UserID("user-1")),
+					).
+					Return(nil)
 
 				return &Service{
 					dbUseCase: dbUC,
@@ -2561,7 +2645,23 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeUpserted), notForUser(domain.UserID("user-1"))).
+					BroadcastToDiagram(
+						domain.DiagramID("diagram-1"),
+						broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeShapeUpserted, wireShape(t, domain.DiagramShape{
+							ID:     domain.ShapeID("shape-1"),
+							Type:   domain.DiagramShapeTypeDiamond,
+							Left:   100,
+							Top:    200,
+							Width:  300,
+							Height: 400,
+							ScaleX: 1.5,
+							ScaleY: 1.5,
+							Fill:   "yellow",
+							Stroke: "gray",
+							Text:   "diamond",
+						})),
+						notForUser(domain.UserID("user-1")),
+					).
 					Return(nil)
 
 				return &Service{
@@ -2610,9 +2710,28 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeUpserted), notForUser(domain.UserID("user-1"))).
-					Return(nil).
-					Times(2)
+					BroadcastToDiagram(
+						domain.DiagramID("diagram-1"),
+						broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeShapeUpserted, wireShape(t, domain.DiagramShape{
+							ID:   domain.ShapeID("shape-1"),
+							Type: domain.DiagramShapeTypeImage,
+							Img:  "image-1",
+							Pv:   "data:image/jpeg;base64,cHJldmlldw==",
+						})),
+						notForUser(domain.UserID("user-1")),
+					).
+					Return(nil)
+				ws.EXPECT().
+					BroadcastToDiagram(
+						domain.DiagramID("diagram-1"),
+						broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeShapeUpserted, wireShape(t, domain.DiagramShape{
+							ID:   domain.ShapeID("shape-2"),
+							Type: domain.DiagramShapeTypeImage,
+							Img:  "image-2",
+						})),
+						notForUser(domain.UserID("user-1")),
+					).
+					Return(nil)
 
 				return &Service{
 					querier:   q,
@@ -2677,7 +2796,14 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeShapeUpserted), notForUser(domain.UserID("user-1"))).
+					BroadcastToDiagram(
+						domain.DiagramID("diagram-1"),
+						broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeShapeUpserted, wireShape(t, domain.DiagramShape{
+							ID:   domain.ShapeID("shape-1"),
+							Type: domain.DiagramShapeTypeSquare,
+						})),
+						notForUser(domain.UserID("user-1")),
+					).
 					Return(nil)
 
 				return &Service{
@@ -2745,9 +2871,25 @@ func TestService_ConnectionBatchUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeConnectionUpserted), notForUser(domain.UserID("user-1"))).
-					Return(nil).
-					Times(2)
+					BroadcastToDiagram(
+						domain.DiagramID("diagram-1"),
+						broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeConnectionUpserted, domain.DiagramConnection{
+							FromShapeID: domain.ShapeID("shape-1"),
+							ToShapeID:   domain.ShapeID("shape-2"),
+						}),
+						notForUser(domain.UserID("user-1")),
+					).
+					Return(nil)
+				ws.EXPECT().
+					BroadcastToDiagram(
+						domain.DiagramID("diagram-1"),
+						broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeConnectionUpserted, domain.DiagramConnection{
+							FromShapeID: domain.ShapeID("shape-2"),
+							ToShapeID:   domain.ShapeID("shape-3"),
+						}),
+						notForUser(domain.UserID("user-1")),
+					).
+					Return(nil)
 
 				return &Service{
 					dbUseCase: dbUC,
@@ -2806,7 +2948,14 @@ func TestService_ConnectionBatchUpsert(t *testing.T) {
 
 				ws := mocks.NewWebSocketManagerMock(t)
 				ws.EXPECT().
-					BroadcastToDiagram(domain.DiagramID("diagram-1"), broadcastOfType(domain.WebSocketMessageTypeConnectionUpserted), notForUser(domain.UserID("user-1"))).
+					BroadcastToDiagram(
+						domain.DiagramID("diagram-1"),
+						broadcastOf(domain.DiagramID("diagram-1"), domain.WebSocketMessageTypeConnectionUpserted, domain.DiagramConnection{
+							FromShapeID: domain.ShapeID("shape-1"),
+							ToShapeID:   domain.ShapeID("shape-3"),
+						}),
+						notForUser(domain.UserID("user-1")),
+					).
 					Return(nil)
 
 				return &Service{

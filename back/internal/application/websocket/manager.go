@@ -819,9 +819,13 @@ func (wm *Manager) handleCursorMove(conn *ws.Conn, msg Message) {
 	wm.muConn.Lock()
 	connInfo, exists := wm.connInfo[conn]
 	wm.muConn.Unlock()
-	if !exists {
+	if !exists || msg.DiagramID != connInfo.DiagramID {
 		return
 	}
+
+	// Диаграмму берём из соединения, а не из сообщения: клиент не должен
+	// рассылать курсор в чужую диаграмму.
+	diagramID := connInfo.DiagramID
 
 	cursorMove := domain.WebSocketCursorPosition{
 		UserID:   connInfo.UserID,
@@ -832,22 +836,22 @@ func (wm *Manager) handleCursorMove(conn *ws.Conn, msg Message) {
 
 	// Сохраняем позицию курсора
 	wm.muCursor.Lock()
-	if wm.cursorPositions[msg.DiagramID] == nil {
-		wm.cursorPositions[msg.DiagramID] = make(map[domain.UserID]domain.WebSocketCursorPosition)
+	if wm.cursorPositions[diagramID] == nil {
+		wm.cursorPositions[diagramID] = make(map[domain.UserID]domain.WebSocketCursorPosition)
 	}
-	wm.cursorPositions[msg.DiagramID][connInfo.UserID] = cursorMove
+	wm.cursorPositions[diagramID][connInfo.UserID] = cursorMove
 	wm.muCursor.Unlock()
 
 	// Отправляем сообщение о движении курсора всем остальным пользователям диаграммы
 	cursorMsg := Message{
 		Type:      domain.WebSocketMessageTypeCursorMove,
-		DiagramID: msg.DiagramID,
+		DiagramID: diagramID,
 		Timestamp: time.Now().Unix(),
 		Data:      cursorMove,
 	}
-	if err := wm.broadcast(msg.DiagramID, cursorMsg, &connInfo.UserID); err != nil {
+	if err := wm.broadcast(diagramID, cursorMsg, &connInfo.UserID); err != nil {
 		wm.log.Warn("Broadcast cursor move failed",
-			zap.String("diagramID", msg.DiagramID.String()),
+			zap.String("diagramID", diagramID.String()),
 			zap.String("userID", connInfo.UserID.String()),
 			zap.Error(err),
 		)

@@ -1,6 +1,8 @@
 package session
 
 import (
+	"context"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -30,38 +32,71 @@ func TestUpdater_UpdateTime(t *testing.T) {
 	assert.Equal(t, time.Date(2024, 12, 18, 14, 20, 0, 0, time.UTC), actual)
 }
 
-func TestUpdater_Stop(t *testing.T) {
-	su := &Updater{
-		logger:   zap.NewNop(),
-		stopChan: make(chan struct{}),
+func TestUpdater_StopSavesPendingUpdates(t *testing.T) {
+	const sessionID = domain.SessionID("01JHHXTMRFMJ4DQJVTVCHZSZX3")
+
+	checkedAt := time.Date(2024, 12, 18, 14, 15, 0, 0, time.UTC)
+	started := make(chan struct{})
+	release := make(chan struct{})
+
+	var releaseOnce sync.Once
+	releaseSave := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseSave)
+
+	querier := mocks.NewQuerierMock(t)
+	querier.EXPECT().
+		SessionUpdateCheckedAt(mock.Anything, sessionID.String(), checkedAt).
+		Run(func(context.Context, string, time.Time) {
+			close(started)
+			<-release
+		}).
+		Return(sqlc.Session{ID: sessionID.String()}, nil)
+
+	su := NewUpdater(&Service{querier: querier}, 7, zap.NewNop())
+	su.nowFunc = func() time.Time { return checkedAt }
+	su.UpdateTime(sessionID)
+
+	stopped := make(chan struct{})
+	go func() {
+		su.Stop()
+		close(stopped)
+	}()
+
+	<-started
+
+	select {
+	case <-stopped:
+		t.Fatal("Stop вернулся до завершения сохранения")
+	default:
 	}
 
-	su.Stop()
-
-	_, ok := <-su.stopChan
-	assert.False(t, ok)
+	releaseSave()
+	<-stopped
 }
 
 func TestUpdater_saveLoop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		testSaveInterval := 3 * time.Second
+		now := time.Date(2024, 12, 18, 14, 20, 0, 0, time.UTC)
 
 		querier := mocks.NewQuerierMock(t)
+		// Ненулевой expiresDays: проверяем расчёт срока хранения старых сессий.
 		querier.EXPECT().
-			SessionCancelOld(mock.Anything, time.Date(2024, 12, 18, 14, 20, 0, 0, time.UTC)).
+			SessionCancelOld(mock.Anything, now.AddDate(0, 0, -7)).
 			Return(nil)
 
 		su := &Updater{
 			service: &Service{
 				querier: querier,
 			},
-			logger: zap.NewNop(),
+			expiresDays: 7,
+			logger:      zap.NewNop(),
 
 			saveInterval: testSaveInterval,
 			cache:        make(map[domain.SessionID]time.Time),
 			stopChan:     make(chan struct{}),
 
-			nowFunc: func() time.Time { return time.Date(2024, 12, 18, 14, 20, 0, 0, time.UTC) },
+			nowFunc: func() time.Time { return now },
 		}
 
 		go su.saveLoop()

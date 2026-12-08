@@ -644,6 +644,80 @@ func TestExtractCoordinates(t *testing.T) {
 	}
 }
 
+func TestManager_handleCursorMove_DiagramIsolation(t *testing.T) {
+	const (
+		registered = domain.DiagramID("diagram-1")
+		foreign    = domain.DiagramID("diagram-2")
+		userID     = domain.UserID("user-1")
+	)
+
+	tests := []struct {
+		name               string
+		msgDiagram         domain.DiagramID
+		wantDiagram        domain.DiagramID
+		wantBroadcasts     []domain.DiagramID
+		wantSavedPositions bool
+	}{
+		{
+			name:               "Move to own diagram is saved and broadcast",
+			msgDiagram:         registered,
+			wantDiagram:        registered,
+			wantBroadcasts:     []domain.DiagramID{registered},
+			wantSavedPositions: true,
+		},
+		{
+			name:               "Move to foreign diagram is ignored",
+			msgDiagram:         foreign,
+			wantBroadcasts:     nil,
+			wantSavedPositions: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			conn := new(ws.Conn)
+			var broadcasts []domain.DiagramID
+
+			wm := &Manager{
+				log: zap.NewNop(),
+				connInfo: map[*ws.Conn]ConnInfo{
+					conn: {DiagramID: registered, UserID: userID, Username: "alice"},
+				},
+				connections: map[domain.DiagramID][]*ws.Conn{
+					registered: {conn},
+				},
+				cursorPositions: make(map[domain.DiagramID]map[domain.UserID]domain.WebSocketCursorPosition),
+				remote: &RemoteFuncs{
+					Broadcast: func(diagramID domain.DiagramID, _ Message, _ *domain.UserID) error {
+						broadcasts = append(broadcasts, diagramID)
+
+						return nil
+					},
+				},
+			}
+
+			wm.handleCursorMove(conn, Message{
+				Type:      domain.WebSocketMessageTypeCursorMove,
+				DiagramID: tt.msgDiagram,
+				Data:      map[string]any{"x": 10.0, "y": 20.0},
+			})
+
+			assert.Equal(t, tt.wantBroadcasts, broadcasts)
+
+			if !tt.wantSavedPositions {
+				assert.Empty(t, wm.cursorPositions)
+
+				return
+			}
+
+			position, ok := wm.cursorPositions[tt.wantDiagram][userID]
+			assert.True(t, ok)
+			assert.InDelta(t, 10.0, position.X, 0)
+			assert.InDelta(t, 20.0, position.Y, 0)
+		})
+	}
+}
+
 // fakeAddr подменяет RemoteAddr у соединения: в проде r.RemoteAddr и
 // conn.RemoteAddr() берутся из реального TCP-соединения, в тесте задаём
 // адрес явно.
