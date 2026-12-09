@@ -236,7 +236,10 @@ func (s *Service) LoginVerify(ctx context.Context, email string, code string) (c
 
 	authCode, err := s.querier.AuthCodeFind(ctx, email, code)
 	if err != nil {
-		// Не проверяем domain.ErrNotFound
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", domain.ErrAuthCodeNotFound
+		}
+
 		return "", fmt.Errorf("find auth code: %w", err)
 	}
 

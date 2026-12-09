@@ -903,6 +903,30 @@ func TestService_LoginVerify(t *testing.T) {
 			wantErr: errors.New("find auth code: db error"),
 		},
 		{
+			name:  "Auth code not found",
+			email: "test@example.com",
+			code:  "123456",
+			svc: func(t *testing.T) *Service {
+				t.Helper()
+				q := mocks.NewQuerierMock(t)
+
+				q.EXPECT().
+					AuthCodeCancelOld(mock.Anything, mock.Anything).
+					Return(nil)
+
+				q.EXPECT().
+					AuthCodeFind(mock.Anything, "test@example.com", "123456").
+					Return(sqlc.AuthCode{}, sql.ErrNoRows)
+
+				return &Service{
+					querier: q,
+					log:     zapctx.NewLogger(zap.NewNop()),
+					nowFunc: func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
+				}
+			},
+			wantErr: domain.ErrAuthCodeNotFound,
+		},
+		{
 			name:  "Session create error",
 			email: "test@example.com",
 			code:  "123456",

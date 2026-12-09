@@ -673,6 +673,31 @@ func TestUser_UserLoginVerify(t *testing.T) {
 			},
 		},
 		{
+			name: "Auth code not found",
+			req: &oas.UserLoginVerifyRequest{
+				Email: oas.Email("john@example.com"),
+				Code:  "000000",
+			},
+			ctx: context.Background,
+			handler: func(t *testing.T) *User {
+				t.Helper()
+
+				userSvc := mocks.NewUserServiceMock(t)
+				userSvc.EXPECT().
+					LoginVerify(mock.Anything, "john@example.com", "000000").
+					Return("", domain.ErrAuthCodeNotFound)
+
+				return &User{
+					cfg:         UserConfig{AuthEmailEnabled: true},
+					userService: userSvc,
+					log:         zap.NewNop(),
+				}
+			},
+			want: &oas.UserLoginVerifyBadRequest{
+				Message: oas.NewOptString(domain.ErrAuthCodeNotFound.Error()),
+			},
+		},
+		{
 			name: "Service error",
 			req: &oas.UserLoginVerifyRequest{
 				Email: oas.Email("john@example.com"),

@@ -269,6 +269,13 @@ func (h *User) UserLoginVerify(ctx context.Context, req *oas.UserLoginVerifyRequ
 			}, nil
 		}
 
+		if errors.Is(err, domain.ErrAuthCodeNotFound) {
+			log.Warn("Auth code not found")
+			return &oas.UserLoginVerifyBadRequest{
+				Message: oas.NewOptString(domain.ErrAuthCodeNotFound.Error()),
+			}, nil
+		}
+
 		log.Error("Login verify user",
 			zap.Error(err),
 		)

@@ -8,6 +8,7 @@ import (
 
 var (
 	ErrUserNotFound          = errors.New("user not found")
+	ErrAuthCodeNotFound      = errors.New("auth code not found")
 	ErrAvatarNotFound        = errors.New("avatar not found")
 	ErrUserAlreadyExists     = errors.New("user already exists")
 	ErrUsernameNotAllowed    = errors.New("username not allowed")
