@@ -55,6 +55,11 @@ func NewServer(cfg ServerConfig, log *zap.Logger) *Server {
 		cfg.Metrics.WSUniqueUsersCurrent,
 	)
 
+	// Локальный mux, а не http.DefaultServeMux: глобальное состояние ломает
+	// второй стек в одном процессе (E2E-тесты) и паникует на повторной регистрации.
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{Registry: reg}))
+
 	httpServer := &http.Server{
 		Addr: fmt.Sprintf(":%d", cfg.HTTP.Port),
 
@@ -62,9 +67,9 @@ func NewServer(cfg ServerConfig, log *zap.Logger) *Server {
 		ReadHeaderTimeout: cfg.HTTP.ReadHeaderTimeout,
 		WriteTimeout:      cfg.HTTP.WriteTimeout,
 		IdleTimeout:       cfg.HTTP.IdleTimeout,
-	}
 
-	http.DefaultServeMux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{Registry: reg}))
+		Handler: mux,
+	}
 
 	go func() {
 		log.Info("Metrics started", zap.String("address", "http://"+httpServer.Addr+"/metrics"))

@@ -37,7 +37,7 @@ type wsClient struct {
 func (c *e2eClient) sessionCookie() string {
 	c.t.Helper()
 
-	u, err := url.Parse(testSrv.URL)
+	u, err := url.Parse(c.baseURL)
 	require.NoError(c.t, err)
 
 	for _, cookie := range c.client.Jar.Cookies(u) {
@@ -84,7 +84,7 @@ func (c *e2eClient) dialWS(t *testing.T, diagramID string) *wsClient {
 	}
 
 	conn, _, err := dialer.Dial(
-		fmt.Sprintf("ws://127.0.0.1:%d/ws?diagramID=%s", testWSPort, diagramID),
+		fmt.Sprintf("ws://127.0.0.1:%d/ws?diagramID=%s", c.wsPort, diagramID),
 		http.Header{"Cookie": []string{"KLUBOK_SID=" + c.sessionCookie()}},
 	)
 	require.NoError(t, err, "ws dial")
@@ -169,9 +169,9 @@ func TestIntegration_WebSocketRealtime(t *testing.T) {
 
 	waitWSMessage(t, ownerWS, "ws:connected")
 	waitWSMessage(t, editorWS, "ws:connected")
-	waitWSMessage(t, ownerWS, "user:connected") // своё подключение
+	waitWSMessage(t, ownerWS, "user:connected")  // своё подключение
 	waitWSMessage(t, editorWS, "user:connected") // своё подключение
-	waitWSMessage(t, ownerWS, "user:connected") // подключение редактора
+	waitWSMessage(t, ownerWS, "user:connected")  // подключение редактора
 
 	shape := testShape(domain.NewID(), "S", "moved by owner")
 	other := testShape(domain.NewID(), "B", "added by editor")

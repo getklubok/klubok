@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -30,10 +31,10 @@ import (
 	"klubok/internal/integrationtest"
 )
 
-// Стек приложения с real-зависимостями (Postgres через testcontainers,
-// локальное хранилище во временном каталоге) поднимается один раз на пакет:
-// buildApp регистрирует /metrics в глобальном http.DefaultServeMux, поэтому
-// второй стек в том же бинарнике невозможен. Изоляция тестов — TruncateAll.
+// Основной стек приложения с real-зависимостями (Postgres через testcontainers,
+// локальное хранилище во временном каталоге) поднимается один раз на пакет.
+// Отдельные сценарии (email-аутентификация) поднимают второй стек на том же
+// Postgres через startEmailStack. Изоляция тестов — TruncateAll.
 var (
 	testDB     *integrationtest.Postgres
 	testSrv    *httptest.Server
@@ -117,24 +118,24 @@ func setTestEnv(pg *integrationtest.Postgres) {
 	testWSPort = port
 
 	envs := map[string]string{
-		"ENVIRONMENT":                           "local",
-		"LOG_LEVEL":                             "error",
-		"APP_BASE_URL":                          "http://localhost",
-		"HTTP_PORT":                             "0",
-		"HTTP_CORS_ENABLED":                     "false",
-		"HTTP_CORS_ALLOW_ORIGINS":               "http://localhost:5173",
-		"HTTP_CORS_ALLOW_CREDENTIALS":           "false",
-		"COOKIE_NAME":                           "KLUBOK_SID",
-		"COOKIE_EXPIRES_DAYS":                   "365",
-		"COOKIE_SECURE":                         "false",
-		"COOKIE_DOMAIN":                         "",
-		"WEBSOCKET_PORT":                        strconv.Itoa(testWSPort),
-		"STORAGE_PROVIDER":                      "local",
-		"STORAGE_LOCAL_PATH":                    storageDir,
-		"IMAGE_MAX_FILE_SIZE":                   "2097152",
-		"IMAGE_MAX_PIXELS":                      "12000000",
-		"IMAGE_PREVIEW_MAX_SIDE_PX":             "250",
-		"IMAGE_FULLSCREEN_MAX_SIDE_PX":          "2048",
+		"ENVIRONMENT":                  "local",
+		"LOG_LEVEL":                    "error",
+		"APP_BASE_URL":                 "http://localhost",
+		"HTTP_PORT":                    "0",
+		"HTTP_CORS_ENABLED":            "false",
+		"HTTP_CORS_ALLOW_ORIGINS":      "http://localhost:5173",
+		"HTTP_CORS_ALLOW_CREDENTIALS":  "false",
+		"COOKIE_NAME":                  "KLUBOK_SID",
+		"COOKIE_EXPIRES_DAYS":          "365",
+		"COOKIE_SECURE":                "false",
+		"COOKIE_DOMAIN":                "",
+		"WEBSOCKET_PORT":               strconv.Itoa(testWSPort),
+		"STORAGE_PROVIDER":             "local",
+		"STORAGE_LOCAL_PATH":           storageDir,
+		"IMAGE_MAX_FILE_SIZE":          "2097152",
+		"IMAGE_MAX_PIXELS":             "12000000",
+		"IMAGE_PREVIEW_MAX_SIDE_PX":    "250",
+		"IMAGE_FULLSCREEN_MAX_SIDE_PX": "2048",
 		// Низкий лимит image-шейпов: сценарий TestIntegration_DiagramImageShapeLimit
 		// не должен создавать десятки шейпов ради проверки границы.
 		"DIAGRAM_MAX_IMAGE_SHAPES":              "3",
@@ -160,6 +161,86 @@ func setTestEnv(pg *integrationtest.Postgres) {
 			fmt.Fprintln(os.Stderr, "set env", key, ":", err)
 		}
 	}
+}
+
+// emailStack — второй стек приложения в том же процессе: email-аутентификация
+// вместо fake-аккаунтов. Postgres общий с основным стеком, storage свой.
+type emailStack struct {
+	baseURL    string
+	wsPort     int
+	storageDir string
+}
+
+// startEmailStack поднимает стек с включённым email-входом. Письма реально не
+// уходят: mailer-воркер логирует ошибку отправки, а код читается из БД.
+func startEmailStack(t *testing.T) emailStack {
+	t.Helper()
+
+	dir, err := os.MkdirTemp("", "klubok-e2e-email-storage-*")
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("remove email storage dir: %v", err)
+		}
+	})
+
+	wsPort, err := freeTCPPort()
+	require.NoError(t, err)
+
+	envs := map[string]string{
+		"FEATURE_AUTH_EMAIL_ENABLED":         "true",
+		"FEATURE_FAKE_AUTO_ACCOUNTS_ENABLED": "false",
+		"MAILER_HOST":                        "127.0.0.1",
+		"MAILER_PORT":                        "1",
+		"MAILER_USERNAME":                    "test",
+		"MAILER_PASSWORD":                    "test",
+		"MAILER_FROM":                        "test <test@example.com>",
+		"HTTP_PORT":                          "0",
+		"METRICS_PORT":                       "0",
+		"WEBSOCKET_PORT":                     strconv.Itoa(wsPort),
+		"STORAGE_LOCAL_PATH":                 dir,
+	}
+
+	for key, value := range envs {
+		t.Setenv(key, value)
+	}
+
+	cfg, err := LoadConfiguration()
+	require.NoError(t, err)
+
+	log, err := NewLogger(cfg.Log.Level, domain.EnvironmentFromString(cfg.Environment))
+	require.NoError(t, err)
+
+	app, err := buildApp(context.Background(), cfg, log, testDB.Pool())
+	require.NoError(t, err)
+	t.Cleanup(app.stop)
+
+	srv := httptest.NewServer(app.mux)
+	t.Cleanup(srv.Close)
+
+	return emailStack{baseURL: srv.URL, wsPort: wsPort, storageDir: dir}
+}
+
+// testActivateCode читает код активации из БД: письма в тестах не отправляются.
+func testActivateCode(t *testing.T, userID string) string {
+	t.Helper()
+
+	var code string
+	require.NoError(t, testDB.Pool().QueryRow(context.Background(),
+		`SELECT activate_code FROM users WHERE id = $1`, userID).Scan(&code))
+
+	return strings.TrimSpace(code)
+}
+
+// testAuthCode читает код входа из auth_codes.
+func testAuthCode(t *testing.T, email string) string {
+	t.Helper()
+
+	var code string
+	require.NoError(t, testDB.Pool().QueryRow(context.Background(),
+		`SELECT code FROM auth_codes WHERE user_email = $1`, email).Scan(&code))
+
+	return strings.TrimSpace(code)
 }
 
 // Лимиты загрузки из setTestEnv: IMAGE_MAX_FILE_SIZE и IMAGE_FULLSCREEN_MAX_SIDE_PX.
@@ -198,12 +279,22 @@ func freeTCPPort() (int, error) {
 
 // e2eClient — HTTP-клиент с cookie-jar: сценарии ведут себя как браузер.
 type e2eClient struct {
-	t      *testing.T
-	client *http.Client
-	ip     string
+	t       *testing.T
+	client  *http.Client
+	ip      string
+	baseURL string
+	wsPort  int
 }
 
+// newClient — клиент к основному стеку пакета.
 func newClient(t *testing.T) *e2eClient {
+	t.Helper()
+
+	return newClientFor(t, testSrv.URL, testWSPort)
+}
+
+// newClientFor — клиент к произвольному стеку в том же процессе.
+func newClientFor(t *testing.T, baseURL string, wsPort int) *e2eClient {
 	t.Helper()
 
 	jar, err := cookiejar.New(nil)
@@ -215,7 +306,9 @@ func newClient(t *testing.T) *e2eClient {
 			Jar:     jar,
 			Timeout: 10 * time.Second,
 		},
-		ip: nextClientIP(),
+		ip:      nextClientIP(),
+		baseURL: baseURL,
+		wsPort:  wsPort,
 	}
 }
 
@@ -245,7 +338,7 @@ func (c *e2eClient) jsonDo(method, path string, payload, into any) (*http.Respon
 		body = bytes.NewReader(raw)
 	}
 
-	req, err := http.NewRequestWithContext(context.Background(), method, testSrv.URL+path, body)
+	req, err := http.NewRequestWithContext(context.Background(), method, c.baseURL+path, body)
 	require.NoError(c.t, err)
 
 	if payload != nil {
@@ -275,7 +368,7 @@ func (c *e2eClient) uploadImage(path string, pngBytes []byte) (*http.Response, i
 	require.NoError(c.t, err)
 	require.NoError(c.t, writer.Close())
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, testSrv.URL+path, body)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, c.baseURL+path, body)
 	require.NoError(c.t, err)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 
@@ -293,7 +386,7 @@ func (c *e2eClient) uploadImage(path string, pngBytes []byte) (*http.Response, i
 func (c *e2eClient) createFakeUser() userMeResponse {
 	c.t.Helper()
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, testSrv.URL+"/api/users/fake", nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, c.baseURL+"/api/users/fake", nil)
 	require.NoError(c.t, err)
 
 	resp, data := c.do(req)
@@ -316,8 +409,16 @@ func (c *e2eClient) createDiagram(title string) string {
 	return got.Diagram.ID
 }
 
-// truncateAllTest очищает БД и хранилище после теста.
+// truncateAllTest очищает БД и хранилище основного стека после теста.
 func truncateAllTest(t *testing.T) {
+	t.Helper()
+
+	truncateAllTestIn(t, storageDir)
+}
+
+// truncateAllTestIn очищает БД и переданный каталог хранилища: у каждого
+// стека в одном процессе свой storage.
+func truncateAllTestIn(t *testing.T, dir string) {
 	t.Helper()
 
 	t.Cleanup(func() {
@@ -325,7 +426,7 @@ func truncateAllTest(t *testing.T) {
 			t.Errorf("truncate tables: %v", err)
 		}
 
-		if err := clearStorageDir(); err != nil {
+		if err := clearStorageDir(dir); err != nil {
 			t.Errorf("clear storage dir: %v", err)
 		}
 	})
@@ -333,14 +434,14 @@ func truncateAllTest(t *testing.T) {
 
 // clearStorageDir удаляет содержимое хранилища: truncateAllTest чистит только
 // БД, а blob-файлы живут на диске и переживают тесты.
-func clearStorageDir() error {
-	entries, err := os.ReadDir(storageDir)
+func clearStorageDir(dir string) error {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return fmt.Errorf("read storage dir: %w", err)
 	}
 
 	for _, entry := range entries {
-		if err := os.RemoveAll(filepath.Join(storageDir, entry.Name())); err != nil {
+		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
 			return fmt.Errorf("remove %s: %w", entry.Name(), err)
 		}
 	}
@@ -440,6 +541,33 @@ type userMeResponse struct {
 	Email    string `json:"email"`
 	Username string `json:"username"`
 	IsFake   bool   `json:"isFake"`
+}
+
+type userRegisterRequest struct {
+	Email        string `json:"email"`
+	Username     string `json:"username"`
+	CaptchaToken string `json:"captchaToken"`
+}
+
+type userRegisterResponse struct {
+	ID       string `json:"id"`
+	Email    string `json:"email"`
+	Username string `json:"username"`
+}
+
+type userActivateRequest struct {
+	UserID string `json:"userId"`
+	Code   string `json:"code"`
+}
+
+type userLoginRequest struct {
+	Email        string `json:"email"`
+	CaptchaToken string `json:"captchaToken"`
+}
+
+type userLoginVerifyRequest struct {
+	Email string `json:"email"`
+	Code  string `json:"code"`
 }
 
 type featuresResponse struct {
@@ -656,7 +784,7 @@ func TestIntegration_AuthFakeUser(t *testing.T) {
 	})
 
 	t.Run("fake account creates session", func(t *testing.T) {
-		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, testSrv.URL+"/api/users/fake", nil)
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, c.baseURL+"/api/users/fake", nil)
 		require.NoError(t, err)
 
 		resp, data := c.do(req)
@@ -688,6 +816,117 @@ func TestIntegration_AuthFakeUser(t *testing.T) {
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Equal(t, created.ID, me.ID)
 		assert.True(t, me.IsFake)
+	})
+}
+
+// Email-аутентификация на втором стеке: регистрация, активация, logout, вход
+// по коду. Проверяет сквозным путём фикс «неверный код входа → 400».
+func TestIntegration_EmailAuth(t *testing.T) {
+	stack := startEmailStack(t)
+	truncateAllTestIn(t, stack.storageDir)
+
+	c := newClientFor(t, stack.baseURL, stack.wsPort)
+
+	const (
+		email    = "kotik@example.com"
+		username = "kotik"
+	)
+
+	var (
+		userID   string
+		authCode string
+	)
+
+	t.Run("register", func(t *testing.T) {
+		var got userRegisterResponse
+		resp, data := c.jsonDo(http.MethodPost, "/api/users/register",
+			userRegisterRequest{Email: email, Username: username, CaptchaToken: "test"}, &got)
+		require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+
+		userID = got.ID
+		assert.NotEmpty(t, userID)
+		assert.Equal(t, email, got.Email)
+		assert.Equal(t, username, got.Username)
+	})
+
+	t.Run("activate with wrong code is not found", func(t *testing.T) {
+		resp, _ := c.jsonDo(http.MethodPost, "/api/users/activate",
+			userActivateRequest{UserID: userID, Code: "not-the-code"}, nil)
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+	})
+
+	t.Run("activate", func(t *testing.T) {
+		resp, data := c.jsonDo(http.MethodPost, "/api/users/activate",
+			userActivateRequest{UserID: userID, Code: testActivateCode(t, userID)}, nil)
+		require.Equal(t, http.StatusNoContent, resp.StatusCode, "%s", data)
+		assert.NotEmpty(t, c.sessionCookie())
+	})
+
+	t.Run("me after activate", func(t *testing.T) {
+		var me userMeResponse
+		resp, _ := c.jsonDo(http.MethodGet, "/api/users/me", nil, &me)
+
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, userID, me.ID)
+		assert.False(t, me.IsFake)
+	})
+
+	t.Run("logout", func(t *testing.T) {
+		resp, _ := c.jsonDo(http.MethodDelete, "/api/users/logout", nil, nil)
+		assert.Equal(t, http.StatusNoContent, resp.StatusCode)
+	})
+
+	t.Run("me after logout is unauthorized", func(t *testing.T) {
+		resp, _ := c.jsonDo(http.MethodGet, "/api/users/me", nil, nil)
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+	})
+
+	t.Run("login", func(t *testing.T) {
+		resp, data := c.jsonDo(http.MethodPost, "/api/users/login",
+			userLoginRequest{Email: email, CaptchaToken: "test"}, nil)
+		require.Equal(t, http.StatusNoContent, resp.StatusCode, "%s", data)
+
+		authCode = testAuthCode(t, email)
+		assert.Len(t, authCode, 6)
+	})
+
+	t.Run("repeated login within a minute is rejected", func(t *testing.T) {
+		resp, _ := c.jsonDo(http.MethodPost, "/api/users/login",
+			userLoginRequest{Email: email, CaptchaToken: "test"}, nil)
+		assert.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
+	})
+
+	t.Run("verify with wrong code is bad request", func(t *testing.T) {
+		wrong := "000000"
+		if wrong == authCode {
+			wrong = "111111"
+		}
+
+		resp, _ := c.jsonDo(http.MethodPost, "/api/users/login/verify",
+			userLoginVerifyRequest{Email: email, Code: wrong}, nil)
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	})
+
+	t.Run("verify", func(t *testing.T) {
+		resp, data := c.jsonDo(http.MethodPost, "/api/users/login/verify",
+			userLoginVerifyRequest{Email: email, Code: authCode}, nil)
+		require.Equal(t, http.StatusNoContent, resp.StatusCode, "%s", data)
+		assert.NotEmpty(t, c.sessionCookie())
+	})
+
+	t.Run("me after verify", func(t *testing.T) {
+		var me userMeResponse
+		resp, _ := c.jsonDo(http.MethodGet, "/api/users/me", nil, &me)
+
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, userID, me.ID)
+		assert.Equal(t, email, me.Email)
+	})
+
+	t.Run("register with the same email conflicts", func(t *testing.T) {
+		resp, _ := c.jsonDo(http.MethodPost, "/api/users/register",
+			userRegisterRequest{Email: email, Username: "kotik2", CaptchaToken: "test"}, nil)
+		assert.Equal(t, http.StatusConflict, resp.StatusCode)
 	})
 }
 
