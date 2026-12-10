@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"go.uber.org/zap"
 
+	"klubok/internal/application/service/diagram"
 	"klubok/internal/domain"
 	"klubok/internal/restapi/handler/mocks"
 	"klubok/internal/restapi/oas"
@@ -109,6 +110,72 @@ func TestConnection_ConnectionUpsert(t *testing.T) {
 				}
 			},
 			want: &oas.ConnectionUpsertForbidden{},
+		},
+		{
+			name: "Diagram not found",
+			req: &oas.ConnectionUpsertRequest{
+				Connection: oas.DiagramConnection{
+					Fid: oas.Ulid("shape-1"),
+					Tid: oas.Ulid("shape-2"),
+				},
+			},
+			params: oas.ConnectionUpsertParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Connection {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Connection{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.ConnectionUpsertNotFound{},
+		},
+		{
+			name: "Shape not in diagram",
+			req: &oas.ConnectionUpsertRequest{
+				Connection: oas.DiagramConnection{
+					Fid: oas.Ulid("shape-1"),
+					Tid: oas.Ulid("shape-2"),
+				},
+			},
+			params: oas.ConnectionUpsertParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Connection {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(true, nil)
+
+				diagramSvc := mocks.NewDiagramServiceMock(t)
+				diagramSvc.EXPECT().
+					ConnectionUpsert(mock.Anything, domain.UserID("user-1"), domain.DiagramID("diag-1"), mock.Anything).
+					Return(diagram.ErrShapeNotInDiagram)
+
+				return &Connection{
+					diagramService:    diagramSvc,
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.ConnectionUpsertBadRequest{},
 		},
 		{
 			name: "Service error",
@@ -246,6 +313,34 @@ func TestConnection_ConnectionDelete(t *testing.T) {
 				}
 			},
 			want: &oas.ConnectionDeleteForbidden{},
+		},
+		{
+			name: "Diagram not found",
+			params: oas.ConnectionDeleteParams{
+				DiagramId:   "diag-1",
+				FromShapeId: "shape-1",
+				ToShapeId:   "shape-2",
+			},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Connection {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Connection{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.ConnectionDeleteNotFound{},
 		},
 		{
 			name: "Service error",
@@ -406,6 +501,38 @@ func TestConnection_ConnectionBatchUpsert(t *testing.T) {
 			want: &oas.ConnectionBatchUpsertForbidden{},
 		},
 		{
+			name: "Diagram not found",
+			req: &oas.ConnectionBatchUpsertRequest{
+				Connections: []oas.DiagramConnection{
+					{
+						Fid: oas.Ulid("shape-1"),
+						Tid: oas.Ulid("shape-2"),
+					},
+				},
+			},
+			params: oas.ConnectionBatchUpsertParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Connection {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Connection{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.ConnectionBatchUpsertNotFound{},
+		},
+		{
 			name: "Empty connections list",
 			req: &oas.ConnectionBatchUpsertRequest{
 				Connections: []oas.DiagramConnection{},
@@ -480,6 +607,44 @@ func TestConnection_ConnectionBatchUpsert(t *testing.T) {
 				}
 			},
 			want: &oas.ConnectionBatchUpsertNoContent{},
+		},
+		{
+			name: "Shape not in diagram",
+			req: &oas.ConnectionBatchUpsertRequest{
+				Connections: []oas.DiagramConnection{
+					{
+						Fid: oas.Ulid("shape-1"),
+						Tid: oas.Ulid("shape-2"),
+					},
+				},
+			},
+			params: oas.ConnectionBatchUpsertParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Connection {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(true, nil)
+
+				diagramSvc := mocks.NewDiagramServiceMock(t)
+				diagramSvc.EXPECT().
+					ConnectionBatchUpsert(mock.Anything, domain.UserID("user-1"), domain.DiagramID("diag-1"), mock.Anything).
+					Return(diagram.ErrShapeNotInDiagram)
+
+				return &Connection{
+					diagramService:    diagramSvc,
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.ConnectionBatchUpsertBadRequest{},
 		},
 	}
 

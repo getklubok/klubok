@@ -8,6 +8,11 @@ SELECT * FROM images
 WHERE id = $1
 AND diagram_id = $2;
 
+-- name: ImageCountInDiagram :one
+SELECT count(*) FROM images
+WHERE diagram_id = $1
+AND id = ANY($2::text[]);
+
 -- name: ImagePreviewListByDiagram :many
 SELECT id, preview FROM images
 WHERE diagram_id = $1;

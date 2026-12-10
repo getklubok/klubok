@@ -50,6 +50,12 @@ func (h *Embed) EmbedCreate(ctx context.Context, params oas.EmbedCreateParams) (
 		domain.DiagramCollaboratorPermissionOwner,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.EmbedCreateNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission", zap.Error(err))
 		return &oas.EmbedCreateInternalServerError{}, nil
 	}
@@ -88,6 +94,12 @@ func (h *Embed) EmbedList(ctx context.Context, params oas.EmbedListParams) (oas.
 		domain.DiagramCollaboratorPermissionOwner,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.EmbedListNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission", zap.Error(err))
 		return &oas.EmbedListInternalServerError{}, nil
 	}
@@ -128,6 +140,12 @@ func (h *Embed) EmbedGet(ctx context.Context, params oas.EmbedGetParams) (oas.Em
 		domain.DiagramCollaboratorPermissionOwner,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.EmbedGetNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission", zap.Error(err))
 		return &oas.EmbedGetInternalServerError{}, nil
 	}
@@ -172,6 +190,12 @@ func (h *Embed) EmbedDelete(ctx context.Context, params oas.EmbedDeleteParams) (
 		domain.DiagramCollaboratorPermissionOwner,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.EmbedDeleteNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission", zap.Error(err))
 		return &oas.EmbedDeleteInternalServerError{}, nil
 	}

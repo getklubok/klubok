@@ -20,6 +20,19 @@ type DiagramShapeBulkInsertParams struct {
 	UpdatedAt time.Time           `db:"updated_at"`
 }
 
+const diagramShapeCountInDiagram = `-- name: DiagramShapeCountInDiagram :one
+SELECT count(*) FROM diagram_shapes
+WHERE diagram_id = $1
+AND id = ANY($2::text[])
+`
+
+func (q *Queries) DiagramShapeCountInDiagram(ctx context.Context, diagramID string, column2 []string) (int32, error) {
+	row := q.db.QueryRow(ctx, diagramShapeCountInDiagram, diagramID, column2)
+	var count int32
+	err := row.Scan(&count)
+	return count, err
+}
+
 const diagramShapeDelete = `-- name: DiagramShapeDelete :exec
 DELETE FROM diagram_shapes
 WHERE id = $1

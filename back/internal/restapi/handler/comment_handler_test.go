@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"go.uber.org/zap"
 
+	"klubok/internal/application/service/diagram"
 	"klubok/internal/domain"
 	"klubok/internal/restapi/handler/mocks"
 	"klubok/internal/restapi/oas"
@@ -196,6 +197,37 @@ func TestComment_CommentCreate(t *testing.T) {
 			want: &oas.CommentCreateForbidden{},
 		},
 		{
+			name: "Diagram not found",
+			req: &oas.CommentCreateRequest{
+				Text: "Test comment",
+			},
+			params: oas.CommentCreateParams{
+				DiagramId:      "diag-1",
+				DiagramShapeId: "shape-1",
+			},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Comment {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionView,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Comment{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.CommentCreateNotFound{},
+		},
+		{
 			name: "Service error",
 			req: &oas.CommentCreateRequest{
 				Text: "Test comment",
@@ -237,6 +269,86 @@ func TestComment_CommentCreate(t *testing.T) {
 				}
 			},
 			want: &oas.CommentCreateInternalServerError{},
+		},
+		{
+			name: "Shape not in diagram",
+			req: &oas.CommentCreateRequest{
+				Text: "Test comment",
+			},
+			params: oas.CommentCreateParams{
+				DiagramId:      "diag-1",
+				DiagramShapeId: "shape-1",
+			},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Comment {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionView,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(true, nil)
+
+				diagramSvc := mocks.NewDiagramServiceMock(t)
+				diagramSvc.EXPECT().
+					CommentCreate(mock.Anything, domain.UserID("user-1"), mock.Anything).
+					Return(domain.DiagramComment{}, diagram.ErrShapeNotInDiagram)
+
+				sanitizer := mocks.NewTextSanitizerMock(t)
+				sanitizer.EXPECT().
+					Sanitize("Test comment").
+					Return("Test comment")
+
+				return &Comment{
+					diagramService:    diagramSvc,
+					permissionService: permSvc,
+					sanitizer:         sanitizer,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.CommentCreateBadRequest{},
+		},
+		{
+			name: "Empty text after sanitize",
+			req: &oas.CommentCreateRequest{
+				Text: "<script>alert('xss')</script>",
+			},
+			params: oas.CommentCreateParams{
+				DiagramId:      "diag-1",
+				DiagramShapeId: "shape-1",
+			},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Comment {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionView,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(true, nil)
+
+				sanitizer := mocks.NewTextSanitizerMock(t)
+				sanitizer.EXPECT().
+					Sanitize("<script>alert('xss')</script>").
+					Return("")
+
+				return &Comment{
+					permissionService: permSvc,
+					sanitizer:         sanitizer,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.CommentCreateBadRequest{},
 		},
 	}
 
@@ -354,6 +466,34 @@ func TestComment_CommentList(t *testing.T) {
 				}
 			},
 			want: &oas.CommentListForbidden{},
+		},
+		{
+			name: "Diagram not found",
+			params: oas.CommentListParams{
+				DiagramId:      "diag-1",
+				DiagramShapeId: "shape-1",
+			},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Comment {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionView,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Comment{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.CommentListNotFound{},
 		},
 		{
 			name: "Service error",
@@ -503,6 +643,37 @@ func TestComment_CommentMarkRead(t *testing.T) {
 				}
 			},
 			want: &oas.CommentMarkReadForbidden{},
+		},
+		{
+			name: "Diagram not found",
+			req: &oas.CommentMarkReadRequest{
+				LastCommentId: "comment-1",
+			},
+			params: oas.CommentMarkReadParams{
+				DiagramId:      "diag-1",
+				DiagramShapeId: "shape-1",
+			},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Comment {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionView,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Comment{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.CommentMarkReadNotFound{},
 		},
 		{
 			name: "Service error",

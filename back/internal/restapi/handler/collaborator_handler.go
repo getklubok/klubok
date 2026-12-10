@@ -96,6 +96,12 @@ func (h *Collaborator) CollaboratorUpsert(
 		domain.DiagramCollaboratorPermissionOwner,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.CollaboratorUpsertNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
@@ -166,6 +172,12 @@ func (h *Collaborator) CollaboratorList(ctx context.Context, params oas.Collabor
 		domain.DiagramCollaboratorPermissionOwner,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.CollaboratorListNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
@@ -221,6 +233,12 @@ func (h *Collaborator) CollaboratorDelete(
 		domain.DiagramCollaboratorPermissionOwner,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.CollaboratorDeleteNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)

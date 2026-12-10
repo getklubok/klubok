@@ -89,6 +89,44 @@ func (s *CollaboratorDeleteInternalServerError) UnmarshalJSON(data []byte) error
 	return s.Decode(d)
 }
 
+// Encode encodes CollaboratorDeleteNotFound as json.
+func (s *CollaboratorDeleteNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes CollaboratorDeleteNotFound from json.
+func (s *CollaboratorDeleteNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode CollaboratorDeleteNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = CollaboratorDeleteNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *CollaboratorDeleteNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *CollaboratorDeleteNotFound) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
 // Encode encodes CollaboratorDeleteTooManyRequests as json.
 func (s *CollaboratorDeleteTooManyRequests) Encode(e *jx.Encoder) {
 	unwrapped := (*GeneralError)(s)
@@ -237,6 +275,44 @@ func (s *CollaboratorListInternalServerError) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON implements stdjson.Unmarshaler.
 func (s *CollaboratorListInternalServerError) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
+// Encode encodes CollaboratorListNotFound as json.
+func (s *CollaboratorListNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes CollaboratorListNotFound from json.
+func (s *CollaboratorListNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode CollaboratorListNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = CollaboratorListNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *CollaboratorListNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *CollaboratorListNotFound) UnmarshalJSON(data []byte) error {
 	d := jx.DecodeBytes(data)
 	return s.Decode(d)
 }
@@ -970,6 +1046,44 @@ func (s *CommentCreateInternalServerError) UnmarshalJSON(data []byte) error {
 	return s.Decode(d)
 }
 
+// Encode encodes CommentCreateNotFound as json.
+func (s *CommentCreateNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes CommentCreateNotFound from json.
+func (s *CommentCreateNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode CommentCreateNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = CommentCreateNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *CommentCreateNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *CommentCreateNotFound) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
 // Encode implements json.Marshaler.
 func (s *CommentCreateRequest) Encode(e *jx.Encoder) {
 	e.ObjStart()
@@ -1312,6 +1426,44 @@ func (s *CommentListInternalServerError) UnmarshalJSON(data []byte) error {
 	return s.Decode(d)
 }
 
+// Encode encodes CommentListNotFound as json.
+func (s *CommentListNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes CommentListNotFound from json.
+func (s *CommentListNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode CommentListNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = CommentListNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *CommentListNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *CommentListNotFound) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
 // Encode implements json.Marshaler.
 func (s *CommentListResponse) Encode(e *jx.Encoder) {
 	e.ObjStart()
@@ -1566,6 +1718,44 @@ func (s *CommentMarkReadInternalServerError) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON implements stdjson.Unmarshaler.
 func (s *CommentMarkReadInternalServerError) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
+// Encode encodes CommentMarkReadNotFound as json.
+func (s *CommentMarkReadNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes CommentMarkReadNotFound from json.
+func (s *CommentMarkReadNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode CommentMarkReadNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = CommentMarkReadNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *CommentMarkReadNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *CommentMarkReadNotFound) UnmarshalJSON(data []byte) error {
 	d := jx.DecodeBytes(data)
 	return s.Decode(d)
 }
@@ -1854,6 +2044,44 @@ func (s *ConnectionBatchUpsertInternalServerError) UnmarshalJSON(data []byte) er
 	return s.Decode(d)
 }
 
+// Encode encodes ConnectionBatchUpsertNotFound as json.
+func (s *ConnectionBatchUpsertNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes ConnectionBatchUpsertNotFound from json.
+func (s *ConnectionBatchUpsertNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode ConnectionBatchUpsertNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = ConnectionBatchUpsertNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *ConnectionBatchUpsertNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *ConnectionBatchUpsertNotFound) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
 // Encode implements json.Marshaler.
 func (s *ConnectionBatchUpsertRequest) Encode(e *jx.Encoder) {
 	e.ObjStart()
@@ -2112,6 +2340,44 @@ func (s *ConnectionDeleteInternalServerError) UnmarshalJSON(data []byte) error {
 	return s.Decode(d)
 }
 
+// Encode encodes ConnectionDeleteNotFound as json.
+func (s *ConnectionDeleteNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes ConnectionDeleteNotFound from json.
+func (s *ConnectionDeleteNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode ConnectionDeleteNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = ConnectionDeleteNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *ConnectionDeleteNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *ConnectionDeleteNotFound) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
 // Encode encodes ConnectionDeleteTooManyRequests as json.
 func (s *ConnectionDeleteTooManyRequests) Encode(e *jx.Encoder) {
 	unwrapped := (*GeneralError)(s)
@@ -2298,6 +2564,44 @@ func (s *ConnectionUpsertInternalServerError) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON implements stdjson.Unmarshaler.
 func (s *ConnectionUpsertInternalServerError) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
+// Encode encodes ConnectionUpsertNotFound as json.
+func (s *ConnectionUpsertNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes ConnectionUpsertNotFound from json.
+func (s *ConnectionUpsertNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode ConnectionUpsertNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = ConnectionUpsertNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *ConnectionUpsertNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *ConnectionUpsertNotFound) UnmarshalJSON(data []byte) error {
 	d := jx.DecodeBytes(data)
 	return s.Decode(d)
 }
@@ -3850,6 +4154,44 @@ func (s *DiagramDeleteInternalServerError) UnmarshalJSON(data []byte) error {
 	return s.Decode(d)
 }
 
+// Encode encodes DiagramDeleteNotFound as json.
+func (s *DiagramDeleteNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes DiagramDeleteNotFound from json.
+func (s *DiagramDeleteNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode DiagramDeleteNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = DiagramDeleteNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *DiagramDeleteNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *DiagramDeleteNotFound) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
 // Encode encodes DiagramDeleteTooManyRequests as json.
 func (s *DiagramDeleteTooManyRequests) Encode(e *jx.Encoder) {
 	unwrapped := (*GeneralError)(s)
@@ -4524,6 +4866,44 @@ func (s *DiagramInfoInternalServerError) UnmarshalJSON(data []byte) error {
 	return s.Decode(d)
 }
 
+// Encode encodes DiagramInfoNotFound as json.
+func (s *DiagramInfoNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes DiagramInfoNotFound from json.
+func (s *DiagramInfoNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode DiagramInfoNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = DiagramInfoNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *DiagramInfoNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *DiagramInfoNotFound) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
 // Encode implements json.Marshaler.
 func (s *DiagramInfoResponse) Encode(e *jx.Encoder) {
 	e.ObjStart()
@@ -4990,6 +5370,44 @@ func (s *DiagramOnlineUsersInternalServerError) UnmarshalJSON(data []byte) error
 	return s.Decode(d)
 }
 
+// Encode encodes DiagramOnlineUsersNotFound as json.
+func (s *DiagramOnlineUsersNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes DiagramOnlineUsersNotFound from json.
+func (s *DiagramOnlineUsersNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode DiagramOnlineUsersNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = DiagramOnlineUsersNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *DiagramOnlineUsersNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *DiagramOnlineUsersNotFound) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
 // Encode implements json.Marshaler.
 func (s *DiagramOnlineUsersResponse) Encode(e *jx.Encoder) {
 	e.ObjStart()
@@ -5376,6 +5794,44 @@ func (s *DiagramSetTitleInternalServerError) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON implements stdjson.Unmarshaler.
 func (s *DiagramSetTitleInternalServerError) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
+// Encode encodes DiagramSetTitleNotFound as json.
+func (s *DiagramSetTitleNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes DiagramSetTitleNotFound from json.
+func (s *DiagramSetTitleNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode DiagramSetTitleNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = DiagramSetTitleNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *DiagramSetTitleNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *DiagramSetTitleNotFound) UnmarshalJSON(data []byte) error {
 	d := jx.DecodeBytes(data)
 	return s.Decode(d)
 }
@@ -6175,6 +6631,44 @@ func (s *DiagramStatInternalServerError) UnmarshalJSON(data []byte) error {
 	return s.Decode(d)
 }
 
+// Encode encodes DiagramStatNotFound as json.
+func (s *DiagramStatNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes DiagramStatNotFound from json.
+func (s *DiagramStatNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode DiagramStatNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = DiagramStatNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *DiagramStatNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *DiagramStatNotFound) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
 // Encode implements json.Marshaler.
 func (s *DiagramStatResponse) Encode(e *jx.Encoder) {
 	e.ObjStart()
@@ -6564,6 +7058,44 @@ func (s *EmbedCreateInternalServerError) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON implements stdjson.Unmarshaler.
 func (s *EmbedCreateInternalServerError) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
+// Encode encodes EmbedCreateNotFound as json.
+func (s *EmbedCreateNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes EmbedCreateNotFound from json.
+func (s *EmbedCreateNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode EmbedCreateNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = EmbedCreateNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *EmbedCreateNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *EmbedCreateNotFound) UnmarshalJSON(data []byte) error {
 	d := jx.DecodeBytes(data)
 	return s.Decode(d)
 }
@@ -7780,6 +8312,44 @@ func (s *EmbedListInternalServerError) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON implements stdjson.Unmarshaler.
 func (s *EmbedListInternalServerError) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
+// Encode encodes EmbedListNotFound as json.
+func (s *EmbedListNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes EmbedListNotFound from json.
+func (s *EmbedListNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode EmbedListNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = EmbedListNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *EmbedListNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *EmbedListNotFound) UnmarshalJSON(data []byte) error {
 	d := jx.DecodeBytes(data)
 	return s.Decode(d)
 }
@@ -10156,6 +10726,44 @@ func (s *ShapeBatchUpsertInternalServerError) UnmarshalJSON(data []byte) error {
 	return s.Decode(d)
 }
 
+// Encode encodes ShapeBatchUpsertNotFound as json.
+func (s *ShapeBatchUpsertNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes ShapeBatchUpsertNotFound from json.
+func (s *ShapeBatchUpsertNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode ShapeBatchUpsertNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = ShapeBatchUpsertNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *ShapeBatchUpsertNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *ShapeBatchUpsertNotFound) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
 // Encode implements json.Marshaler.
 func (s *ShapeBatchUpsertRequest) Encode(e *jx.Encoder) {
 	e.ObjStart()
@@ -10414,6 +11022,44 @@ func (s *ShapeDeleteInternalServerError) UnmarshalJSON(data []byte) error {
 	return s.Decode(d)
 }
 
+// Encode encodes ShapeDeleteNotFound as json.
+func (s *ShapeDeleteNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes ShapeDeleteNotFound from json.
+func (s *ShapeDeleteNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode ShapeDeleteNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = ShapeDeleteNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *ShapeDeleteNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *ShapeDeleteNotFound) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
 // Encode encodes ShapeDeleteTooManyRequests as json.
 func (s *ShapeDeleteTooManyRequests) Encode(e *jx.Encoder) {
 	unwrapped := (*GeneralError)(s)
@@ -10600,6 +11246,44 @@ func (s *ShapeUpsertInternalServerError) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON implements stdjson.Unmarshaler.
 func (s *ShapeUpsertInternalServerError) UnmarshalJSON(data []byte) error {
+	d := jx.DecodeBytes(data)
+	return s.Decode(d)
+}
+
+// Encode encodes ShapeUpsertNotFound as json.
+func (s *ShapeUpsertNotFound) Encode(e *jx.Encoder) {
+	unwrapped := (*GeneralError)(s)
+
+	unwrapped.Encode(e)
+}
+
+// Decode decodes ShapeUpsertNotFound from json.
+func (s *ShapeUpsertNotFound) Decode(d *jx.Decoder) error {
+	if s == nil {
+		return errors.New("invalid: unable to decode ShapeUpsertNotFound to nil")
+	}
+	var unwrapped GeneralError
+	if err := func() error {
+		if err := unwrapped.Decode(d); err != nil {
+			return err
+		}
+		return nil
+	}(); err != nil {
+		return errors.Wrap(err, "alias")
+	}
+	*s = ShapeUpsertNotFound(unwrapped)
+	return nil
+}
+
+// MarshalJSON implements stdjson.Marshaler.
+func (s *ShapeUpsertNotFound) MarshalJSON() ([]byte, error) {
+	e := jx.Encoder{}
+	s.Encode(&e)
+	return e.Bytes(), nil
+}
+
+// UnmarshalJSON implements stdjson.Unmarshaler.
+func (s *ShapeUpsertNotFound) UnmarshalJSON(data []byte) error {
 	d := jx.DecodeBytes(data)
 	return s.Decode(d)
 }

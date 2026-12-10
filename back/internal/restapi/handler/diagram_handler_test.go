@@ -337,6 +337,29 @@ func TestDiagram_DiagramDelete(t *testing.T) {
 			want: &oas.DiagramDeleteForbidden{},
 		},
 		{
+			name:   "Diagram not found",
+			params: oas.DiagramDeleteParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Diagram {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Diagram{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.DiagramDeleteNotFound{},
+		},
+		{
 			name:   "Permission service error",
 			params: oas.DiagramDeleteParams{DiagramId: "diag-1"},
 			ctx: func() context.Context {
@@ -483,6 +506,31 @@ func TestDiagram_DiagramSetTitle(t *testing.T) {
 				}
 			},
 			want: &oas.DiagramSetTitleForbidden{},
+		},
+		{
+			name:   "Diagram not found",
+			req:    &oas.DiagramSetTitleRequest{Title: "New Title"},
+			params: oas.DiagramSetTitleParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Diagram {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Diagram{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.DiagramSetTitleNotFound{},
 		},
 		{
 			name:   "Title is sanitized",
@@ -808,6 +856,31 @@ func TestDiagram_DiagramInfo(t *testing.T) {
 			},
 			want: &oas.DiagramInfoForbidden{},
 		},
+		{
+			name:   "Diagram not found",
+			params: oas.DiagramInfoParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Diagram {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionView,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Diagram{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.DiagramInfoNotFound{},
+		},
 	}
 
 	for _, tt := range tests {
@@ -924,6 +997,29 @@ func TestDiagram_DiagramStat(t *testing.T) {
 			},
 			want: &oas.DiagramStatForbidden{},
 		},
+		{
+			name:   "Diagram not found",
+			params: oas.DiagramStatParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Diagram {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Diagram{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.DiagramStatNotFound{},
+		},
 	}
 
 	for _, tt := range tests {
@@ -1023,6 +1119,31 @@ func TestDiagram_DiagramOnlineUsers(t *testing.T) {
 				}
 			},
 			want: &oas.DiagramOnlineUsersForbidden{},
+		},
+		{
+			name:   "Diagram not found",
+			params: oas.DiagramOnlineUsersParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Diagram {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionView,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Diagram{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.DiagramOnlineUsersNotFound{},
 		},
 	}
 
@@ -1125,6 +1246,30 @@ func TestDiagram_DiagramClone(t *testing.T) {
 				}
 			},
 			want: &oas.DiagramCloneForbidden{},
+		},
+		{
+			name:   "Diagram not found",
+			params: oas.DiagramCloneParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Diagram {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Diagram{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.DiagramCloneNotFound{},
 		},
 		{
 			name:   "Permission service error",
@@ -1375,7 +1520,7 @@ func TestDiagram_DiagramImport(t *testing.T) {
 		},
 		{
 			name: "Import service error",
-			req:  &oas.DiagramImportRequest{},
+			req:  &oas.DiagramImportRequest{Title: "Original"},
 			ctx: func() context.Context {
 				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
 			},
@@ -1384,11 +1529,11 @@ func TestDiagram_DiagramImport(t *testing.T) {
 
 				diagramSvc := mocks.NewDiagramServiceMock(t)
 				diagramSvc.EXPECT().
-					Import(mock.Anything, domain.UserID("user-1"), domain.DiagramInfo{Permission: domain.DiagramCollaboratorPermissionOwner}).
+					Import(mock.Anything, domain.UserID("user-1"), domain.DiagramInfo{Title: "Original", Permission: domain.DiagramCollaboratorPermissionOwner}).
 					Return(domain.Diagram{}, errors.New("import error"))
 
 				sanitizer := mocks.NewTextSanitizerMock(t)
-				sanitizer.EXPECT().Sanitize("").Return("")
+				sanitizer.EXPECT().Sanitize("Original").Return("Original")
 
 				return &Diagram{
 					diagramService: diagramSvc,
@@ -1397,6 +1542,50 @@ func TestDiagram_DiagramImport(t *testing.T) {
 				}
 			},
 			want: &oas.DiagramImportInternalServerError{},
+		},
+		{
+			name: "Empty title after sanitize",
+			req:  &oas.DiagramImportRequest{Title: "<script>alert('xss')</script>"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Diagram {
+				t.Helper()
+
+				sanitizer := mocks.NewTextSanitizerMock(t)
+				sanitizer.EXPECT().Sanitize("<script>alert('xss')</script>").Return("")
+
+				return &Diagram{
+					sanitizer: sanitizer,
+					log:       zap.NewNop(),
+				}
+			},
+			want: &oas.DiagramImportBadRequest{},
+		},
+		{
+			name: "Empty shape text after sanitize",
+			req: &oas.DiagramImportRequest{
+				Title: "Original",
+				Shapes: []oas.DiagramShape{
+					{ID: "shape-1", Tp: oas.DiagramShapeTypeEnumS, Txt: "<script>alert('xss')</script>"},
+				},
+			},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Diagram {
+				t.Helper()
+
+				sanitizer := mocks.NewTextSanitizerMock(t)
+				sanitizer.EXPECT().Sanitize("Original").Return("Original")
+				sanitizer.EXPECT().Sanitize("<script>alert('xss')</script>").Return("")
+
+				return &Diagram{
+					sanitizer: sanitizer,
+					log:       zap.NewNop(),
+				}
+			},
+			want: &oas.DiagramImportBadRequest{},
 		},
 	}
 

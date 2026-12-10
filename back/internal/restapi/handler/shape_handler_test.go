@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"go.uber.org/zap"
 
+	"klubok/internal/application/service/diagram"
 	"klubok/internal/domain"
 	"klubok/internal/restapi/handler/mocks"
 	"klubok/internal/restapi/oas"
@@ -136,6 +137,37 @@ func TestShape_ShapeUpsert(t *testing.T) {
 			want: &oas.ShapeUpsertForbidden{},
 		},
 		{
+			name: "Diagram not found",
+			req: &oas.ShapeUpsertRequest{
+				Shape: oas.DiagramShape{
+					ID:  oas.Ulid("shape-1"),
+					Tp:  oas.DiagramShapeTypeEnumS,
+					Txt: "Test",
+				},
+			},
+			params: oas.ShapeUpsertParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Shape {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Shape{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.ShapeUpsertNotFound{},
+		},
+		{
 			name: "Permission service error",
 			req: &oas.ShapeUpsertRequest{
 				Shape: oas.DiagramShape{
@@ -169,8 +201,9 @@ func TestShape_ShapeUpsert(t *testing.T) {
 			name: "Invalid shape type",
 			req: &oas.ShapeUpsertRequest{
 				Shape: oas.DiagramShape{
-					ID: oas.Ulid("shape-1"),
-					Tp: oas.DiagramShapeTypeEnum("INVALID"),
+					ID:  oas.Ulid("shape-1"),
+					Tp:  oas.DiagramShapeTypeEnum("INVALID"),
+					Txt: "Test",
 				},
 			},
 			params: oas.ShapeUpsertParams{DiagramId: "diag-1"},
@@ -190,8 +223,8 @@ func TestShape_ShapeUpsert(t *testing.T) {
 
 				sanitizer := mocks.NewTextSanitizerMock(t)
 				sanitizer.EXPECT().
-					Sanitize("").
-					Return("")
+					Sanitize("Test").
+					Return("Test")
 
 				return &Shape{
 					permissionService: permSvc,
@@ -202,11 +235,12 @@ func TestShape_ShapeUpsert(t *testing.T) {
 			want: &oas.ShapeUpsertInternalServerError{},
 		},
 		{
-			name: "Service error",
+			name: "Empty text after sanitize",
 			req: &oas.ShapeUpsertRequest{
 				Shape: oas.DiagramShape{
-					ID: oas.Ulid("shape-1"),
-					Tp: oas.DiagramShapeTypeEnumS,
+					ID:  oas.Ulid("shape-1"),
+					Tp:  oas.DiagramShapeTypeEnumS,
+					Txt: "<script>alert('xss')</script>",
 				},
 			},
 			params: oas.ShapeUpsertParams{DiagramId: "diag-1"},
@@ -226,8 +260,89 @@ func TestShape_ShapeUpsert(t *testing.T) {
 
 				sanitizer := mocks.NewTextSanitizerMock(t)
 				sanitizer.EXPECT().
-					Sanitize("").
+					Sanitize("<script>alert('xss')</script>").
 					Return("")
+
+				return &Shape{
+					permissionService: permSvc,
+					sanitizer:         sanitizer,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.ShapeUpsertBadRequest{},
+		},
+		{
+			name: "Image not in diagram",
+			req: &oas.ShapeUpsertRequest{
+				Shape: oas.DiagramShape{
+					ID:  oas.Ulid("shape-1"),
+					Tp:  oas.DiagramShapeTypeEnumI,
+					Txt: "Test",
+					Img: oas.NewOptString("01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+				},
+			},
+			params: oas.ShapeUpsertParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Shape {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(true, nil)
+
+				sanitizer := mocks.NewTextSanitizerMock(t)
+				sanitizer.EXPECT().
+					Sanitize("Test").
+					Return("Test")
+
+				diagramSvc := mocks.NewDiagramServiceMock(t)
+				diagramSvc.EXPECT().
+					ShapeUpsert(mock.Anything, domain.UserID("user-1"), domain.DiagramID("diag-1"), mock.Anything).
+					Return(diagram.ErrImageNotInDiagram)
+
+				return &Shape{
+					diagramService:    diagramSvc,
+					permissionService: permSvc,
+					sanitizer:         sanitizer,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.ShapeUpsertBadRequest{},
+		},
+		{
+			name: "Service error",
+			req: &oas.ShapeUpsertRequest{
+				Shape: oas.DiagramShape{
+					ID:  oas.Ulid("shape-1"),
+					Tp:  oas.DiagramShapeTypeEnumS,
+					Txt: "Test",
+				},
+			},
+			params: oas.ShapeUpsertParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Shape {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(true, nil)
+
+				sanitizer := mocks.NewTextSanitizerMock(t)
+				sanitizer.EXPECT().
+					Sanitize("Test").
+					Return("Test")
 
 				diagramSvc := mocks.NewDiagramServiceMock(t)
 				diagramSvc.EXPECT().
@@ -467,6 +582,33 @@ func TestShape_ShapeDelete(t *testing.T) {
 			want: &oas.ShapeDeleteForbidden{},
 		},
 		{
+			name: "Diagram not found",
+			params: oas.ShapeDeleteParams{
+				DiagramId:      "diag-1",
+				DiagramShapeId: "shape-1",
+			},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Shape {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Shape{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.ShapeDeleteNotFound{},
+		},
+		{
 			name: "Service error",
 			params: oas.ShapeDeleteParams{
 				DiagramId:      "diag-1",
@@ -667,12 +809,46 @@ func TestShape_ShapeBatchUpsert(t *testing.T) {
 			want: &oas.ShapeBatchUpsertForbidden{},
 		},
 		{
+			name: "Diagram not found",
+			req: &oas.ShapeBatchUpsertRequest{
+				Shapes: []oas.DiagramShape{
+					{
+						ID:  oas.Ulid("shape-1"),
+						Tp:  oas.DiagramShapeTypeEnumS,
+						Txt: "Test",
+					},
+				},
+			},
+			params: oas.ShapeBatchUpsertParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Shape {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Shape{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.ShapeBatchUpsertNotFound{},
+		},
+		{
 			name: "Invalid shape type",
 			req: &oas.ShapeBatchUpsertRequest{
 				Shapes: []oas.DiagramShape{
 					{
-						ID: oas.Ulid("shape-1"),
-						Tp: oas.DiagramShapeTypeEnum("INVALID"),
+						ID:  oas.Ulid("shape-1"),
+						Tp:  oas.DiagramShapeTypeEnum("INVALID"),
+						Txt: "Test",
 					},
 				},
 			},
@@ -692,7 +868,7 @@ func TestShape_ShapeBatchUpsert(t *testing.T) {
 					Return(true, nil)
 
 				sanitizer := mocks.NewTextSanitizerMock(t)
-				sanitizer.EXPECT().Sanitize("").Return("")
+				sanitizer.EXPECT().Sanitize("Test").Return("Test")
 
 				diagramSvc := mocks.NewDiagramServiceMock(t)
 				diagramSvc.EXPECT().
@@ -707,6 +883,87 @@ func TestShape_ShapeBatchUpsert(t *testing.T) {
 				}
 			},
 			want: &oas.ShapeBatchUpsertNoContent{},
+		},
+		{
+			name: "Empty text after sanitize",
+			req: &oas.ShapeBatchUpsertRequest{
+				Shapes: []oas.DiagramShape{
+					{
+						ID:  oas.Ulid("shape-1"),
+						Tp:  oas.DiagramShapeTypeEnumS,
+						Txt: "<script>alert('xss')</script>",
+					},
+				},
+			},
+			params: oas.ShapeBatchUpsertParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Shape {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(true, nil)
+
+				sanitizer := mocks.NewTextSanitizerMock(t)
+				sanitizer.EXPECT().Sanitize("<script>alert('xss')</script>").Return("")
+
+				return &Shape{
+					permissionService: permSvc,
+					sanitizer:         sanitizer,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.ShapeBatchUpsertBadRequest{},
+		},
+		{
+			name: "Image not in diagram",
+			req: &oas.ShapeBatchUpsertRequest{
+				Shapes: []oas.DiagramShape{
+					{
+						ID:  oas.Ulid("shape-1"),
+						Tp:  oas.DiagramShapeTypeEnumI,
+						Txt: "Test",
+						Img: oas.NewOptString("01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+					},
+				},
+			},
+			params: oas.ShapeBatchUpsertParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Shape {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+						domain.DiagramCollaboratorPermissionEdit,
+					}).
+					Return(true, nil)
+
+				sanitizer := mocks.NewTextSanitizerMock(t)
+				sanitizer.EXPECT().Sanitize("Test").Return("Test")
+
+				diagramSvc := mocks.NewDiagramServiceMock(t)
+				diagramSvc.EXPECT().
+					ShapeBatchUpsert(mock.Anything, domain.UserID("user-1"), domain.DiagramID("diag-1"), mock.Anything).
+					Return(diagram.ErrImageNotInDiagram)
+
+				return &Shape{
+					diagramService:    diagramSvc,
+					permissionService: permSvc,
+					sanitizer:         sanitizer,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.ShapeBatchUpsertBadRequest{},
 		},
 		{
 			name: "Empty shapes list",

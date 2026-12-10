@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 
 	"go.uber.org/zap"
 
@@ -122,6 +123,12 @@ func (h *Diagram) DiagramDelete(ctx context.Context, params oas.DiagramDeletePar
 		domain.DiagramCollaboratorPermissionOwner,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.DiagramDeleteNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
@@ -170,6 +177,12 @@ func (h *Diagram) DiagramSetTitle(
 		domain.DiagramCollaboratorPermissionEdit,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.DiagramSetTitleNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
@@ -221,6 +234,12 @@ func (h *Diagram) DiagramInfo(ctx context.Context, params oas.DiagramInfoParams)
 		domain.DiagramCollaboratorPermissionEdit,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.DiagramInfoNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
@@ -275,6 +294,12 @@ func (h *Diagram) DiagramStat(ctx context.Context, params oas.DiagramStatParams)
 		domain.DiagramCollaboratorPermissionOwner,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.DiagramStatNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
@@ -318,6 +343,12 @@ func (h *Diagram) DiagramOnlineUsers(ctx context.Context, params oas.DiagramOnli
 		domain.DiagramCollaboratorPermissionEdit,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.DiagramOnlineUsersNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
@@ -359,6 +390,12 @@ func (h *Diagram) DiagramClone(ctx context.Context, params oas.DiagramCloneParam
 		domain.DiagramCollaboratorPermissionEdit,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.DiagramCloneNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
@@ -406,13 +443,23 @@ func (h *Diagram) DiagramImport(ctx context.Context, req *oas.DiagramImportReque
 		zap.String("user_id", claims.UserID.String()),
 	)
 
+	title := h.sanitizer.Sanitize(string(req.Title))
+	if title == "" {
+		log.Warn("Title is empty")
+		return &oas.DiagramImportBadRequest{}, nil
+	}
+
 	// Sanitize shapes text
 	for i := range req.Shapes {
 		req.Shapes[i].Txt = h.sanitizer.Sanitize(req.Shapes[i].Txt)
+		if req.Shapes[i].Txt == "" {
+			log.Warn("Shape text is empty")
+			return &oas.DiagramImportBadRequest{}, nil
+		}
 	}
 
 	d, err := h.diagramService.Import(ctx, claims.UserID, domain.DiagramInfo{
-		Title:       h.sanitizer.Sanitize(string(req.Title)),
+		Title:       title,
 		Permission:  domain.DiagramCollaboratorPermissionOwner,
 		Shapes:      diagramShapesToDomain(req.Shapes),
 		Connections: diagramConnectionsToDomain(req.Connections),

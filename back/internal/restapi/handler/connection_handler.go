@@ -2,9 +2,11 @@ package handler
 
 import (
 	"context"
+	"errors"
 
 	"go.uber.org/zap"
 
+	"klubok/internal/application/service/diagram"
 	"klubok/internal/application/zapctx"
 	"klubok/internal/domain"
 	"klubok/internal/restapi/oas"
@@ -57,6 +59,12 @@ func (h *Connection) ConnectionUpsert( //nolint:dupl // It's ok
 		domain.DiagramCollaboratorPermissionEdit,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.ConnectionUpsertNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
@@ -69,6 +77,13 @@ func (h *Connection) ConnectionUpsert( //nolint:dupl // It's ok
 
 	err = h.diagramService.ConnectionUpsert(ctx, claims.UserID, diagramID, diagramConnectionToDomain(req.Connection))
 	if err != nil {
+		if errors.Is(err, diagram.ErrShapeNotInDiagram) {
+			log.Warn("Shape not in diagram",
+				zap.Error(err),
+			)
+			return &oas.ConnectionUpsertBadRequest{}, nil
+		}
+
 		log.Error("Upsert connection diagram",
 			zap.Error(err),
 		)
@@ -106,6 +121,12 @@ func (h *Connection) ConnectionBatchUpsert( //nolint:dupl // It's ok
 		domain.DiagramCollaboratorPermissionEdit,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.ConnectionBatchUpsertNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
@@ -118,6 +139,13 @@ func (h *Connection) ConnectionBatchUpsert( //nolint:dupl // It's ok
 
 	err = h.diagramService.ConnectionBatchUpsert(ctx, claims.UserID, diagramID, diagramConnectionsToDomain(req.Connections))
 	if err != nil {
+		if errors.Is(err, diagram.ErrShapeNotInDiagram) {
+			log.Warn("Shape not in diagram",
+				zap.Error(err),
+			)
+			return &oas.ConnectionBatchUpsertBadRequest{}, nil
+		}
+
 		log.Error("Batch upsert connections diagram",
 			zap.Error(err),
 		)
@@ -151,6 +179,12 @@ func (h *Connection) ConnectionDelete(ctx context.Context, params oas.Connection
 		domain.DiagramCollaboratorPermissionEdit,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.ConnectionDeleteNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)

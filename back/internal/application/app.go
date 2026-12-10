@@ -354,7 +354,7 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 	embedService := embed.NewService(queries, ctxLog)
 	embedHandler := handler.NewEmbed(embedService, permissionService, log)
 	embedPublicHandler := handler.NewEmbedPublic(diagramService, embedService, log)
-	imageHandler := handler.NewImage(diagramService, imageService, permissionService, embedService, log)
+	imageHandler := handler.NewImage(imageService, permissionService, embedService, log)
 
 	shapeHandler := handler.NewShape(diagramService, permissionService, sanitizer, log)
 	connectionHandler := handler.NewConnection(diagramService, permissionService, log)

@@ -1027,6 +1027,10 @@ func TestService_ShapeUpsert(t *testing.T) {
 
 				q := mocks.NewQuerierMock(t)
 				q.EXPECT().
+					ImageCountInDiagram(mock.Anything, "diagram-1", []string{"image-1"}).
+					Return(int32(1), nil)
+
+				q.EXPECT().
 					DiagramShapeImageCountExcluding(mock.Anything, "diagram-1", []string{"shape-1"}).
 					Return(int32(0), nil)
 
@@ -1087,6 +1091,10 @@ func TestService_ShapeUpsert(t *testing.T) {
 				// В диаграмме уже 2 Image-шейпа (лимит 3): существующий shape-1 исключён
 				// из подсчёта, поэтому его апдейт/перенос лимит не расходует.
 				q.EXPECT().
+					ImageCountInDiagram(mock.Anything, "diagram-1", []string{"image-1"}).
+					Return(int32(1), nil)
+
+				q.EXPECT().
 					DiagramShapeImageCountExcluding(mock.Anything, "diagram-1", []string{"shape-1"}).
 					Return(int32(2), nil)
 
@@ -1134,6 +1142,10 @@ func TestService_ShapeUpsert(t *testing.T) {
 
 				q := mocks.NewQuerierMock(t)
 				q.EXPECT().
+					ImageCountInDiagram(mock.Anything, "diagram-1", []string{"image-1"}).
+					Return(int32(1), nil)
+
+				q.EXPECT().
 					DiagramShapeImageCountExcluding(mock.Anything, "diagram-1", []string{"shape-1"}).
 					Return(int32(3), nil)
 
@@ -1144,6 +1156,31 @@ func TestService_ShapeUpsert(t *testing.T) {
 				}
 			},
 			wantErr: ErrImageLimitExceeded,
+		},
+		{
+			name:      "Image from another diagram",
+			userID:    domain.UserID("user-1"),
+			diagramID: domain.DiagramID("diagram-1"),
+			shape: domain.DiagramShape{
+				ID:   domain.ShapeID("shape-1"),
+				Type: domain.DiagramShapeTypeImage,
+				Img:  "image-1",
+			},
+			handler: func(t *testing.T) *Service {
+				t.Helper()
+
+				q := mocks.NewQuerierMock(t)
+				q.EXPECT().
+					ImageCountInDiagram(mock.Anything, "diagram-1", []string{"image-1"}).
+					Return(int32(0), nil)
+
+				return &Service{
+					querier: q,
+					cfg:     Config{MaxImageShapes: 3},
+					log:     zapctx.NewLogger(zap.NewNop()),
+				}
+			},
+			wantErr: ErrImageNotInDiagram,
 		},
 		{
 			name:      "Non-image shape skips image count",
@@ -1346,6 +1383,10 @@ func TestService_ConnectionUpsert(t *testing.T) {
 
 				q := mocks.NewQuerierMock(t)
 				q.EXPECT().
+					DiagramShapeCountInDiagram(mock.Anything, "diagram-1", []string{"shape-1", "shape-2"}).
+					Return(int32(2), nil)
+
+				q.EXPECT().
 					DiagramConnectionUpsert(mock.Anything, sqlc.DiagramConnectionUpsertParams{
 						DiagramID:   "diagram-1",
 						FromShapeID: "shape-1",
@@ -1386,6 +1427,10 @@ func TestService_ConnectionUpsert(t *testing.T) {
 
 				q := mocks.NewQuerierMock(t)
 				q.EXPECT().
+					DiagramShapeCountInDiagram(mock.Anything, "diagram-1", []string{"shape-1", "shape-2"}).
+					Return(int32(2), nil)
+
+				q.EXPECT().
 					DiagramConnectionUpsert(mock.Anything, mock.Anything).
 					Return(errDB)
 
@@ -1396,6 +1441,29 @@ func TestService_ConnectionUpsert(t *testing.T) {
 				}
 			},
 			wantErr: errors.New("upsert diagram connection: db error"),
+		},
+		{
+			name:      "Shape from another diagram",
+			userID:    domain.UserID("user-1"),
+			diagramID: domain.DiagramID("diagram-1"),
+			connection: domain.DiagramConnection{
+				FromShapeID: domain.ShapeID("shape-1"),
+				ToShapeID:   domain.ShapeID("shape-2"),
+			},
+			handler: func(t *testing.T) *Service {
+				t.Helper()
+
+				q := mocks.NewQuerierMock(t)
+				q.EXPECT().
+					DiagramShapeCountInDiagram(mock.Anything, "diagram-1", []string{"shape-1", "shape-2"}).
+					Return(int32(1), nil)
+
+				return &Service{
+					querier: q,
+					log:     zapctx.NewLogger(zap.NewNop()),
+				}
+			},
+			wantErr: ErrShapeNotInDiagram,
 		},
 	}
 	for _, tt := range tests {
@@ -1517,6 +1585,10 @@ func TestService_CommentCreate(t *testing.T) {
 
 				q := mocks.NewQuerierMock(t)
 				q.EXPECT().
+					DiagramShapeCountInDiagram(mock.Anything, "diagram-1", []string{"shape-1"}).
+					Return(int32(1), nil)
+
+				q.EXPECT().
 					DiagramCommentCreate(mock.Anything, sqlc.DiagramCommentCreateParams{
 						ID:             "generated-id",
 						DiagramID:      "diagram-1",
@@ -1569,6 +1641,10 @@ func TestService_CommentCreate(t *testing.T) {
 
 				q := mocks.NewQuerierMock(t)
 				q.EXPECT().
+					DiagramShapeCountInDiagram(mock.Anything, "diagram-1", []string{"shape-1"}).
+					Return(int32(1), nil)
+
+				q.EXPECT().
 					DiagramCommentCreate(mock.Anything, mock.Anything).
 					Return(sqlc.DiagramComment{}, errDB)
 
@@ -1580,6 +1656,30 @@ func TestService_CommentCreate(t *testing.T) {
 				}
 			},
 			wantErr: errors.New("create diagram comment: db error"),
+		},
+		{
+			name:   "Shape from another diagram",
+			userID: domain.UserID("user-1"),
+			comment: domain.DiagramComment{
+				DiagramID:      domain.DiagramID("diagram-1"),
+				DiagramShapeID: domain.ShapeID("shape-1"),
+				UserID:         domain.UserID("user-1"),
+				Text:           "Test comment",
+			},
+			handler: func(t *testing.T) *Service {
+				t.Helper()
+
+				q := mocks.NewQuerierMock(t)
+				q.EXPECT().
+					DiagramShapeCountInDiagram(mock.Anything, "diagram-1", []string{"shape-1"}).
+					Return(int32(0), nil)
+
+				return &Service{
+					querier: q,
+					log:     zapctx.NewLogger(zap.NewNop()),
+				}
+			},
+			wantErr: ErrShapeNotInDiagram,
 		},
 	}
 	for _, tt := range tests {
@@ -2692,6 +2792,10 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 				t.Helper()
 
 				q := mocks.NewQuerierMock(t)
+				q.EXPECT().
+					ImageCountInDiagram(mock.Anything, "diagram-1", []string{"image-1", "image-2"}).
+					Return(int32(2), nil)
+
 				// В диаграмме уже 1 Image-шейп вне входящего батча (лимит 3): 1 + 2 = 3.
 				q.EXPECT().
 					DiagramShapeImageCountExcluding(mock.Anything, "diagram-1", []string{"shape-1", "shape-2"}).
@@ -2763,6 +2867,10 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 				t.Helper()
 
 				q := mocks.NewQuerierMock(t)
+				q.EXPECT().
+					ImageCountInDiagram(mock.Anything, "diagram-1", []string{"image-1", "image-2"}).
+					Return(int32(2), nil)
+
 				// В диаграмме 2 Image-шейпа вне входящего батча (лимит 3): 2 + 2 > 3.
 				q.EXPECT().
 					DiagramShapeImageCountExcluding(mock.Anything, "diagram-1", []string{"shape-1", "shape-2"}).
@@ -2775,6 +2883,33 @@ func TestService_ShapeBatchUpsert(t *testing.T) {
 				}
 			},
 			wantErr: ErrImageLimitExceeded,
+		},
+		{
+			name:      "Image from another diagram",
+			userID:    domain.UserID("user-1"),
+			diagramID: domain.DiagramID("diagram-1"),
+			shapes: []domain.DiagramShape{
+				{
+					ID:   domain.ShapeID("shape-1"),
+					Type: domain.DiagramShapeTypeImage,
+					Img:  "image-1",
+				},
+			},
+			handler: func(t *testing.T) *Service {
+				t.Helper()
+
+				q := mocks.NewQuerierMock(t)
+				q.EXPECT().
+					ImageCountInDiagram(mock.Anything, "diagram-1", []string{"image-1"}).
+					Return(int32(0), nil)
+
+				return &Service{
+					querier: q,
+					cfg:     Config{MaxImageShapes: 3},
+					log:     zapctx.NewLogger(zap.NewNop()),
+				}
+			},
+			wantErr: ErrImageNotInDiagram,
 		},
 		{
 			name:      "Non-image batch skips image count",
@@ -2855,6 +2990,11 @@ func TestService_ConnectionBatchUpsert(t *testing.T) {
 			handler: func(t *testing.T) *Service {
 				t.Helper()
 
+				q := mocks.NewQuerierMock(t)
+				q.EXPECT().
+					DiagramShapeCountInDiagram(mock.Anything, "diagram-1", []string{"shape-1", "shape-2", "shape-3"}).
+					Return(int32(3), nil)
+
 				dbUC := mocks.NewDBUseCaseMock(t)
 				dbUC.EXPECT().
 					DiagramConnectionBatchUpsert(mock.Anything, "diagram-1", []domain.DiagramConnection{
@@ -2892,6 +3032,7 @@ func TestService_ConnectionBatchUpsert(t *testing.T) {
 					Return(nil)
 
 				return &Service{
+					querier:   q,
 					dbUseCase: dbUC,
 					wsManager: ws,
 					log:       zapctx.NewLogger(zap.NewNop()),
@@ -2936,6 +3077,11 @@ func TestService_ConnectionBatchUpsert(t *testing.T) {
 			handler: func(t *testing.T) *Service {
 				t.Helper()
 
+				q := mocks.NewQuerierMock(t)
+				q.EXPECT().
+					DiagramShapeCountInDiagram(mock.Anything, "diagram-1", []string{"shape-1", "shape-3"}).
+					Return(int32(2), nil)
+
 				dbUC := mocks.NewDBUseCaseMock(t)
 				dbUC.EXPECT().
 					DiagramConnectionBatchUpsert(mock.Anything, "diagram-1", []domain.DiagramConnection{
@@ -2959,12 +3105,38 @@ func TestService_ConnectionBatchUpsert(t *testing.T) {
 					Return(nil)
 
 				return &Service{
+					querier:   q,
 					dbUseCase: dbUC,
 					wsManager: ws,
 					log:       zapctx.NewLogger(zap.NewNop()),
 					nowFunc:   func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
 				}
 			},
+		},
+		{
+			name:      "Shape from another diagram",
+			userID:    domain.UserID("user-1"),
+			diagramID: domain.DiagramID("diagram-1"),
+			connections: []domain.DiagramConnection{
+				{
+					FromShapeID: domain.ShapeID("shape-1"),
+					ToShapeID:   domain.ShapeID("shape-2"),
+				},
+			},
+			handler: func(t *testing.T) *Service {
+				t.Helper()
+
+				q := mocks.NewQuerierMock(t)
+				q.EXPECT().
+					DiagramShapeCountInDiagram(mock.Anything, "diagram-1", []string{"shape-1", "shape-2"}).
+					Return(int32(1), nil)
+
+				return &Service{
+					querier: q,
+					log:     zapctx.NewLogger(zap.NewNop()),
+				}
+			},
+			wantErr: ErrShapeNotInDiagram,
 		},
 	}
 	for _, tt := range tests {

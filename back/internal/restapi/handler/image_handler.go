@@ -26,7 +26,6 @@ const (
 )
 
 type Image struct {
-	diagramService    DiagramService
 	imageService      ImageService
 	permissionService PermissionService
 	embedService      EmbedService
@@ -35,14 +34,12 @@ type Image struct {
 }
 
 func NewImage(
-	diagramService DiagramService,
 	imageService ImageService,
 	permissionService PermissionService,
 	embedService EmbedService,
 	log *zap.Logger,
 ) *Image {
 	return &Image{
-		diagramService:    diagramService,
 		imageService:      imageService,
 		permissionService: permissionService,
 		embedService:      embedService,
@@ -74,25 +71,17 @@ func (h *Image) ImageUpload(
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	// shortcut: существование диаграммы проверяется через Info, отдельного лёгкого
-	// запроса в DiagramService нет; заменить, если загрузки станут частыми.
-	if _, err := h.diagramService.Info(ctx, diagramID); err != nil {
+	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
+		domain.DiagramCollaboratorPermissionOwner,
+		domain.DiagramCollaboratorPermissionEdit,
+	})
+	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.ImageUploadNotFound{}, nil
 		}
 
-		log.Error("Get diagram info", zap.Error(err))
-
-		return &oas.ImageUploadInternalServerError{}, nil
-	}
-
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-		domain.DiagramCollaboratorPermissionEdit,
-	})
-	if err != nil {
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
@@ -175,6 +164,12 @@ func (h *Image) ImageGet(ctx context.Context, params oas.ImageGetParams) (oas.Im
 		domain.DiagramCollaboratorPermissionView,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.ImageGetNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)

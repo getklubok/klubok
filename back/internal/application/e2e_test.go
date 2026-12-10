@@ -989,8 +989,8 @@ func TestIntegration_DiagramLifecycle(t *testing.T) {
 
 				resp, _ = c.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID, nil, nil)
 				// Участники удалены вместе с диаграммой каскадом: permission-проверка
-				// не находит запись, поэтому даже владелец получает 403, а не 404.
-				assert.Equal(t, http.StatusForbidden, resp.StatusCode, "deleted diagram must be inaccessible even for its owner")
+				// не находит запись и отвечает как на несуществующую диаграмму.
+				assert.Equal(t, http.StatusNotFound, resp.StatusCode, "deleted diagram must be inaccessible even for its owner")
 			},
 		},
 	}
@@ -1000,8 +1000,9 @@ func TestIntegration_DiagramLifecycle(t *testing.T) {
 	}
 }
 
-// Матрица доступа: аноним получает 401, чужой пользователь — 403, права
-// коллабораторов VIEW и EDIT разграничены, владелец управляет доступом.
+// Матрица доступа: аноним получает 401, чужой пользователь — 404 (нельзя
+// отличить «нет диаграммы» от «нет доступа»), права коллабораторов VIEW и EDIT
+// разграничены, владелец управляет доступом.
 func TestIntegration_DiagramSharing(t *testing.T) {
 	truncateAllTest(t)
 
@@ -1045,24 +1046,24 @@ func TestIntegration_DiagramSharing(t *testing.T) {
 			},
 		},
 		{
-			name: "stranger without permission is forbidden",
+			name: "stranger without permission gets not found",
 			run: func(t *testing.T) {
 				resp, _ := stranger.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID, nil, nil)
-				assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+				assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 
 				resp, _ = stranger.jsonDo(http.MethodPatch, "/api/diagrams/"+diagramID+"/title",
 					diagramSetTitleRequest{Title: "hacked"}, nil)
-				assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+				assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 
 				resp, _ = stranger.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/shapes",
 					shapeUpsertRequest{Shape: testShape(domain.NewID(), "S", "intruder")}, nil)
-				assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+				assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 
 				resp, _ = stranger.jsonDo(http.MethodDelete, "/api/diagrams/"+diagramID, nil, nil)
-				assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+				assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 
 				resp, _ = stranger.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/embeds", nil, nil)
-				assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+				assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 			},
 		},
 		{
@@ -1144,7 +1145,7 @@ func TestIntegration_DiagramSharing(t *testing.T) {
 				require.Equal(t, http.StatusNoContent, resp.StatusCode)
 
 				resp, _ = stranger.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID, nil, nil)
-				assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+				assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 			},
 		},
 	}
@@ -1639,13 +1640,13 @@ func TestIntegration_EmbedManagement(t *testing.T) {
 			},
 		},
 		{
-			name: "stranger is forbidden",
+			name: "stranger gets not found",
 			run: func(t *testing.T) {
 				resp, _ := stranger.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID+"/embeds", nil, nil)
-				assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+				assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 
 				resp, _ = stranger.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID+"/embeds/"+first.Embed.ID, nil, nil)
-				assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+				assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 			},
 		},
 		{
@@ -1745,13 +1746,13 @@ func TestIntegration_DiagramStatAndOnlineUsers(t *testing.T) {
 			},
 		},
 		{
-			name: "stranger without permission is forbidden",
+			name: "stranger without permission gets not found",
 			run: func(t *testing.T) {
 				resp, _ := stranger.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID+"/stat", nil, nil)
-				assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+				assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 
 				resp, _ = stranger.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID+"/onlineUsers", nil, nil)
-				assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+				assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 			},
 		},
 		{

@@ -25,6 +25,12 @@ const previewDataURLPrefix = "data:image/jpeg;base64,"
 // ErrImageLimitExceeded — превышен лимит Image-элементов в диаграмме.
 var ErrImageLimitExceeded = errors.New("diagram image shapes limit exceeded")
 
+// ErrImageNotInDiagram — изображение не принадлежит диаграмме.
+var ErrImageNotInDiagram = errors.New("image not in diagram")
+
+// ErrShapeNotInDiagram — шейп не принадлежит диаграмме.
+var ErrShapeNotInDiagram = errors.New("shape not in diagram")
+
 // Config задаёт ограничения диаграмм.
 type Config struct {
 	MaxImageShapes int
@@ -196,6 +202,10 @@ func (s *Service) ShapeUpsert(ctx context.Context, userID domain.UserID, diagram
 		incomingImages = 1
 	}
 
+	if err := s.checkImagesInDiagram(ctx, diagramID, shapeImageIDs([]domain.DiagramShape{shape})); err != nil {
+		return err
+	}
+
 	if err := s.checkImageLimit(ctx, diagramID, []string{shape.ID.String()}, incomingImages); err != nil {
 		return err
 	}
@@ -241,6 +251,10 @@ func (s *Service) ShapeBatchUpsert(
 		if shape.Type == domain.DiagramShapeTypeImage {
 			incomingImages++
 		}
+	}
+
+	if err := s.checkImagesInDiagram(ctx, diagramID, shapeImageIDs(shapes)); err != nil {
+		return err
 	}
 
 	if err := s.checkImageLimit(ctx, diagramID, incomingIDs, incomingImages); err != nil {
@@ -294,10 +308,13 @@ func (s *Service) ShapeDelete(ctx context.Context, userID domain.UserID, diagram
 	return nil
 }
 
-//nolint:dupl // similar to ConnectionDelete
 func (s *Service) ConnectionUpsert(ctx context.Context, userID domain.UserID, diagramID domain.DiagramID, connection domain.DiagramConnection) error {
 	ctx, span := tracer.Start(ctx, "diagram.ConnectionUpsert")
 	defer span.End()
+
+	if err := s.checkShapesInDiagram(ctx, diagramID, connectionShapeIDs([]domain.DiagramConnection{connection})); err != nil {
+		return err
+	}
 
 	if err := s.querier.DiagramConnectionUpsert(ctx, sqlc.DiagramConnectionUpsertParams{
 		DiagramID:   diagramID.String(),
@@ -337,6 +354,10 @@ func (s *Service) ConnectionBatchUpsert(
 		return nil
 	}
 
+	if err := s.checkShapesInDiagram(ctx, diagramID, connectionShapeIDs(connections)); err != nil {
+		return err
+	}
+
 	if err := s.dbUseCase.DiagramConnectionBatchUpsert(ctx, diagramID.String(), connections); err != nil {
 		return fmt.Errorf("batch upsert connections: %w", err)
 	}
@@ -361,7 +382,6 @@ func (s *Service) ConnectionBatchUpsert(
 	return nil
 }
 
-//nolint:dupl // similar to ConnectionUpsert
 func (s *Service) ConnectionDelete(ctx context.Context, userID domain.UserID, diagramID domain.DiagramID, connection domain.DiagramConnection) error {
 	ctx, span := tracer.Start(ctx, "diagram.ConnectionDelete")
 	defer span.End()
@@ -394,6 +414,10 @@ func (s *Service) ConnectionDelete(ctx context.Context, userID domain.UserID, di
 func (s *Service) CommentCreate(ctx context.Context, userID domain.UserID, comment domain.DiagramComment) (domain.DiagramComment, error) {
 	ctx, span := tracer.Start(ctx, "diagram.CommentCreate")
 	defer span.End()
+
+	if err := s.checkShapesInDiagram(ctx, comment.DiagramID, []string{comment.DiagramShapeID.String()}); err != nil {
+		return domain.DiagramComment{}, err
+	}
 
 	res, err := s.querier.DiagramCommentCreate(ctx, sqlc.DiagramCommentCreateParams{
 		ID:             s.idFunc(),
@@ -846,6 +870,42 @@ func (s *Service) getShConCom(ctx context.Context, diagramID domain.DiagramID, u
 	}, nil
 }
 
+// checkImagesInDiagram проверяет, что все указанные изображения принадлежат диаграмме.
+func (s *Service) checkImagesInDiagram(ctx context.Context, diagramID domain.DiagramID, imageIDs []string) error {
+	if len(imageIDs) == 0 {
+		return nil
+	}
+
+	count, err := s.querier.ImageCountInDiagram(ctx, diagramID.String(), imageIDs)
+	if err != nil {
+		return fmt.Errorf("count images in diagram: %w", err)
+	}
+
+	if int(count) < len(imageIDs) {
+		return ErrImageNotInDiagram
+	}
+
+	return nil
+}
+
+// checkShapesInDiagram проверяет, что все указанные шейпы принадлежат диаграмме.
+func (s *Service) checkShapesInDiagram(ctx context.Context, diagramID domain.DiagramID, shapeIDs []string) error {
+	if len(shapeIDs) == 0 {
+		return nil
+	}
+
+	count, err := s.querier.DiagramShapeCountInDiagram(ctx, diagramID.String(), shapeIDs)
+	if err != nil {
+		return fmt.Errorf("count shapes in diagram: %w", err)
+	}
+
+	if int(count) < len(shapeIDs) {
+		return ErrShapeNotInDiagram
+	}
+
+	return nil
+}
+
 // cloneImageParams описывает строки images, которые клон копирует с новыми id.
 func cloneImageParams(rows []sqlc.Image) []db.ImageClone {
 	images := make([]db.ImageClone, 0, len(rows))
@@ -860,4 +920,42 @@ func cloneImageParams(rows []sqlc.Image) []db.ImageClone {
 	}
 
 	return images
+}
+
+// shapeImageIDs собирает уникальные IMG входящих Image-шейпов.
+func shapeImageIDs(shapes []domain.DiagramShape) []string {
+	ids := make([]string, 0, len(shapes))
+	for _, shape := range shapes {
+		if shape.Type == domain.DiagramShapeTypeImage && shape.Img != "" {
+			ids = append(ids, shape.Img)
+		}
+	}
+
+	return uniqueStrings(ids...)
+}
+
+// connectionShapeIDs собирает уникальные ID шейпов, на которые ссылаются связи.
+func connectionShapeIDs(connections []domain.DiagramConnection) []string {
+	ids := make([]string, 0, len(connections))
+	for _, connection := range connections {
+		ids = append(ids, connection.FromShapeID.String(), connection.ToShapeID.String())
+	}
+
+	return uniqueStrings(ids...)
+}
+
+func uniqueStrings(values ...string) []string {
+	seen := make(map[string]struct{}, len(values))
+	out := make([]string, 0, len(values))
+
+	for _, value := range values {
+		if _, ok := seen[value]; ok {
+			continue
+		}
+
+		seen[value] = struct{}{}
+		out = append(out, value)
+	}
+
+	return out
 }

@@ -20,6 +20,19 @@ type ImageBulkInsertParams struct {
 	CreatedAt    time.Time `db:"created_at"`
 }
 
+const imageCountInDiagram = `-- name: ImageCountInDiagram :one
+SELECT count(*) FROM images
+WHERE diagram_id = $1
+AND id = ANY($2::text[])
+`
+
+func (q *Queries) ImageCountInDiagram(ctx context.Context, diagramID string, column2 []string) (int32, error) {
+	row := q.db.QueryRow(ctx, imageCountInDiagram, diagramID, column2)
+	var count int32
+	err := row.Scan(&count)
+	return count, err
+}
+
 const imageCreate = `-- name: ImageCreate :one
 INSERT INTO images (id, diagram_id, blob_hash, preview, original_name, mime)
 VALUES ($1, $2, $3, $4, $5, $6)

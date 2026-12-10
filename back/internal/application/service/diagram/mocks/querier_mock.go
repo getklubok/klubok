@@ -950,6 +950,64 @@ func (_c *QuerierMock_DiagramSetTitle_Call) RunAndReturn(run func(context.Contex
 	return _c
 }
 
+// DiagramShapeCountInDiagram provides a mock function with given fields: ctx, diagramID, ids
+func (_m *QuerierMock) DiagramShapeCountInDiagram(ctx context.Context, diagramID string, ids []string) (int32, error) {
+	ret := _m.Called(ctx, diagramID, ids)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DiagramShapeCountInDiagram")
+	}
+
+	var r0 int32
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, []string) (int32, error)); ok {
+		return rf(ctx, diagramID, ids)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, []string) int32); ok {
+		r0 = rf(ctx, diagramID, ids)
+	} else {
+		r0 = ret.Get(0).(int32)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, []string) error); ok {
+		r1 = rf(ctx, diagramID, ids)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// QuerierMock_DiagramShapeCountInDiagram_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DiagramShapeCountInDiagram'
+type QuerierMock_DiagramShapeCountInDiagram_Call struct {
+	*mock.Call
+}
+
+// DiagramShapeCountInDiagram is a helper method to define mock.On call
+//   - ctx context.Context
+//   - diagramID string
+//   - ids []string
+func (_e *QuerierMock_Expecter) DiagramShapeCountInDiagram(ctx interface{}, diagramID interface{}, ids interface{}) *QuerierMock_DiagramShapeCountInDiagram_Call {
+	return &QuerierMock_DiagramShapeCountInDiagram_Call{Call: _e.mock.On("DiagramShapeCountInDiagram", ctx, diagramID, ids)}
+}
+
+func (_c *QuerierMock_DiagramShapeCountInDiagram_Call) Run(run func(ctx context.Context, diagramID string, ids []string)) *QuerierMock_DiagramShapeCountInDiagram_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].([]string))
+	})
+	return _c
+}
+
+func (_c *QuerierMock_DiagramShapeCountInDiagram_Call) Return(_a0 int32, _a1 error) *QuerierMock_DiagramShapeCountInDiagram_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *QuerierMock_DiagramShapeCountInDiagram_Call) RunAndReturn(run func(context.Context, string, []string) (int32, error)) *QuerierMock_DiagramShapeCountInDiagram_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // DiagramShapeDelete provides a mock function with given fields: ctx, iD, diagramID
 func (_m *QuerierMock) DiagramShapeDelete(ctx context.Context, iD string, diagramID string) error {
 	ret := _m.Called(ctx, iD, diagramID)
@@ -1158,6 +1216,64 @@ func (_c *QuerierMock_DiagramShapeUpsert_Call) Return(_a0 error) *QuerierMock_Di
 }
 
 func (_c *QuerierMock_DiagramShapeUpsert_Call) RunAndReturn(run func(context.Context, sqlc.DiagramShapeUpsertParams) error) *QuerierMock_DiagramShapeUpsert_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ImageCountInDiagram provides a mock function with given fields: ctx, diagramID, ids
+func (_m *QuerierMock) ImageCountInDiagram(ctx context.Context, diagramID string, ids []string) (int32, error) {
+	ret := _m.Called(ctx, diagramID, ids)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ImageCountInDiagram")
+	}
+
+	var r0 int32
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, []string) (int32, error)); ok {
+		return rf(ctx, diagramID, ids)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, []string) int32); ok {
+		r0 = rf(ctx, diagramID, ids)
+	} else {
+		r0 = ret.Get(0).(int32)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, []string) error); ok {
+		r1 = rf(ctx, diagramID, ids)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// QuerierMock_ImageCountInDiagram_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ImageCountInDiagram'
+type QuerierMock_ImageCountInDiagram_Call struct {
+	*mock.Call
+}
+
+// ImageCountInDiagram is a helper method to define mock.On call
+//   - ctx context.Context
+//   - diagramID string
+//   - ids []string
+func (_e *QuerierMock_Expecter) ImageCountInDiagram(ctx interface{}, diagramID interface{}, ids interface{}) *QuerierMock_ImageCountInDiagram_Call {
+	return &QuerierMock_ImageCountInDiagram_Call{Call: _e.mock.On("ImageCountInDiagram", ctx, diagramID, ids)}
+}
+
+func (_c *QuerierMock_ImageCountInDiagram_Call) Run(run func(ctx context.Context, diagramID string, ids []string)) *QuerierMock_ImageCountInDiagram_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string), args[2].([]string))
+	})
+	return _c
+}
+
+func (_c *QuerierMock_ImageCountInDiagram_Call) Return(_a0 int32, _a1 error) *QuerierMock_ImageCountInDiagram_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *QuerierMock_ImageCountInDiagram_Call) RunAndReturn(run func(context.Context, string, []string) (int32, error)) *QuerierMock_ImageCountInDiagram_Call {
 	_c.Call.Return(run)
 	return _c
 }

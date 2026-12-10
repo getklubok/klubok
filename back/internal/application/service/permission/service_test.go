@@ -177,7 +177,8 @@ func TestService_HasDiagramPermission(t *testing.T) {
 					querier: q,
 				}
 			},
-			want: false,
+			want:    false,
+			wantErr: domain.ErrDiagramNotFound,
 		},
 		{
 			name:        "DB error",

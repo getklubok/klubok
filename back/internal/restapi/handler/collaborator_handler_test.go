@@ -251,6 +251,39 @@ func TestCollaborator_CollaboratorUpsert(t *testing.T) {
 			want: &oas.CollaboratorUpsertForbidden{},
 		},
 		{
+			name: "Diagram not found",
+			req: &oas.CollaboratorUpsertRequest{
+				UserNameOrEmail: "john",
+				Permission:      oas.DiagramCollaboratorPermissionEnumEDIT,
+			},
+			params: oas.CollaboratorUpsertParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Collaborator {
+				t.Helper()
+
+				userSvc := mocks.NewUserServiceMock(t)
+				userSvc.EXPECT().
+					FindByName(mock.Anything, "john").
+					Return(&domain.User{ID: "user-2", Username: "john"}, nil)
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Collaborator{
+					userService:       userSvc,
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.CollaboratorUpsertNotFound{},
+		},
+		{
 			name: "Service error",
 			req: &oas.CollaboratorUpsertRequest{
 				UserNameOrEmail: "john",
@@ -396,6 +429,29 @@ func TestCollaborator_CollaboratorList(t *testing.T) {
 			want: &oas.CollaboratorListForbidden{},
 		},
 		{
+			name:   "Diagram not found",
+			params: oas.CollaboratorListParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Collaborator {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Collaborator{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.CollaboratorListNotFound{},
+		},
+		{
 			name:   "Service error",
 			params: oas.CollaboratorListParams{DiagramId: "diag-1"},
 			ctx: func() context.Context {
@@ -533,6 +589,32 @@ func TestCollaborator_CollaboratorDelete(t *testing.T) {
 				}
 			},
 			want: &oas.CollaboratorDeleteForbidden{},
+		},
+		{
+			name: "Diagram not found",
+			params: oas.CollaboratorDeleteParams{
+				DiagramId:      "diag-1",
+				CollaboratorId: oas.Ulid("user-2"),
+			},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Collaborator {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Collaborator{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.CollaboratorDeleteNotFound{},
 		},
 		{
 			name: "Service error",

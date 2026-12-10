@@ -25,6 +25,11 @@ AND diagram_id = $2;
 SELECT * FROM diagram_shapes
 WHERE diagram_id = $1;
 
+-- name: DiagramShapeCountInDiagram :one
+SELECT count(*) FROM diagram_shapes
+WHERE diagram_id = $1
+AND id = ANY($2::text[]);
+
 -- name: DiagramShapeImageCountExcluding :one
 SELECT count(*) FROM diagram_shapes
 WHERE diagram_id = @diagram_id

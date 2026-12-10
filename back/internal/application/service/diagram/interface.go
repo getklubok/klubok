@@ -20,6 +20,7 @@ type Querier interface {
 	DiagramShapeUpsert(ctx context.Context, arg sqlc.DiagramShapeUpsertParams) error
 	DiagramShapeDelete(ctx context.Context, iD string, diagramID string) error
 	DiagramShapeList(ctx context.Context, diagramID string) ([]sqlc.DiagramShape, error)
+	DiagramShapeCountInDiagram(ctx context.Context, diagramID string, ids []string) (int32, error)
 	DiagramShapeImageCountExcluding(ctx context.Context, diagramID string, ids []string) (int32, error)
 
 	DiagramConnectionUpsert(ctx context.Context, arg sqlc.DiagramConnectionUpsertParams) error
@@ -37,6 +38,7 @@ type Querier interface {
 	DiagramCollaboratorDelete(ctx context.Context, diagramID string, collaboratorID string) error
 	DiagramCollaboratorFlatList(ctx context.Context, diagramID string) ([]sqlc.DiagramCollaborator, error)
 
+	ImageCountInDiagram(ctx context.Context, diagramID string, ids []string) (int32, error)
 	ImagePreviewListByDiagram(ctx context.Context, diagramID string) ([]sqlc.ImagePreviewListByDiagramRow, error)
 	ImageListByDiagram(ctx context.Context, diagramID string) ([]sqlc.Image, error)
 }

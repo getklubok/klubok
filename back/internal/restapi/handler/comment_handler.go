@@ -2,9 +2,11 @@ package handler
 
 import (
 	"context"
+	"errors"
 
 	"go.uber.org/zap"
 
+	"klubok/internal/application/service/diagram"
 	"klubok/internal/application/zapctx"
 	"klubok/internal/domain"
 	"klubok/internal/restapi/oas"
@@ -61,6 +63,12 @@ func (h *Comment) CommentCreate(
 		domain.DiagramCollaboratorPermissionEdit,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.CommentCreateNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
@@ -71,13 +79,26 @@ func (h *Comment) CommentCreate(
 		return &oas.CommentCreateForbidden{}, nil
 	}
 
+	text := h.sanitizer.Sanitize(req.Text)
+	if text == "" {
+		log.Warn("Comment text is empty")
+		return &oas.CommentCreateBadRequest{}, nil
+	}
+
 	c, err := h.diagramService.CommentCreate(ctx, claims.UserID, domain.DiagramComment{
 		DiagramID:      diagramID,
 		DiagramShapeID: domain.ShapeID(params.DiagramShapeId),
 		UserID:         claims.UserID,
-		Text:           h.sanitizer.Sanitize(req.Text),
+		Text:           text,
 	})
 	if err != nil {
+		if errors.Is(err, diagram.ErrShapeNotInDiagram) {
+			log.Warn("Shape not in diagram",
+				zap.Error(err),
+			)
+			return &oas.CommentCreateBadRequest{}, nil
+		}
+
 		log.Error("Create diagram comment",
 			zap.Error(err),
 		)
@@ -114,6 +135,12 @@ func (h *Comment) CommentList(ctx context.Context, params oas.CommentListParams)
 		domain.DiagramCollaboratorPermissionEdit,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.CommentListNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
@@ -166,6 +193,12 @@ func (h *Comment) CommentMarkRead(
 		domain.DiagramCollaboratorPermissionEdit,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.CommentMarkReadNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)

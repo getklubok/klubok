@@ -23,6 +23,10 @@ type CollaboratorDeleteNoContent struct{}
 
 func (*CollaboratorDeleteNoContent) collaboratorDeleteRes() {}
 
+type CollaboratorDeleteNotFound GeneralError
+
+func (*CollaboratorDeleteNotFound) collaboratorDeleteRes() {}
+
 type CollaboratorDeleteTooManyRequests GeneralError
 
 func (*CollaboratorDeleteTooManyRequests) collaboratorDeleteRes() {}
@@ -38,6 +42,10 @@ func (*CollaboratorListForbidden) collaboratorListRes() {}
 type CollaboratorListInternalServerError GeneralError
 
 func (*CollaboratorListInternalServerError) collaboratorListRes() {}
+
+type CollaboratorListNotFound GeneralError
+
+func (*CollaboratorListNotFound) collaboratorListRes() {}
 
 // Ref: #/components/schemas/CollaboratorListResponse
 type CollaboratorListResponse struct {
@@ -144,6 +152,10 @@ type CommentCreateInternalServerError GeneralError
 
 func (*CommentCreateInternalServerError) commentCreateRes() {}
 
+type CommentCreateNotFound GeneralError
+
+func (*CommentCreateNotFound) commentCreateRes() {}
+
 // Ref: #/components/schemas/CommentCreateRequest
 type CommentCreateRequest struct {
 	// Comment text.
@@ -193,6 +205,10 @@ type CommentListInternalServerError GeneralError
 
 func (*CommentListInternalServerError) commentListRes() {}
 
+type CommentListNotFound GeneralError
+
+func (*CommentListNotFound) commentListRes() {}
+
 // Ref: #/components/schemas/CommentListResponse
 type CommentListResponse struct {
 	Comments []DiagramComment `json:"comments"`
@@ -230,6 +246,10 @@ func (*CommentMarkReadInternalServerError) commentMarkReadRes() {}
 type CommentMarkReadNoContent struct{}
 
 func (*CommentMarkReadNoContent) commentMarkReadRes() {}
+
+type CommentMarkReadNotFound GeneralError
+
+func (*CommentMarkReadNotFound) commentMarkReadRes() {}
 
 // Ref: #/components/schemas/CommentMarkReadRequest
 type CommentMarkReadRequest struct {
@@ -271,6 +291,10 @@ type ConnectionBatchUpsertNoContent struct{}
 
 func (*ConnectionBatchUpsertNoContent) connectionBatchUpsertRes() {}
 
+type ConnectionBatchUpsertNotFound GeneralError
+
+func (*ConnectionBatchUpsertNotFound) connectionBatchUpsertRes() {}
+
 // Ref: #/components/schemas/ConnectionBatchUpsertRequest
 type ConnectionBatchUpsertRequest struct {
 	Connections []DiagramConnection `json:"connections"`
@@ -307,6 +331,10 @@ type ConnectionDeleteNoContent struct{}
 
 func (*ConnectionDeleteNoContent) connectionDeleteRes() {}
 
+type ConnectionDeleteNotFound GeneralError
+
+func (*ConnectionDeleteNotFound) connectionDeleteRes() {}
+
 type ConnectionDeleteTooManyRequests GeneralError
 
 func (*ConnectionDeleteTooManyRequests) connectionDeleteRes() {}
@@ -331,6 +359,10 @@ func (*ConnectionUpsertInternalServerError) connectionUpsertRes() {}
 type ConnectionUpsertNoContent struct{}
 
 func (*ConnectionUpsertNoContent) connectionUpsertRes() {}
+
+type ConnectionUpsertNotFound GeneralError
+
+func (*ConnectionUpsertNotFound) connectionUpsertRes() {}
 
 // Ref: #/components/schemas/ConnectionUpsertRequest
 type ConnectionUpsertRequest struct {
@@ -767,6 +799,10 @@ type DiagramDeleteNoContent struct{}
 
 func (*DiagramDeleteNoContent) diagramDeleteRes() {}
 
+type DiagramDeleteNotFound GeneralError
+
+func (*DiagramDeleteNotFound) diagramDeleteRes() {}
+
 type DiagramDeleteTooManyRequests GeneralError
 
 func (*DiagramDeleteTooManyRequests) diagramDeleteRes() {}
@@ -918,6 +954,10 @@ type DiagramInfoInternalServerError GeneralError
 
 func (*DiagramInfoInternalServerError) diagramInfoRes() {}
 
+type DiagramInfoNotFound GeneralError
+
+func (*DiagramInfoNotFound) diagramInfoRes() {}
+
 // Ref: #/components/schemas/DiagramInfoResponse
 type DiagramInfoResponse struct {
 	DiagramInfo DiagramInfo `json:"diagramInfo"`
@@ -980,6 +1020,10 @@ type DiagramOnlineUsersInternalServerError GeneralError
 
 func (*DiagramOnlineUsersInternalServerError) diagramOnlineUsersRes() {}
 
+type DiagramOnlineUsersNotFound GeneralError
+
+func (*DiagramOnlineUsersNotFound) diagramOnlineUsersRes() {}
+
 // Ref: #/components/schemas/DiagramOnlineUsersResponse
 type DiagramOnlineUsersResponse struct {
 	OnlineUsers []OnlineUser `json:"onlineUsers"`
@@ -1040,6 +1084,10 @@ func (*DiagramSetTitleInternalServerError) diagramSetTitleRes() {}
 type DiagramSetTitleNoContent struct{}
 
 func (*DiagramSetTitleNoContent) diagramSetTitleRes() {}
+
+type DiagramSetTitleNotFound GeneralError
+
+func (*DiagramSetTitleNotFound) diagramSetTitleRes() {}
 
 // Ref: #/components/schemas/DiagramSetTitleRequest
 type DiagramSetTitleRequest struct {
@@ -1411,6 +1459,10 @@ type DiagramStatInternalServerError GeneralError
 
 func (*DiagramStatInternalServerError) diagramStatRes() {}
 
+type DiagramStatNotFound GeneralError
+
+func (*DiagramStatNotFound) diagramStatRes() {}
+
 // Ref: #/components/schemas/DiagramStatResponse
 type DiagramStatResponse struct {
 	WebsocketConnections int32            `json:"websocketConnections"`
@@ -1462,6 +1514,10 @@ func (*EmbedCreateForbidden) embedCreateRes() {}
 type EmbedCreateInternalServerError GeneralError
 
 func (*EmbedCreateInternalServerError) embedCreateRes() {}
+
+type EmbedCreateNotFound GeneralError
+
+func (*EmbedCreateNotFound) embedCreateRes() {}
 
 type EmbedCreateTooManyRequests GeneralError
 
@@ -1671,6 +1727,10 @@ func (*EmbedListForbidden) embedListRes() {}
 type EmbedListInternalServerError GeneralError
 
 func (*EmbedListInternalServerError) embedListRes() {}
+
+type EmbedListNotFound GeneralError
+
+func (*EmbedListNotFound) embedListRes() {}
 
 // Ref: #/components/schemas/EmbedListResponse
 type EmbedListResponse struct {
@@ -2528,6 +2588,10 @@ type ShapeBatchUpsertNoContent struct{}
 
 func (*ShapeBatchUpsertNoContent) shapeBatchUpsertRes() {}
 
+type ShapeBatchUpsertNotFound GeneralError
+
+func (*ShapeBatchUpsertNotFound) shapeBatchUpsertRes() {}
+
 // Ref: #/components/schemas/ShapeBatchUpsertRequest
 type ShapeBatchUpsertRequest struct {
 	Shapes []DiagramShape `json:"shapes"`
@@ -2564,6 +2628,10 @@ type ShapeDeleteNoContent struct{}
 
 func (*ShapeDeleteNoContent) shapeDeleteRes() {}
 
+type ShapeDeleteNotFound GeneralError
+
+func (*ShapeDeleteNotFound) shapeDeleteRes() {}
+
 type ShapeDeleteTooManyRequests GeneralError
 
 func (*ShapeDeleteTooManyRequests) shapeDeleteRes() {}
@@ -2588,6 +2656,10 @@ func (*ShapeUpsertInternalServerError) shapeUpsertRes() {}
 type ShapeUpsertNoContent struct{}
 
 func (*ShapeUpsertNoContent) shapeUpsertRes() {}
+
+type ShapeUpsertNotFound GeneralError
+
+func (*ShapeUpsertNotFound) shapeUpsertRes() {}
 
 // Ref: #/components/schemas/ShapeUpsertRequest
 type ShapeUpsertRequest struct {

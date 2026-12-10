@@ -43,6 +43,7 @@ type Querier interface {
 	DiagramList(ctx context.Context, userID string) ([]DiagramListRow, error)
 	DiagramSetTitle(ctx context.Context, iD string, title string) error
 	DiagramShapeBulkInsert(ctx context.Context, arg []DiagramShapeBulkInsertParams) (int64, error)
+	DiagramShapeCountInDiagram(ctx context.Context, diagramID string, column2 []string) (int32, error)
 	DiagramShapeDelete(ctx context.Context, iD string, diagramID string) error
 	DiagramShapeGet(ctx context.Context, iD string, diagramID string) (DiagramShape, error)
 	DiagramShapeImageCountExcluding(ctx context.Context, diagramID string, ids []string) (int32, error)
@@ -55,6 +56,7 @@ type Querier interface {
 	EmbedListByDiagram(ctx context.Context, diagramID string) ([]DiagramEmbed, error)
 	EmbedSoftDelete(ctx context.Context, id string) error
 	ImageBulkInsert(ctx context.Context, arg []ImageBulkInsertParams) (int64, error)
+	ImageCountInDiagram(ctx context.Context, diagramID string, column2 []string) (int32, error)
 	ImageCreate(ctx context.Context, arg ImageCreateParams) (Image, error)
 	ImageDeleteForDiagram(ctx context.Context, diagramID string) ([]ImageDeleteForDiagramRow, error)
 	ImageDeleteForShape(ctx context.Context, iD string, diagramID string) (ImageDeleteForShapeRow, error)

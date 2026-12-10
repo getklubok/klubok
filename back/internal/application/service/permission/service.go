@@ -33,7 +33,7 @@ func (s *Service) HasDiagramPermission(
 	record, err := s.querier.DiagramCollaboratorExist(ctx, diagramID.String(), userID.String())
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
+			return false, domain.ErrDiagramNotFound
 		}
 
 		return false, fmt.Errorf("check diagram collaborator: %w", err)

@@ -43,7 +43,6 @@ func TestImage_ImageUpload(t *testing.T) {
 				t.Helper()
 
 				return &Image{
-					diagramService:    infoDiagram(t, diagramID, domain.DiagramInfo{ID: diagramID}, nil),
 					permissionService: allowPermission(t, diagramID, true, nil),
 					imageService: uploadImage(t, diagramID, "photo.png", "png bytes", image.UploadResult{
 						ID:           "image-1",
@@ -88,27 +87,11 @@ func TestImage_ImageUpload(t *testing.T) {
 				t.Helper()
 
 				return &Image{
-					diagramService: infoDiagram(t, diagramID, domain.DiagramInfo{}, domain.ErrDiagramNotFound),
-					log:            zap.NewNop(),
+					permissionService: allowPermission(t, diagramID, false, domain.ErrDiagramNotFound),
+					log:               zap.NewNop(),
 				}
 			},
 			want: &oas.ImageUploadNotFound{},
-		},
-		{
-			name: "Diagram info error",
-			req: &oas.ImageUploadReq{
-				File: oasFile("photo.png", "png bytes"),
-			},
-			ctx: claimsContext,
-			handler: func(t *testing.T) *Image {
-				t.Helper()
-
-				return &Image{
-					diagramService: infoDiagram(t, diagramID, domain.DiagramInfo{}, errServiceFailed),
-					log:            zap.NewNop(),
-				}
-			},
-			want: &oas.ImageUploadInternalServerError{},
 		},
 		{
 			name: "Permission error",
@@ -120,7 +103,6 @@ func TestImage_ImageUpload(t *testing.T) {
 				t.Helper()
 
 				return &Image{
-					diagramService:    infoDiagram(t, diagramID, domain.DiagramInfo{ID: diagramID}, nil),
 					permissionService: allowPermission(t, diagramID, false, errServiceFailed),
 					log:               zap.NewNop(),
 				}
@@ -137,7 +119,6 @@ func TestImage_ImageUpload(t *testing.T) {
 				t.Helper()
 
 				return &Image{
-					diagramService:    infoDiagram(t, diagramID, domain.DiagramInfo{ID: diagramID}, nil),
 					permissionService: allowPermission(t, diagramID, false, nil),
 					log:               zap.NewNop(),
 				}
@@ -152,7 +133,6 @@ func TestImage_ImageUpload(t *testing.T) {
 				t.Helper()
 
 				return &Image{
-					diagramService:    infoDiagram(t, diagramID, domain.DiagramInfo{ID: diagramID}, nil),
 					permissionService: allowPermission(t, diagramID, true, nil),
 					log:               zap.NewNop(),
 				}
@@ -169,7 +149,6 @@ func TestImage_ImageUpload(t *testing.T) {
 				t.Helper()
 
 				return &Image{
-					diagramService:    infoDiagram(t, diagramID, domain.DiagramInfo{ID: diagramID}, nil),
 					permissionService: allowPermission(t, diagramID, true, nil),
 					imageService:      uploadImage(t, diagramID, "photo.png", "png bytes", image.UploadResult{}, image.ErrFileTooLarge),
 					log:               zap.NewNop(),
@@ -187,7 +166,6 @@ func TestImage_ImageUpload(t *testing.T) {
 				t.Helper()
 
 				return &Image{
-					diagramService:    infoDiagram(t, diagramID, domain.DiagramInfo{ID: diagramID}, nil),
 					permissionService: allowPermission(t, diagramID, true, nil),
 					imageService:      uploadImage(t, diagramID, "photo.png", "png bytes", image.UploadResult{}, image.ErrInvalidImage),
 					log:               zap.NewNop(),
@@ -205,7 +183,6 @@ func TestImage_ImageUpload(t *testing.T) {
 				t.Helper()
 
 				return &Image{
-					diagramService:    infoDiagram(t, diagramID, domain.DiagramInfo{ID: diagramID}, nil),
 					permissionService: allowPermission(t, diagramID, true, nil),
 					imageService:      uploadImage(t, diagramID, "photo.png", "png bytes", image.UploadResult{}, errServiceFailed),
 					log:               zap.NewNop(),
@@ -329,6 +306,20 @@ func TestImage_ImageGet(t *testing.T) {
 				}
 			},
 			want: &oas.ImageGetForbidden{},
+		},
+		{
+			name:   "Diagram not found",
+			params: oas.ImageGetParams{DiagramId: oas.Ulid(diagramID), ImageId: oas.Ulid(imageID), Variant: oas.ImageVariantEnumFull},
+			ctx:    claimsContext,
+			handler: func(t *testing.T) *Image {
+				t.Helper()
+
+				return &Image{
+					permissionService: allowPermission(t, diagramID, false, domain.ErrDiagramNotFound),
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.ImageGetNotFound{},
 		},
 		{
 			name:   "Image not found",
@@ -541,20 +532,6 @@ func fileFixture(mime, content string) image.File {
 		Mime:         mime,
 		OriginalName: "scheme.png",
 	}
-}
-
-func infoDiagram(
-	t *testing.T,
-	diagramID domain.DiagramID,
-	info domain.DiagramInfo,
-	err error,
-) *mocks.DiagramServiceMock {
-	t.Helper()
-
-	svc := mocks.NewDiagramServiceMock(t)
-	svc.EXPECT().Info(mock.Anything, diagramID).Return(info, err)
-
-	return svc
 }
 
 func allowPermission(

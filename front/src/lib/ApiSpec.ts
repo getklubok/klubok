@@ -816,6 +816,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `400` `GeneralError`
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */
@@ -844,6 +845,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `200` `DiagramInfoResponse` A successful response.
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */
@@ -867,6 +869,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `204` `void` A successful response.
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */
@@ -889,6 +892,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `200` `DiagramStatResponse` A successful response.
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */
@@ -912,6 +916,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `200` `DiagramOnlineUsersResponse` A successful response.
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */
@@ -959,6 +964,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `200` `CollaboratorListResponse` A successful response.
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */
@@ -1013,6 +1019,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `204` `void` A successful response.
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */
@@ -1040,6 +1047,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `400` `GeneralError`
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */
@@ -1069,6 +1077,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `400` `GeneralError`
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */
@@ -1097,6 +1106,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `204` `void` A successful response.
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */
@@ -1191,6 +1201,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `400` `GeneralError`
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */
@@ -1220,6 +1231,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `400` `GeneralError`
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */
@@ -1248,6 +1260,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `204` `void` A successful response.
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */
@@ -1275,6 +1288,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `200` `CommentListResponse` A successful response.
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */
@@ -1303,6 +1317,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `400` `GeneralError`
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */
@@ -1333,6 +1348,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `204` `void` A successful response.
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */
@@ -1363,6 +1379,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `400` `GeneralError`
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */
@@ -1386,6 +1403,7 @@ export class ApiSpec<SecurityDataType extends unknown> {
      * @response `200` `EmbedListResponse` A successful response.
      * @response `401` `GeneralError`
      * @response `403` `GeneralError`
+     * @response `404` `GeneralError`
      * @response `429` `GeneralError`
      * @response `500` `GeneralError`
      */

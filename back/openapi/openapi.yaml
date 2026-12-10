@@ -191,6 +191,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":
@@ -216,6 +218,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":
@@ -235,6 +239,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":
@@ -260,6 +266,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":
@@ -285,6 +293,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":
@@ -338,6 +348,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":
@@ -398,6 +410,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":
@@ -428,6 +442,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":
@@ -457,6 +473,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":
@@ -480,6 +498,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":
@@ -584,6 +604,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":
@@ -613,6 +635,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":
@@ -646,6 +670,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":
@@ -674,6 +700,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":
@@ -707,6 +735,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":
@@ -736,6 +766,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":
@@ -1176,6 +1208,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":
@@ -1199,6 +1233,8 @@ paths:
           $ref: "#/components/responses/StatusUnauthorized"
         "403":
           $ref: "#/components/responses/StatusForbidden"
+        "404":
+          $ref: "#/components/responses/StatusNotFound"
         "429":
           $ref: "#/components/responses/StatusTooManyRequests"
         "500":

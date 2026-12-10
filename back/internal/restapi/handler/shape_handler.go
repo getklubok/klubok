@@ -62,6 +62,12 @@ func (h *Shape) ShapeUpsert(
 		domain.DiagramCollaboratorPermissionEdit,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.ShapeUpsertNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
@@ -73,6 +79,10 @@ func (h *Shape) ShapeUpsert(
 	}
 
 	req.Shape.Txt = h.sanitizer.Sanitize(req.Shape.Txt)
+	if req.Shape.Txt == "" {
+		log.Warn("Shape text is empty")
+		return &oas.ShapeUpsertBadRequest{}, nil
+	}
 
 	shape, err := diagramShapeToDomain(req.Shape)
 	if err != nil {
@@ -91,8 +101,10 @@ func (h *Shape) ShapeUpsert(
 
 	err = h.diagramService.ShapeUpsert(ctx, claims.UserID, diagramID, shape)
 	if err != nil {
-		if errors.Is(err, diagram.ErrImageLimitExceeded) {
-			log.Warn("Diagram image shapes limit exceeded")
+		if errors.Is(err, diagram.ErrImageLimitExceeded) || errors.Is(err, diagram.ErrImageNotInDiagram) {
+			log.Warn("Invalid shape image",
+				zap.Error(err),
+			)
 			return &oas.ShapeUpsertBadRequest{}, nil
 		}
 
@@ -133,6 +145,12 @@ func (h *Shape) ShapeBatchUpsert(
 		domain.DiagramCollaboratorPermissionEdit,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.ShapeBatchUpsertNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
@@ -146,6 +164,10 @@ func (h *Shape) ShapeBatchUpsert(
 	// Sanitize shapes text
 	for i := range req.Shapes {
 		req.Shapes[i].Txt = h.sanitizer.Sanitize(req.Shapes[i].Txt)
+		if req.Shapes[i].Txt == "" {
+			log.Warn("Shape text is empty")
+			return &oas.ShapeBatchUpsertBadRequest{}, nil
+		}
 	}
 
 	shapes := diagramShapesToDomain(req.Shapes)
@@ -161,8 +183,10 @@ func (h *Shape) ShapeBatchUpsert(
 
 	err = h.diagramService.ShapeBatchUpsert(ctx, claims.UserID, diagramID, shapes)
 	if err != nil {
-		if errors.Is(err, diagram.ErrImageLimitExceeded) {
-			log.Warn("Diagram image shapes limit exceeded")
+		if errors.Is(err, diagram.ErrImageLimitExceeded) || errors.Is(err, diagram.ErrImageNotInDiagram) {
+			log.Warn("Invalid shape image",
+				zap.Error(err),
+			)
 			return &oas.ShapeBatchUpsertBadRequest{}, nil
 		}
 
@@ -199,6 +223,12 @@ func (h *Shape) ShapeDelete(ctx context.Context, params oas.ShapeDeleteParams) (
 		domain.DiagramCollaboratorPermissionEdit,
 	})
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.ShapeDeleteNotFound{}, nil
+		}
+
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)

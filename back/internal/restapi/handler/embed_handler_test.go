@@ -99,6 +99,29 @@ func TestEmbed_EmbedCreate(t *testing.T) {
 			},
 			want: &oas.EmbedCreateForbidden{},
 		},
+		{
+			name:   "Diagram not found",
+			params: oas.EmbedCreateParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Embed {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Embed{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.EmbedCreateNotFound{},
+		},
 	}
 
 	for _, tt := range tests {
@@ -241,6 +264,29 @@ func TestEmbed_EmbedList(t *testing.T) {
 				}
 			},
 			want: &oas.EmbedListForbidden{},
+		},
+		{
+			name:   "Diagram not found",
+			params: oas.EmbedListParams{DiagramId: "diag-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Embed {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Embed{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.EmbedListNotFound{},
 		},
 	}
 
@@ -389,6 +435,29 @@ func TestEmbed_EmbedGet(t *testing.T) {
 			want: &oas.EmbedGetForbidden{},
 		},
 		{
+			name:   "Diagram not found",
+			params: oas.EmbedGetParams{DiagramId: "diag-1", EmbedId: "embed-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Embed {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Embed{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.EmbedGetNotFound{},
+		},
+		{
 			name:   "Not found",
 			params: oas.EmbedGetParams{DiagramId: "diag-1", EmbedId: "embed-not-found"},
 			ctx: func() context.Context {
@@ -498,6 +567,29 @@ func TestEmbed_EmbedDelete(t *testing.T) {
 				}
 			},
 			want: &oas.EmbedDeleteForbidden{},
+		},
+		{
+			name:   "Diagram not found",
+			params: oas.EmbedDeleteParams{DiagramId: "diag-1", EmbedId: "embed-1"},
+			ctx: func() context.Context {
+				return domain.Claims{UserID: "user-1", SessionID: "sess-1"}.Context(context.Background())
+			},
+			handler: func(t *testing.T) *Embed {
+				t.Helper()
+
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+					}).
+					Return(false, domain.ErrDiagramNotFound)
+
+				return &Embed{
+					permissionService: permSvc,
+					log:               zap.NewNop(),
+				}
+			},
+			want: &oas.EmbedDeleteNotFound{},
 		},
 	}
 
