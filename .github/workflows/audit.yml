@@ -177,6 +177,10 @@ jobs:
         run: bun run check
         working-directory: ./front
 
+      - name: Run tester
+        run: bun run test
+        working-directory: ./front
+
       - name: Run build
         run: bun run build
         working-directory: ./front
