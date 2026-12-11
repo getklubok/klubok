@@ -23,6 +23,10 @@ clean-mocks:
 mocks: clean-mocks tool-mockery
 	@export PATH="$(shell pwd)/bin:$(PATH)"; mockery --log-level=warn --config=.mockery.yaml
 
+.PHONY: mocks-check
+mocks-check: mocks
+	@git diff --exit-code || { echo "❌ Mock files are not up to date! Run 'make mocks' and commit the changes."; git diff --name-only; exit 1; }
+
 .PHONY: openapi-server
 openapi-server: tool-openapi
 	@export PATH="$(shell pwd)/bin:$(PATH)"; ogen \

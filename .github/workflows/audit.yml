@@ -73,15 +73,7 @@ jobs:
         working-directory: ./back
 
       - name: Run mocks check
-        run: |
-          make mocks
-          git diff --exit-code || {
-            echo "❌ Mock files are not up to date!"
-            echo "Please run 'make mocks' locally and commit the changes."
-            echo "Differences found:"
-            git diff --name-only
-            exit 1
-          }
+        run: make mocks-check
         working-directory: ./back
 
       - name: Run linter - golangci-lint
@@ -100,7 +92,7 @@ jobs:
         working-directory: ./back
 
       - name: Run test
-        run: go test -race -failfast -count 1 ./...
+        run: make test
         working-directory: ./back
 
       # Контейнер postgres поднимает сам testcontainers; на раннере
@@ -170,15 +162,11 @@ jobs:
         working-directory: ./front
 
       - name: Run linter
-        run: bun run lint
-        working-directory: ./front
-
-      - name: Run checker
-        run: bun run check
+        run: make lint
         working-directory: ./front
 
       - name: Run tester
-        run: bun run test
+        run: make test
         working-directory: ./front
 
       - name: Run build
