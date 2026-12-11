@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"io"
 	"mime/multipart"
@@ -118,22 +119,24 @@ func setTestEnv(pg *integrationtest.Postgres) {
 	testWSPort = port
 
 	envs := map[string]string{
-		"ENVIRONMENT":                  "local",
-		"LOG_LEVEL":                    "error",
-		"APP_BASE_URL":                 "http://localhost",
-		"HTTP_PORT":                    "0",
-		"HTTP_CORS_ENABLED":            "false",
-		"HTTP_CORS_ALLOW_ORIGINS":      "http://localhost:5173",
-		"HTTP_CORS_ALLOW_CREDENTIALS":  "false",
-		"COOKIE_NAME":                  "KLUBOK_SID",
-		"COOKIE_EXPIRES_DAYS":          "365",
-		"COOKIE_SECURE":                "false",
-		"COOKIE_DOMAIN":                "",
-		"WEBSOCKET_PORT":               strconv.Itoa(testWSPort),
-		"STORAGE_PROVIDER":             "local",
-		"STORAGE_LOCAL_PATH":           storageDir,
-		"IMAGE_MAX_FILE_SIZE":          "2097152",
-		"IMAGE_MAX_PIXELS":             "12000000",
+		"ENVIRONMENT":                 "local",
+		"LOG_LEVEL":                   "error",
+		"APP_BASE_URL":                "http://localhost",
+		"HTTP_PORT":                   "0",
+		"HTTP_CORS_ENABLED":           "false",
+		"HTTP_CORS_ALLOW_ORIGINS":     "http://localhost:5173",
+		"HTTP_CORS_ALLOW_CREDENTIALS": "false",
+		"COOKIE_NAME":                 "KLUBOK_SID",
+		"COOKIE_EXPIRES_DAYS":         "365",
+		"COOKIE_SECURE":               "false",
+		"COOKIE_DOMAIN":               "",
+		"WEBSOCKET_PORT":              strconv.Itoa(testWSPort),
+		"STORAGE_PROVIDER":            "local",
+		"STORAGE_LOCAL_PATH":          storageDir,
+		"IMAGE_MAX_FILE_SIZE":         "2097152",
+		// Низкий лимит пикселей: изображение 400x400 (160k) должно отклоняться,
+		// текущие тестовые картинки 4x4 и 2049x4 проходят.
+		"IMAGE_MAX_PIXELS":             "100000",
 		"IMAGE_PREVIEW_MAX_SIDE_PX":    "250",
 		"IMAGE_FULLSCREEN_MAX_SIDE_PX": "2048",
 		// Низкий лимит image-шейпов: сценарий TestIntegration_DiagramImageShapeLimit
@@ -374,8 +377,9 @@ func (c *e2eClient) uploadImage(path string, pngBytes []byte) (*http.Response, i
 
 	resp, data := c.do(req)
 
+	// Тело нужно только при успехе: у 4xx бывает не JSON, а служебный ответ.
 	var into imageUploadResponse
-	if len(data) > 0 {
+	if resp.StatusCode == http.StatusOK && len(data) > 0 {
 		require.NoError(c.t, json.Unmarshal(data, &into), "decode upload response")
 	}
 
@@ -459,6 +463,35 @@ func testPNG(t *testing.T) []byte {
 			img.Set(x, y, color.RGBA{R: uint8(x * 60), G: 100, B: 200, A: 255})
 		}
 	}
+
+	var buf bytes.Buffer
+	require.NoError(t, png.Encode(&buf, img))
+
+	return buf.Bytes()
+}
+
+// testJPEG генерирует настоящее JPEG-изображение.
+func testJPEG(t *testing.T) []byte {
+	t.Helper()
+
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	for x := range 4 {
+		for y := range 4 {
+			img.Set(x, y, color.RGBA{R: 200, G: uint8(y * 60), B: 100, A: 255})
+		}
+	}
+
+	var buf bytes.Buffer
+	require.NoError(t, jpeg.Encode(&buf, img, nil))
+
+	return buf.Bytes()
+}
+
+// pngOfSize генерирует PNG заданного размера: проверки лимита пикселей.
+func pngOfSize(t *testing.T, width, height int) []byte {
+	t.Helper()
+
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
 
 	var buf bytes.Buffer
 	require.NoError(t, png.Encode(&buf, img))
@@ -618,6 +651,7 @@ type shapeJSON struct {
 	Txt string  `json:"txt"`
 	O   string  `json:"o"`
 	Img string  `json:"img"`
+	Pv  string  `json:"pv"`
 }
 
 type shapeUpsertRequest struct {
@@ -644,6 +678,7 @@ type connectionBatchUpsertRequest struct {
 type shapeCommentStatJSON struct {
 	ShapeID      string `json:"shapeId"`
 	CommentCount int32  `json:"commentCount"`
+	UnreadCount  int32  `json:"unreadCount"`
 }
 
 type diagramInfoResponse struct {
@@ -676,6 +711,10 @@ type commentListResponse struct {
 	Comments []commentJSON `json:"comments"`
 }
 
+type commentMarkReadRequest struct {
+	LastCommentID string `json:"lastCommentId"`
+}
+
 type collaboratorUpsertRequest struct {
 	UserNameOrEmail string `json:"userNameOrEmail"`
 	Permission      string `json:"permission"`
@@ -699,6 +738,9 @@ type imageUploadResponse struct {
 	ID           string `json:"id"`
 	OriginalName string `json:"originalName"`
 	Mime         string `json:"mime"`
+	Width        int32  `json:"width"`
+	Height       int32  `json:"height"`
+	Pv           string `json:"pv"`
 }
 
 type embedResponse struct {
@@ -727,7 +769,15 @@ type embedListResponse struct {
 }
 
 type diagramStatResponse struct {
-	WebsocketConnections int32 `json:"websocketConnections"`
+	WebsocketConnections int32                `json:"websocketConnections"`
+	CursorPositions      []cursorPositionJSON `json:"cursorPositions"`
+}
+
+type cursorPositionJSON struct {
+	UserID   string  `json:"userId"`
+	Username string  `json:"username"`
+	X        float64 `json:"x"`
+	Y        float64 `json:"y"`
 }
 
 type onlineUserJSON struct {
@@ -930,6 +980,241 @@ func TestIntegration_EmailAuth(t *testing.T) {
 	})
 }
 
+// Непрочитанные комментарии: статистика считается на пользователя, автор своих
+// комментариев не видит непрочитанными, отметка о прочтении идемпотентна.
+func TestIntegration_CommentReads(t *testing.T) {
+	truncateAllTest(t)
+
+	owner := newClient(t)
+	owner.createFakeUser()
+
+	editor := newClient(t)
+	editorUser := editor.createFakeUser()
+
+	stranger := newClient(t)
+	stranger.createFakeUser()
+
+	diagramID := owner.createDiagram("comment reads")
+
+	resp, data := owner.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/collaborators",
+		collaboratorUpsertRequest{UserNameOrEmail: editorUser.Username, Permission: "VIEW"}, nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+
+	shape := testShape(domain.NewID(), "S", "commented")
+	resp, data = owner.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/shapes",
+		shapeUpsertRequest{Shape: shape}, nil)
+	require.Equal(t, http.StatusNoContent, resp.StatusCode, "%s", data)
+
+	var commentID string
+
+	t.Run("owner comments the shape", func(t *testing.T) {
+		var got commentCreateResponse
+		resp, data := owner.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/comments/"+shape.ID,
+			commentCreateRequest{Text: "hello"}, &got)
+		require.Equal(t, http.StatusCreated, resp.StatusCode, "%s", data)
+
+		commentID = got.Comment.ID
+		require.NotEmpty(t, commentID)
+	})
+
+	readStat := func(t *testing.T, c *e2eClient) shapeCommentStatJSON {
+		t.Helper()
+
+		var info diagramInfoResponse
+		resp, data := c.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID, nil, &info)
+		require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+		require.Len(t, info.DiagramInfo.ShapeCommentStats, 1)
+
+		return info.DiagramInfo.ShapeCommentStats[0]
+	}
+
+	t.Run("editor sees the comment as unread, author does not", func(t *testing.T) {
+		editorStat := readStat(t, editor)
+		assert.Equal(t, int32(1), editorStat.CommentCount)
+		assert.Equal(t, int32(1), editorStat.UnreadCount)
+
+		ownerStat := readStat(t, owner)
+		assert.Equal(t, int32(1), ownerStat.CommentCount)
+		assert.Zero(t, ownerStat.UnreadCount)
+	})
+
+	t.Run("mark read resets unread count and is idempotent", func(t *testing.T) {
+		for range 2 {
+			resp, data := editor.jsonDo(http.MethodPut,
+				"/api/diagrams/"+diagramID+"/comments/"+shape.ID+"/read",
+				commentMarkReadRequest{LastCommentID: commentID}, nil)
+			require.Equal(t, http.StatusNoContent, resp.StatusCode, "%s", data)
+		}
+
+		editorStat := readStat(t, editor)
+		assert.Equal(t, int32(1), editorStat.CommentCount)
+		assert.Zero(t, editorStat.UnreadCount)
+	})
+
+	t.Run("stranger gets not found, anonymous gets unauthorized", func(t *testing.T) {
+		resp, _ := stranger.jsonDo(http.MethodPut,
+			"/api/diagrams/"+diagramID+"/comments/"+shape.ID+"/read",
+			commentMarkReadRequest{LastCommentID: commentID}, nil)
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+
+		anon := newClient(t)
+		resp, _ = anon.jsonDo(http.MethodPut,
+			"/api/diagrams/"+diagramID+"/comments/"+shape.ID+"/read",
+			commentMarkReadRequest{LastCommentID: commentID}, nil)
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+	})
+}
+
+// Аватарки пользователя: загрузка PNG сжимается в JPEG 100x100, отдаётся
+// только авторизованным, замена и удаление работают, лимиты размера действуют.
+func TestIntegration_Avatar(t *testing.T) {
+	truncateAllTest(t)
+
+	c := newClient(t)
+	me := c.createFakeUser()
+
+	avatarURL := "/api/users/" + me.ID + "/avatar"
+
+	getAvatar := func(t *testing.T) (*http.Response, []byte) {
+		t.Helper()
+
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, c.baseURL+avatarURL, nil)
+		require.NoError(t, err)
+
+		return c.do(req)
+	}
+
+	t.Run("anonymous gets unauthorized", func(t *testing.T) {
+		anon := newClient(t)
+
+		resp, _ := anon.jsonDo(http.MethodGet, avatarURL, nil, nil)
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+		resp, _ = anon.uploadImage("/api/users/me/avatar", testPNG(t))
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+	})
+
+	t.Run("sets png and serves jpeg 100x100", func(t *testing.T) {
+		resp, _ := c.uploadImage("/api/users/me/avatar", testPNG(t))
+		require.Equal(t, http.StatusNoContent, resp.StatusCode)
+
+		resp, data := getAvatar(t)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, "image/jpeg", resp.Header.Get("Content-Type"))
+		assert.Contains(t, resp.Header.Get("Cache-Control"), "private")
+
+		cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+		require.NoError(t, err)
+		assert.Equal(t, "jpeg", format)
+		assert.Equal(t, 100, cfg.Width)
+		assert.Equal(t, 100, cfg.Height)
+	})
+
+	t.Run("replaces avatar", func(t *testing.T) {
+		resp, _ := c.uploadImage("/api/users/me/avatar", pngOfSize(t, 8, 8))
+		require.Equal(t, http.StatusNoContent, resp.StatusCode)
+
+		resp, data := getAvatar(t)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.NotEmpty(t, data)
+	})
+
+	t.Run("rejects invalid file", func(t *testing.T) {
+		resp, _ := c.uploadImage("/api/users/me/avatar", []byte("definitely not an image"))
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	})
+
+	t.Run("rejects oversized file", func(t *testing.T) {
+		resp, _ := c.uploadImage("/api/users/me/avatar", bytes.Repeat([]byte{0x50}, imageMaxFileSizeBytes+1024))
+		assert.Equal(t, http.StatusRequestEntityTooLarge, resp.StatusCode)
+	})
+
+	t.Run("deletes avatar", func(t *testing.T) {
+		resp, _ := c.jsonDo(http.MethodDelete, "/api/users/me/avatar", nil, nil)
+		require.Equal(t, http.StatusNoContent, resp.StatusCode)
+
+		resp, _ = getAvatar(t)
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+	})
+}
+
+// Реальный санитайзер (bluemonday UGC): скрипты вырезаются из заголовка,
+// текста шейпа и комментария, а ввод, от которого ничего не осталось, — 400.
+func TestIntegration_TextSanitization(t *testing.T) {
+	truncateAllTest(t)
+
+	c := newClient(t)
+	c.createFakeUser()
+
+	t.Run("diagram title keeps text without script", func(t *testing.T) {
+		var got diagramResponse
+		resp, data := c.jsonDo(http.MethodPost, "/api/diagrams",
+			diagramCreateRequest{Title: "hello<script>alert(1)</script>world"}, &got)
+		require.Equal(t, http.StatusCreated, resp.StatusCode, "%s", data)
+
+		assert.NotContains(t, got.Diagram.Title, "<script>")
+		assert.NotContains(t, got.Diagram.Title, "alert")
+		assert.Contains(t, got.Diagram.Title, "hello")
+		assert.Contains(t, got.Diagram.Title, "world")
+	})
+
+	diagramID := c.createDiagram("sanitize")
+
+	t.Run("shape and comment keep text without script", func(t *testing.T) {
+		shape := testShape(domain.NewID(), "S", "pre<script>alert(1)</script>post")
+
+		resp, data := c.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/shapes",
+			shapeUpsertRequest{Shape: shape}, nil)
+		require.Equal(t, http.StatusNoContent, resp.StatusCode, "%s", data)
+
+		var info diagramInfoResponse
+		resp, _ = c.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID, nil, &info)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Len(t, info.DiagramInfo.Shapes, 1)
+		assert.NotContains(t, info.DiagramInfo.Shapes[0].Txt, "<script>")
+		assert.Contains(t, info.DiagramInfo.Shapes[0].Txt, "pre")
+		assert.Contains(t, info.DiagramInfo.Shapes[0].Txt, "post")
+
+		var comment commentCreateResponse
+		resp, data = c.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/comments/"+shape.ID,
+			commentCreateRequest{Text: "x<script>alert(1)</script>y"}, &comment)
+		require.Equal(t, http.StatusCreated, resp.StatusCode, "%s", data)
+		assert.NotContains(t, comment.Comment.Text, "<script>")
+		assert.Contains(t, comment.Comment.Text, "x")
+		assert.Contains(t, comment.Comment.Text, "y")
+	})
+
+	t.Run("script-only input is rejected", func(t *testing.T) {
+		const scriptOnly = "<script>alert(1)</script>"
+
+		resp, _ := c.jsonDo(http.MethodPost, "/api/diagrams", diagramCreateRequest{Title: scriptOnly}, nil)
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+		shape := testShape(domain.NewID(), "S", scriptOnly)
+		resp, _ = c.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/shapes",
+			shapeUpsertRequest{Shape: shape}, nil)
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+		resp, _ = c.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/comments/"+shape.ID,
+			commentCreateRequest{Text: scriptOnly}, nil)
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	})
+}
+
+// Лимит запросов ключуется по X-Real-IP: один клиент за минуту получает 100
+// ответов, 101-й — 429.
+func TestIntegration_RateLimit(t *testing.T) {
+	c := newClient(t)
+
+	for range 100 {
+		resp, data := c.jsonDo(http.MethodGet, "/api/features", nil, nil)
+		require.NotEqual(t, http.StatusTooManyRequests, resp.StatusCode, "%s", data)
+	}
+
+	resp, data := c.jsonDo(http.MethodGet, "/api/features", nil, nil)
+	assert.Equal(t, http.StatusTooManyRequests, resp.StatusCode, "%s", data)
+}
+
 func TestIntegration_DiagramLifecycle(t *testing.T) {
 	truncateAllTest(t)
 
@@ -1012,9 +1297,24 @@ func TestIntegration_DiagramSharing(t *testing.T) {
 	stranger := newClient(t)
 	strangerUser := stranger.createFakeUser()
 
+	intruder := newClient(t)
+	intruderUser := intruder.createFakeUser()
+
 	diagramID := owner.createDiagram("shared")
 
+	// Картинка владельца нужна VIEW-коллаборатору для чтения full-варианта.
+	_, sharedImage := owner.uploadImage("/api/diagrams/"+diagramID+"/images", testPNG(t))
+	require.NotEmpty(t, sharedImage.ID)
+
+	// Шейп в чужой диаграмме: комментарий и связь на него из shared — 400.
+	foreignDiagramID := owner.createDiagram("foreign")
+	foreignShape := testShape(domain.NewID(), "S", "foreign")
+	resp, data := owner.jsonDo(http.MethodPost, "/api/diagrams/"+foreignDiagramID+"/shapes",
+		shapeUpsertRequest{Shape: foreignShape}, nil)
+	require.Equal(t, http.StatusNoContent, resp.StatusCode, "%s", data)
+
 	var strangerCollaboratorID string
+	var viewShape shapeJSON
 
 	tests := []struct {
 		name string
@@ -1032,6 +1332,17 @@ func TestIntegration_DiagramSharing(t *testing.T) {
 				assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 
 				resp, _ = anon.jsonDo(http.MethodDelete, "/api/diagrams/"+diagramID, nil, nil)
+				assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+				resp, _ = anon.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/comments/"+foreignShape.ID,
+					commentCreateRequest{Text: "no session"}, nil)
+				assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+				resp, _ = anon.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/connections",
+					connectionUpsertRequest{Connection: connectionJSON{FID: foreignShape.ID, TID: foreignShape.ID}}, nil)
+				assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+				resp, _ = anon.uploadImage("/api/diagrams/"+diagramID+"/images", testPNG(t))
 				assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 			},
 		},
@@ -1064,6 +1375,17 @@ func TestIntegration_DiagramSharing(t *testing.T) {
 
 				resp, _ = stranger.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/embeds", nil, nil)
 				assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+
+				resp, _ = stranger.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/comments/"+foreignShape.ID,
+					commentCreateRequest{Text: "intruder"}, nil)
+				assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+
+				resp, _ = stranger.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/connections",
+					connectionUpsertRequest{Connection: connectionJSON{FID: foreignShape.ID, TID: foreignShape.ID}}, nil)
+				assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+
+				resp, _ = stranger.uploadImage("/api/diagrams/"+diagramID+"/images", testPNG(t))
+				assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 			},
 		},
 		{
@@ -1075,6 +1397,16 @@ func TestIntegration_DiagramSharing(t *testing.T) {
 
 				resp, _ = owner.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/collaborators",
 					collaboratorUpsertRequest{UserNameOrEmail: strangerUser.Username, Permission: "OWNER"}, nil)
+				assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+
+				// Добавление по email запрещено: ищем только по нику.
+				resp, _ = owner.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/collaborators",
+					collaboratorUpsertRequest{UserNameOrEmail: "someone@example.com", Permission: "VIEW"}, nil)
+				assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+
+				// Владелец не может удалить себя по своему userID.
+				resp, _ = owner.jsonDo(http.MethodDelete,
+					"/api/diagrams/"+diagramID+"/collaborators/"+ownerUser.ID, nil, nil)
 				assert.Equal(t, http.StatusForbidden, resp.StatusCode)
 			},
 		},
@@ -1099,6 +1431,35 @@ func TestIntegration_DiagramSharing(t *testing.T) {
 				resp, _ = stranger.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/shapes",
 					shapeUpsertRequest{Shape: testShape(domain.NewID(), "S", "no-edit")}, nil)
 				assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+
+				// VIEW комментирует и читает, но не грузит изображения и не создаёт связи.
+				viewShape = testShape(domain.NewID(), "B", "viewer shape")
+				resp, data = owner.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/shapes",
+					shapeUpsertRequest{Shape: viewShape}, nil)
+				require.Equal(t, http.StatusNoContent, resp.StatusCode, "%s", data)
+
+				resp, data = stranger.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/comments/"+viewShape.ID,
+					commentCreateRequest{Text: "view comment"}, nil)
+				require.Equal(t, http.StatusCreated, resp.StatusCode, "%s", data)
+
+				var comments commentListResponse
+				resp, _ = stranger.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID+"/comments/"+viewShape.ID, nil, &comments)
+				assert.Equal(t, http.StatusOK, resp.StatusCode)
+				assert.Len(t, comments.Comments, 1)
+
+				resp, _ = stranger.uploadImage("/api/diagrams/"+diagramID+"/images", testPNG(t))
+				assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+
+				req, err := http.NewRequestWithContext(context.Background(), http.MethodGet,
+					stranger.baseURL+"/api/diagrams/"+diagramID+"/images/"+sharedImage.ID+"/full", nil)
+				require.NoError(t, err)
+
+				resp, _ = stranger.do(req)
+				assert.Equal(t, http.StatusOK, resp.StatusCode)
+
+				resp, _ = stranger.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/connections",
+					connectionUpsertRequest{Connection: connectionJSON{FID: viewShape.ID, TID: viewShape.ID}}, nil)
+				assert.Equal(t, http.StatusForbidden, resp.StatusCode)
 			},
 		},
 		{
@@ -1118,8 +1479,27 @@ func TestIntegration_DiagramSharing(t *testing.T) {
 				resp, _ = stranger.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID, nil, &info)
 				require.Equal(t, http.StatusOK, resp.StatusCode)
 				assert.Equal(t, "EDIT", info.DiagramInfo.Permission)
-				require.Len(t, info.DiagramInfo.Shapes, 1)
-				assert.Equal(t, editorShape.ID, info.DiagramInfo.Shapes[0].ID)
+				require.Len(t, info.DiagramInfo.Shapes, 2)
+				assert.Contains(t, []string{info.DiagramInfo.Shapes[0].ID, info.DiagramInfo.Shapes[1].ID}, editorShape.ID)
+
+				// EDIT грузит изображения.
+				resp, uploaded := stranger.uploadImage("/api/diagrams/"+diagramID+"/images", testPNG(t))
+				assert.Equal(t, http.StatusOK, resp.StatusCode)
+				assert.NotEmpty(t, uploaded.ID)
+
+				// Добавлять коллабораторов может только владелец.
+				resp, _ = stranger.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/collaborators",
+					collaboratorUpsertRequest{UserNameOrEmail: intruderUser.Username, Permission: "VIEW"}, nil)
+				assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+
+				// Ссылки на сущности чужой диаграммы — 400.
+				resp, _ = stranger.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/comments/"+foreignShape.ID,
+					commentCreateRequest{Text: "foreign shape"}, nil)
+				assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+				resp, _ = stranger.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/connections",
+					connectionUpsertRequest{Connection: connectionJSON{FID: editorShape.ID, TID: foreignShape.ID}}, nil)
+				assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
 				resp, _ = stranger.jsonDo(http.MethodDelete, "/api/diagrams/"+diagramID, nil, nil)
 				assert.Equal(t, http.StatusForbidden, resp.StatusCode)
@@ -1330,6 +1710,9 @@ func TestIntegration_ImagePipeline(t *testing.T) {
 		assert.NotEmpty(t, got.ID)
 		assert.Equal(t, "test.png", got.OriginalName)
 		assert.Equal(t, "image/png", got.Mime)
+		assert.Equal(t, int32(4), got.Width)
+		assert.Equal(t, int32(4), got.Height)
+		assert.True(t, strings.HasPrefix(got.Pv, "data:image/jpeg;base64,"), "preview must be a jpeg data URL")
 
 		uploadedID = got.ID
 
@@ -1350,7 +1733,28 @@ func TestIntegration_ImagePipeline(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Equal(t, "image/png", resp.Header.Get("Content-Type"))
+		assert.Contains(t, resp.Header.Get("Content-Disposition"), "attachment")
 		assert.Equal(t, pngBytes, data)
+	})
+
+	t.Run("uploads jpeg", func(t *testing.T) {
+		jpegBytes := testJPEG(t)
+
+		resp, got := c.uploadImage("/api/diagrams/"+diagramID+"/images", jpegBytes)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, "image/jpeg", got.Mime)
+		assert.Equal(t, int32(4), got.Width)
+		assert.Equal(t, int32(4), got.Height)
+
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet,
+			testSrv.URL+"/api/diagrams/"+diagramID+"/images/"+got.ID+"/download", nil)
+		require.NoError(t, err)
+
+		resp, data := c.do(req)
+
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Equal(t, "image/jpeg", resp.Header.Get("Content-Type"))
+		assert.Equal(t, jpegBytes, data)
 	})
 
 	t.Run("full variant is downscaled for large images", func(t *testing.T) {
@@ -1378,11 +1782,76 @@ func TestIntegration_ImagePipeline(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Equal(t, "image/png", resp.Header.Get("Content-Type"))
+		assert.Contains(t, resp.Header.Get("Content-Disposition"), "inline")
 		assert.NotEqual(t, big, full)
 
 		cfg, _, err := image.DecodeConfig(bytes.NewReader(full))
 		require.NoError(t, err)
 		assert.Equal(t, fullscreenMaxSidePx, cfg.Width)
+	})
+
+	t.Run("image shape carries preview", func(t *testing.T) {
+		require.NotEmpty(t, uploadedID)
+
+		imageShape := testShape(domain.NewID(), "I", "picture")
+		imageShape.Img = uploadedID
+
+		resp, _ := c.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/shapes",
+			shapeUpsertRequest{Shape: imageShape}, nil)
+		require.Equal(t, http.StatusNoContent, resp.StatusCode)
+
+		var info diagramInfoResponse
+		resp, _ = c.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID, nil, &info)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		var found *shapeJSON
+		for i := range info.DiagramInfo.Shapes {
+			if info.DiagramInfo.Shapes[i].ID == imageShape.ID {
+				found = &info.DiagramInfo.Shapes[i]
+			}
+		}
+		require.NotNil(t, found)
+		assert.NotEmpty(t, found.Pv)
+	})
+
+	t.Run("rejects image above pixel limit", func(t *testing.T) {
+		resp, _ := c.uploadImage("/api/diagrams/"+diagramID+"/images", pngOfSize(t, 400, 400))
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	})
+
+	t.Run("unknown image id is not found", func(t *testing.T) {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet,
+			testSrv.URL+"/api/diagrams/"+diagramID+"/images/"+domain.NewID()+"/download", nil)
+		require.NoError(t, err)
+
+		resp, _ := c.do(req)
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+	})
+
+	t.Run("image from another diagram is not found", func(t *testing.T) {
+		otherID := c.createDiagram("other images")
+
+		_, other := c.uploadImage("/api/diagrams/"+otherID+"/images", pngBytes)
+		require.NotEmpty(t, other.ID)
+
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet,
+			testSrv.URL+"/api/diagrams/"+diagramID+"/images/"+other.ID+"/download", nil)
+		require.NoError(t, err)
+
+		resp, _ := c.do(req)
+		assert.Equal(t, http.StatusNotFound, resp.StatusCode)
+
+		// Image-шейп с картинкой чужой диаграммы — 400.
+		foreignImageShape := testShape(domain.NewID(), "I", "foreign picture")
+		foreignImageShape.Img = other.ID
+
+		resp, _ = c.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/shapes",
+			shapeUpsertRequest{Shape: foreignImageShape}, nil)
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+		// Убираем вторую диаграмму: финальная проверка ждёт пустое хранилище.
+		resp, _ = c.jsonDo(http.MethodDelete, "/api/diagrams/"+otherID, nil, nil)
+		require.Equal(t, http.StatusNoContent, resp.StatusCode)
 	})
 
 	t.Run("rejects non-image upload", func(t *testing.T) {
@@ -1504,6 +1973,38 @@ func TestIntegration_EmbedFlow(t *testing.T) {
 
 		resp, _ = public.do(req)
 		assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+	})
+
+	t.Run("public views are counted and embed codes differ", func(t *testing.T) {
+		var first, second embedResponse
+
+		resp, data := c.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/embeds", nil, &first)
+		require.Equal(t, http.StatusCreated, resp.StatusCode, "%s", data)
+
+		resp, data = c.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/embeds", nil, &second)
+		require.Equal(t, http.StatusCreated, resp.StatusCode, "%s", data)
+
+		assert.NotEqual(t, first.Embed.EmbedCode, second.Embed.EmbedCode)
+
+		public := newClient(t)
+
+		for range 2 {
+			resp, data = public.jsonDo(http.MethodGet, "/api/embed/"+first.Embed.EmbedCode, nil, nil)
+			require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+		}
+
+		var list embedListResponse
+		resp, _ = c.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID+"/embeds", nil, &list)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		var found *embedInfoJSON
+		for i := range list.Embeds {
+			if list.Embeds[i].ID == first.Embed.ID {
+				found = &list.Embeds[i]
+			}
+		}
+		require.NotNil(t, found)
+		assert.Equal(t, int32(2), found.ViewsCount)
 	})
 
 	t.Run("revoked embed token is not found", func(t *testing.T) {

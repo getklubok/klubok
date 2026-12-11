@@ -56,6 +56,16 @@ func (c *e2eClient) sessionCookie() string {
 func (c *e2eClient) dialWS(t *testing.T, diagramID string) *wsClient {
 	t.Helper()
 
+	cl, err := c.dialWSConn(t, diagramID)
+	require.NoError(t, err, "ws dial")
+
+	return cl
+}
+
+// dialWSConn — dialWS без обязательного успеха: проверки отказа хендшейка.
+func (c *e2eClient) dialWSConn(t *testing.T, diagramID string) (*wsClient, error) {
+	t.Helper()
+
 	engine := nbhttp.NewEngine(nbhttp.Config{})
 	require.NoError(t, engine.Start())
 	t.Cleanup(engine.Stop)
@@ -87,12 +97,14 @@ func (c *e2eClient) dialWS(t *testing.T, diagramID string) *wsClient {
 		fmt.Sprintf("ws://127.0.0.1:%d/ws?diagramID=%s", c.wsPort, diagramID),
 		http.Header{"Cookie": []string{"KLUBOK_SID=" + c.sessionCookie()}},
 	)
-	require.NoError(t, err, "ws dial")
+	if err != nil {
+		return nil, err
+	}
 
 	cl.conn = conn
 	t.Cleanup(func() { _ = conn.Close() })
 
-	return cl
+	return cl, nil
 }
 
 // waitWSMessage ждёт сообщение заданного типа, попутные типы пропускает.
@@ -113,35 +125,48 @@ func waitWSMessage(t *testing.T, cl *wsClient, msgType string) wsMessage {
 	}
 }
 
-// assertNoWSMessage проверяет, что сообщение заданного типа не приходит за окно.
-func assertNoWSMessage(t *testing.T, cl *wsClient, msgType string, window time.Duration) {
+// waitWSMessageUnless ждёт sentinel и падает, если раньше пришёл forbidden.
+// Используется как барьер в проверках «автору не приходит его же событие»:
+// более поздний broadcast (комментарий) доказывает, что ранний уже был бы доставлен.
+func waitWSMessageUnless(t *testing.T, cl *wsClient, sentinel, forbidden string) {
 	t.Helper()
 
-	deadline := time.After(window)
+	deadline := time.After(3 * time.Second)
 	for {
 		select {
 		case msg := <-cl.msgs:
-			if msg.Type == msgType {
-				t.Fatalf("unexpected ws message %q", msgType)
+			if msg.Type == forbidden {
+				t.Fatalf("unexpected ws message %q before %q", forbidden, sentinel)
+			}
+
+			if msg.Type == sentinel {
+				return
 			}
 		case <-deadline:
-			return
+			t.Fatalf("timeout waiting for ws message %q", sentinel)
 		}
 	}
+}
+
+// sendJSON отправляет в WS произвольное сообщение.
+func (cl *wsClient) sendJSON(t *testing.T, payload map[string]any) {
+	t.Helper()
+
+	raw, err := json.Marshal(payload)
+	require.NoError(t, err)
+	require.NoError(t, cl.conn.WriteMessage(ws.TextMessage, raw))
 }
 
 // sendCursor отправляет в WS движение курсора, как это делает фронт.
 func (cl *wsClient) sendCursor(t *testing.T, diagramID string, x, y float64) {
 	t.Helper()
 
-	raw, err := json.Marshal(map[string]any{
+	cl.sendJSON(t, map[string]any{
 		"type":      domain.WebSocketMessageTypeCursorMove.String(),
 		"diagramId": diagramID,
 		"timestamp": time.Now().Unix(),
 		"data":      map[string]any{"x": x, "y": y},
 	})
-	require.NoError(t, err)
-	require.NoError(t, cl.conn.WriteMessage(ws.TextMessage, raw))
 }
 
 // TestIntegration_WebSocketRealtime — realtime-сценарий двух пользователей
@@ -196,7 +221,13 @@ func TestIntegration_WebSocketRealtime(t *testing.T) {
 				assert.Equal(t, shape.Tp, got.Tp) // wire-формат: компактный код типа
 				assert.Equal(t, shape.Txt, got.Txt)
 
-				assertNoWSMessage(t, ownerWS, "shape:upserted", 500*time.Millisecond)
+				// Барьер: комментарий редактора доставится владельцу. Если бы
+				// автору пришёл его shape:upserted, он был бы раньше комментария.
+				resp, data = editor.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/comments/"+shape.ID,
+					commentCreateRequest{Text: "barrier"}, &commentCreateResponse{})
+				require.Equal(t, http.StatusCreated, resp.StatusCode, "%s", data)
+
+				waitWSMessageUnless(t, ownerWS, "comment:added", "shape:upserted")
 			},
 		},
 		{
@@ -213,7 +244,11 @@ func TestIntegration_WebSocketRealtime(t *testing.T) {
 				assert.Equal(t, other.ID, got.ID)
 				assert.Equal(t, "B", got.Tp) // wire-формат: компактный код типа
 
-				assertNoWSMessage(t, editorWS, "shape:upserted", 500*time.Millisecond)
+				resp, data = owner.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/comments/"+other.ID,
+					commentCreateRequest{Text: "barrier"}, &commentCreateResponse{})
+				require.Equal(t, http.StatusCreated, resp.StatusCode, "%s", data)
+
+				waitWSMessageUnless(t, editorWS, "comment:added", "shape:upserted")
 			},
 		},
 		{
@@ -284,6 +319,64 @@ func TestIntegration_WebSocketRealtime(t *testing.T) {
 			},
 		},
 		{
+			name: "stat and online users see both connections",
+			run: func(t *testing.T) {
+				var stat diagramStatResponse
+				resp, data := owner.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID+"/stat", nil, &stat)
+				require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+				assert.Equal(t, int32(2), stat.WebsocketConnections)
+
+				var cursor *cursorPositionJSON
+				for i := range stat.CursorPositions {
+					if stat.CursorPositions[i].UserID == editorUser.ID {
+						cursor = &stat.CursorPositions[i]
+					}
+				}
+				require.NotNil(t, cursor, "cursor of the editor must be in stat")
+				assert.InDelta(t, 42.5, cursor.X, 0.001)
+				assert.InDelta(t, 84.25, cursor.Y, 0.001)
+
+				var online diagramOnlineUsersResponse
+				resp, _ = owner.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID+"/onlineUsers", nil, &online)
+				require.Equal(t, http.StatusOK, resp.StatusCode)
+				assert.Len(t, online.OnlineUsers, 2)
+			},
+		},
+		{
+			name: "ping gets pong and unknown message is ignored",
+			run: func(t *testing.T) {
+				editorWS.sendJSON(t, map[string]any{
+					"type":      "totally:unknown",
+					"diagramId": diagramID,
+					"timestamp": time.Now().Unix(),
+					"data":      nil,
+				})
+
+				editorWS.sendJSON(t, map[string]any{
+					"type":      domain.WebSocketMessageTypePing.String(),
+					"diagramId": diagramID,
+					"timestamp": time.Now().Unix(),
+					"data":      nil,
+				})
+
+				msg := waitWSMessage(t, editorWS, "ws:pong")
+				assert.Equal(t, diagramID, msg.DiagramID)
+			},
+		},
+		{
+			name: "cursor to another diagram is not delivered",
+			run: func(t *testing.T) {
+				editorWS.sendCursor(t, domain.NewID(), 1, 2)
+
+				// Барьер: комментарий редактора доставляется владельцу.
+				resp, data := editor.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/comments/"+shape.ID,
+					commentCreateRequest{Text: "barrier"}, &commentCreateResponse{})
+				require.Equal(t, http.StatusCreated, resp.StatusCode, "%s", data)
+
+				waitWSMessageUnless(t, ownerWS, "comment:added", "cursor:move")
+			},
+		},
+		{
 			name: "shape delete reaches other users",
 			run: func(t *testing.T) {
 				resp, data := owner.jsonDo(http.MethodDelete, "/api/diagrams/"+diagramID+"/shapes/"+other.ID, nil, nil)
@@ -296,11 +389,61 @@ func TestIntegration_WebSocketRealtime(t *testing.T) {
 				assert.Equal(t, other.ID, shapeID)
 			},
 		},
+		{
+			name: "editor disconnect is broadcast and shrinks stat",
+			run: func(t *testing.T) {
+				require.NoError(t, editorWS.conn.Close())
+
+				msg := waitWSMessage(t, ownerWS, "user:disconnected")
+
+				var got domain.WebSocketUser
+				require.NoError(t, json.Unmarshal(msg.Data, &got))
+				assert.Equal(t, editorUser.ID, got.ID.String())
+
+				// unregister выполнен до broadcast, поэтому stat уже уменьшился.
+				var stat diagramStatResponse
+				resp, _ := owner.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID+"/stat", nil, &stat)
+				require.Equal(t, http.StatusOK, resp.StatusCode)
+				assert.Equal(t, int32(1), stat.WebsocketConnections)
+
+				var online diagramOnlineUsersResponse
+				resp, _ = owner.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID+"/onlineUsers", nil, &online)
+				require.Equal(t, http.StatusOK, resp.StatusCode)
+				assert.Len(t, online.OnlineUsers, 1)
+			},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, tt.run)
 	}
+}
+
+// TestIntegration_WebSocketPermissions — авторизованный чужой не подключается,
+// VIEW-коллаборатор подключается.
+func TestIntegration_WebSocketPermissions(t *testing.T) {
+	truncateAllTest(t)
+
+	owner := newClient(t)
+	owner.createFakeUser()
+
+	stranger := newClient(t)
+	stranger.createFakeUser()
+
+	viewer := newClient(t)
+	viewerUser := viewer.createFakeUser()
+
+	diagramID := owner.createDiagram("ws-permissions")
+
+	resp, data := owner.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/collaborators",
+		collaboratorUpsertRequest{UserNameOrEmail: viewerUser.Username, Permission: "VIEW"}, nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+
+	_, err := stranger.dialWSConn(t, diagramID)
+	require.ErrorIs(t, err, ws.ErrBadHandshake)
+
+	viewWS := viewer.dialWS(t, diagramID)
+	waitWSMessage(t, viewWS, "ws:connected")
 }
 
 // TestIntegration_WebSocketUnauthorized — WS без сессии не поднимается.
