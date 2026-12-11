@@ -117,11 +117,18 @@
             canvas.on('object:moving', canvasManager.onObjectMoving);
             canvas.on('object:scaling', canvasManager.onObjectScaling);
             canvas.on('object:modified', canvasManager.onObjectModified);
-
-            canvas.on('contextmenu', canvasManager.onContextMenu);
         }
+        // Контекстное меню есть и у зрителя: состав пунктов ограничивает ContextMenu.svelte
+        // (для VIEW — только комментарии и просмотр изображения).
+        canvas.on('contextmenu', canvasManager.onContextMenu);
 
         canvasManager.init(canvas);
+
+        // E2E-хук: сценариям нужен viewportTransform, чтобы считать экранные
+        // точки от сцены; в production-сборку не попадает.
+        if (import.meta.env.DEV) {
+            (window as Window & { __klubokE2ECanvas?: FabricCanvas }).__klubokE2ECanvas = canvas;
+        }
 
         coordinatesManager.setCanvas(canvas);
         viewportManager.setCanvas(canvas);
@@ -199,11 +206,19 @@
             unsubscribeShapes();
             unsubscribeConnections();
             unsubscribeCursors();
+
             tutorialService.stop();
+
             window.removeEventListener('keydown', handleKeyDown);
             window.removeEventListener('keyup', handleKeyUp);
             window.removeEventListener('blur', handleWindowBlur);
+
             canvasManager.setTemporaryPan(false);
+
+            if (import.meta.env.DEV) {
+                delete (window as Window & { __klubokE2ECanvas?: FabricCanvas }).__klubokE2ECanvas;
+            }
+
             // Очищаем canvas при размонтировании компонента
             canvas.dispose();
             canvasManager.reset();
@@ -234,7 +249,13 @@
     });
 </script>
 
-<div id="canvas-container" role="presentation" ondragover={handleDragOver} ondrop={handleDrop}>
+<div
+    id="canvas-container"
+    role="presentation"
+    data-shapes={$shapes.length}
+    ondragover={handleDragOver}
+    ondrop={handleDrop}
+>
     <canvas bind:this={canvasElement}></canvas>
 
     <nav class="navbar">

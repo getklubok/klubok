@@ -520,5 +520,18 @@ describe('WebSocketManager', () => {
 
             expect(deps.removeOnlineUser).toHaveBeenCalledWith('u1');
         });
+
+        it('user:disconnected убирает курсор участника', async () => {
+            const { deps, ws } = await setup();
+            const existing: CursorData[] = [
+                { user: { id: 'u1', userName: 'alice' }, x: 10, y: 20 },
+                { user: { id: 'u2', userName: 'bob' }, x: 30, y: 40 },
+            ];
+
+            send(ws, 'user:disconnected', { id: 'u1', username: 'alice' });
+
+            const updater = vi.mocked(deps.updateCursors).mock.calls[0][0];
+            expect(updater(existing)).toEqual([{ user: { id: 'u2', userName: 'bob' }, x: 30, y: 40 }]);
+        });
     });
 });

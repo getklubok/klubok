@@ -857,6 +857,35 @@ describe('CanvasManager', () => {
             expect(fabricObj.set).not.toHaveBeenCalled();
         });
 
+        it('убирает с canvas курсор, которого нет в списке', () => {
+            const deps = makeDeps();
+            const manager = new CanvasManagerClass(deps);
+            const canvas = makeCanvas();
+            manager.init(canvas);
+
+            const alice = { set: vi.fn(), left: 10, top: 20 };
+            const bob = { set: vi.fn(), left: 30, top: 40 };
+            mockFabricManager.createRemoteCursor.mockReturnValueOnce(alice).mockReturnValueOnce(bob);
+
+            manager.upsertCursors([
+                { user: { id: 'u1', userName: 'alice' }, x: 10, y: 20 },
+                { user: { id: 'u2', userName: 'bob' }, x: 30, y: 40 },
+            ]);
+            vi.clearAllMocks();
+
+            // Alice ушла с диаграммы — в списке остался только Bob.
+            manager.upsertCursors([{ user: { id: 'u2', userName: 'bob' }, x: 30, y: 40 }]);
+
+            expect(canvas.remove).toHaveBeenCalledExactlyOnceWith(alice);
+            expect(canvas.remove).not.toHaveBeenCalledWith(bob);
+            expect(canvas.requestRenderAll).toHaveBeenCalled();
+
+            // Повторная синхронизация тем же списком уже ничего не убирает.
+            vi.clearAllMocks();
+            manager.upsertCursors([{ user: { id: 'u2', userName: 'bob' }, x: 30, y: 40 }]);
+            expect(canvas.remove).not.toHaveBeenCalled();
+        });
+
         it('поднимает новый курсор на передний план', () => {
             const deps = makeDeps();
             const manager = new CanvasManagerClass(deps);

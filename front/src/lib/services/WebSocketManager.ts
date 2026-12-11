@@ -317,6 +317,12 @@ export class WebSocketManager {
                 const user = msg.data as User;
                 logger.info(`${this.logPrefix} User disconnected`, user);
                 this.deps.removeOnlineUser(user.id);
+
+                // Курсор ушедшего участника больше не приходит в cursor:move —
+                // без этого он навсегда остался бы на канвасе.
+                this.deps.updateCursors((currentCursors) =>
+                    currentCursors.filter((cursor) => cursor.user.id !== user.id),
+                );
                 break;
             }
 

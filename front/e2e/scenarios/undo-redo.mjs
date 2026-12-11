@@ -6,10 +6,19 @@
 //    позицию шейпа, изменённую B, не трогает.
 // Запуск: make e2e-ui ARGS=undo-redo (из корня) или cd front && bun e2e/scenarios/undo-redo.mjs.
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
 
-import { launchBrowser, openDiagramPage, createTrafficSink } from '../lib/browser.mjs';
+import {
+    launchBrowser,
+    openDiagramPage,
+    createTrafficSink,
+    drag,
+    screenshot,
+    assertTrafficClean,
+    viewportTransform,
+    sceneToScreen,
+    debugPosition,
+} from '../lib/browser.mjs';
+import { waitFor, waitForWs, shapeUpserts, singleShapeUpsert } from '../lib/wait.mjs';
 import {
     APP_BASE,
     COOKIE_NAME,
@@ -20,48 +29,48 @@ import {
     fetchDiagramInfo,
 } from '../lib/stand.mjs';
 
-const ARTIFACTS_DIR = join(import.meta.dirname, '..', 'artifacts');
+// Драги задаются смещением в координатах сцены; экранные точки считаются через
+// viewportTransform страницы (см. dragFromScene), а не хардкодятся под 1400x900.
+const STEP1_DELTA = { x: -85, y: 190 };
+const STEP4_DELTA_A = { x: 100, y: 110 };
+const STEP4_DELTA_B = { x: 100, y: 90 };
 
-// Шаг сценария: дебаунс автосейва (2с) + запрос + доставка события.
-const STEP_WAIT_MS = 4500;
+// Автосейв дебаунсится на 2с (AutoSaveService.debounceDelay): чтобы шаги не
+// шли по 2с каждый, прокручиваем таймеры страницы вместо реального ожидания.
+const AUTOSAVE_DEBOUNCE_MS = 2000;
 
-// Экранные координаты шейпов стенда при viewport 1400x900 и центрированном
-// виде (см. SHAPE_A/SHAPE_B в lib/stand.mjs): (400,300) и (700,300) сцены.
-const DRAG_A = { from: [565, 450], to: [480, 640] };
-// TARGET2: сцена (700,300) → экран (900,450).
-const TARGET2_SCREEN = [900, 450];
-
-function parseWsFrame(line) {
-    const sep = line.indexOf(' ');
-    if (sep === -1) return null;
-
-    try {
-        return { direction: line.slice(0, sep), payload: JSON.parse(line.slice(sep + 1)) };
-    } catch {
-        return null;
-    }
+async function fastForwardSave(page) {
+    await page.clock.fastForward(AUTOSAVE_DEBOUNCE_MS);
 }
 
-// wsEvents возвращает распарсенные WS-кадры вкладки: только приём или все.
-function wsEvents(traffic, { direction, type } = {}) {
-    return traffic.ws
-        .map(parseWsFrame)
-        .filter(
-            (frame) => frame && (!direction || frame.direction === direction) && (!type || frame.payload.type === type),
-        );
+// dragFromScene тянет шейп из его центра (l/t) на смещение в координатах сцены.
+async function dragFromScene(page, vpt, shape, delta) {
+    await drag(
+        page,
+        sceneToScreen(vpt, { x: shape.l, y: shape.t }),
+        sceneToScreen(vpt, { x: shape.l + delta.x, y: shape.t + delta.y }),
+    );
 }
 
-async function drag(page, [fromX, fromY], [toX, toY]) {
-    await page.mouse.move(fromX, fromY);
-    await page.mouse.down();
-    await page.mouse.move((fromX + toX) / 2, (fromY + toY) / 2, { steps: 5 });
-    await page.mouse.move(toX, toY, { steps: 15 });
-    await page.mouse.up();
+// waitUpsert ждёт новый кадр shape:upserted нужного шейпа и проверяет, что он
+// ровно один и с валидными wire-полями (tp, координаты).
+function waitUpsert(traffic, shapeId, { since = 0, match = () => true, message }) {
+    return waitForWs(traffic, (frames) => shapeUpserts(frames, shapeId).some((frame) => match(frame.payload.data)), {
+        since,
+        message,
+    }).then((frames) => singleShapeUpsert(frames, shapeId, 'B', message));
 }
 
-async function screenshot(page, name) {
-    mkdirSync(ARTIFACTS_DIR, { recursive: true });
-    await page.screenshot({ path: join(ARTIFACTS_DIR, `${name}.png`) });
+// waitDebugPosition ждёт, пока DebugPanel выбранного шейпа покажет позицию:
+// это проверка локального состояния клиента, а не полученного кадра.
+function waitDebugPosition(page, shape, message) {
+    return waitFor(
+        async () => {
+            const debug = await debugPosition(page);
+            return debug?.left === Math.round(shape.l) && debug?.top === Math.round(shape.t);
+        },
+        { message },
+    );
 }
 
 const traffic = { A: createTrafficSink(), B: createTrafficSink() };
@@ -82,6 +91,7 @@ try {
         tag: 'A',
         traffic,
         cookieName: COOKIE_NAME,
+        expectedShapes: stand.shapes.length,
     });
     const pageB = await openDiagramPage(browser, {
         appBase: APP_BASE,
@@ -90,98 +100,111 @@ try {
         tag: 'B',
         traffic,
         cookieName: COOKIE_NAME,
+        expectedShapes: stand.shapes.length,
     });
+
+    const vptA = await viewportTransform(pageA);
+    const vptB = await viewportTransform(pageB);
+
+    // Автосейв и остальные таймеры страниц двигаем вручную (см. fastForwardSave).
+    await pageA.clock.install();
+    await pageB.clock.install();
 
     // --- Шаг 1: A двигает TARGET, автосейв уводит правку на сервер ---
     console.log('[e2e-ui] Шаг 1: A двигает TARGET');
-    await drag(pageA, DRAG_A.from, DRAG_A.to);
-    await new Promise((resolve) => setTimeout(resolve, STEP_WAIT_MS));
+    let bFramesBefore = traffic.B.ws.length;
+    await dragFromScene(pageA, vptA, shapeA, STEP1_DELTA);
+    await fastForwardSave(pageA);
+    const shapeAAfterMove = waitUpsert(traffic.B, shapeA.id, {
+        since: bFramesBefore,
+        message: 'B получил shape:upserted правки TARGET',
+    });
+    const movedA = await shapeAAfterMove;
+    assert.notEqual(movedA.l, shapeA.l, 'правка TARGET должна сдвинуть шейп по left');
     await screenshot(pageA, 'undo-redo-A-step1');
-
-    let info = await fetchDiagramInfo(stand.diagramId);
-    let serverShapeA = info.shapes.find((s) => s.id === shapeA.id);
-    assert.notEqual(serverShapeA.l, shapeA.l, 'после драга позиция TARGET на сервере должна измениться');
     console.log('[e2e-ui] Шаг 1 OK: правка сохранена на сервере');
 
     // --- Шаг 2: Ctrl+Z у A возвращает исходную позицию и уходит в автосейв ---
     console.log('[e2e-ui] Шаг 2: A нажимает Ctrl+Z');
     const apiBeforeUndo = traffic.A.api.length;
+    bFramesBefore = traffic.B.ws.length;
     await pageA.keyboard.press('Control+z');
-    await new Promise((resolve) => setTimeout(resolve, STEP_WAIT_MS));
+    await fastForwardSave(pageA);
+    await waitUpsert(traffic.B, shapeA.id, {
+        since: bFramesBefore,
+        match: (shape) => shape.l === shapeA.l && shape.t === shapeA.t,
+        message: 'B получил shape:upserted отменённой позиции TARGET',
+    });
     await screenshot(pageA, 'undo-redo-A-step2');
-
-    info = await fetchDiagramInfo(stand.diagramId);
-    serverShapeA = info.shapes.find((s) => s.id === shapeA.id);
-    assert.equal(serverShapeA.l, shapeA.l, 'после undo позиция TARGET должна вернуться на сервере');
 
     const apiAfterUndo = traffic.A.api.slice(apiBeforeUndo);
     assert.ok(
         apiAfterUndo.some((call) => call.includes('/shapes/batch')),
         `undo должен уйти в автосейв (POST /shapes/batch): [${apiAfterUndo.join('; ')}]`,
     );
-    assert.ok(
-        wsEvents(traffic.B, { direction: 'RECV', type: 'shape:upserted' }).some(
-            (frame) => frame.payload.data?.id === shapeA.id,
-        ),
-        'B должен получить shape:upserted с отменённой позицией',
-    );
     console.log('[e2e-ui] Шаг 2 OK: undo вернул позицию и разошёлся участникам');
 
     // --- Шаг 3: Ctrl+Shift+Z у A повторяет действие ---
     console.log('[e2e-ui] Шаг 3: A нажимает Ctrl+Shift+Z');
+    bFramesBefore = traffic.B.ws.length;
     await pageA.keyboard.press('Control+Shift+z');
-    await new Promise((resolve) => setTimeout(resolve, STEP_WAIT_MS));
+    await fastForwardSave(pageA);
+    await waitUpsert(traffic.B, shapeA.id, {
+        since: bFramesBefore,
+        match: (shape) => shape.l === movedA.l && shape.t === movedA.t,
+        message: 'B получил shape:upserted повторённой позиции TARGET',
+    });
     await screenshot(pageA, 'undo-redo-A-step3');
-
-    info = await fetchDiagramInfo(stand.diagramId);
-    serverShapeA = info.shapes.find((s) => s.id === shapeA.id);
-    assert.notEqual(serverShapeA.l, shapeA.l, 'после redo позиция TARGET должна снова измениться');
-    console.log('[e2e-ui] Шаг 3 OK: redo повторил действие');
+    console.log('[e2e-ui] Шаг 3 OK: redo вернул точную позицию после шага 1');
 
     // --- Шаг 4: A двигает TARGET2, затем B двигает тот же шейп ---
     console.log('[e2e-ui] Шаг 4: A двигает TARGET2, следом B двигает его же');
-    await drag(pageA, TARGET2_SCREEN, [1000, 560]);
-    await new Promise((resolve) => setTimeout(resolve, STEP_WAIT_MS));
+    bFramesBefore = traffic.B.ws.length;
+    await dragFromScene(pageA, vptA, shapeB, STEP4_DELTA_A);
+    await fastForwardSave(pageA);
+    const shapeBAfterA = await waitUpsert(traffic.B, shapeB.id, {
+        since: bFramesBefore,
+        message: 'B получил shape:upserted правки A для TARGET2',
+    });
 
-    info = await fetchDiagramInfo(stand.diagramId);
-    const shapeBAfterA = info.shapes.find((s) => s.id === shapeB.id);
-    assert.notEqual(shapeBAfterA.l, shapeB.l, 'правка A для TARGET2 должна сохраниться');
+    // B двигает шейп из позиции, которую прислал сервер (сцена → экран через vpt).
+    const aFramesBefore = traffic.A.ws.length;
+    await dragFromScene(pageB, vptB, shapeBAfterA, STEP4_DELTA_B);
+    await fastForwardSave(pageB);
+    const shapeBAfterB = await waitUpsert(traffic.A, shapeB.id, {
+        since: aFramesBefore,
+        match: (shape) => shape.l !== shapeBAfterA.l,
+        message: 'A получил shape:upserted правки B',
+    });
 
-    // B двигает шейп там же, где он теперь виден (экран = сцена + смещение вида).
-    await drag(pageB, [1000, 560], [1100, 650]);
-    await new Promise((resolve) => setTimeout(resolve, STEP_WAIT_MS));
+    // TARGET2 выбран у A после его драга: DebugPanel должен применить чужую правку.
+    await waitDebugPosition(pageA, shapeBAfterB, 'A применил WS-событие: DebugPanel показывает позицию TARGET2');
+
     await screenshot(pageA, 'undo-redo-A-step4');
-
-    info = await fetchDiagramInfo(stand.diagramId);
-    const shapeBAfterB = info.shapes.find((s) => s.id === shapeB.id);
-    assert.notEqual(shapeBAfterB.l, shapeBAfterA.l, 'правка B для TARGET2 должна сохраниться');
-    // A получил чужую правку: запись о TARGET2 в его истории инвалидирована
-    assert.ok(
-        wsEvents(traffic.A, { direction: 'RECV', type: 'shape:upserted' }).some(
-            (frame) => frame.payload.data?.id === shapeB.id,
-        ),
-        'A должен получить shape:upserted правки B',
-    );
-    console.log('[e2e-ui] Шаг 4 OK: обе правки TARGET2 на сервере, A получил чужую');
+    console.log('[e2e-ui] Шаг 4 OK: обе правки TARGET2 сохранены, A получил чужую');
 
     // --- Шаг 5: Ctrl+Z у A отменяет только своё, не трогая правку B ---
     console.log('[e2e-ui] Шаг 5: A нажимает Ctrl+Z после чужой правки');
+    bFramesBefore = traffic.B.ws.length;
     await pageA.keyboard.press('Control+z');
-    await new Promise((resolve) => setTimeout(resolve, STEP_WAIT_MS));
+    await fastForwardSave(pageA);
+    await waitUpsert(traffic.B, shapeA.id, {
+        since: bFramesBefore,
+        match: (shape) => shape.l === shapeA.l && shape.t === shapeA.t,
+        message: 'B получил shape:upserted отмены TARGET у A',
+    });
     await screenshot(pageA, 'undo-redo-A-step5');
     await screenshot(pageB, 'undo-redo-B-step5');
 
-    info = await fetchDiagramInfo(stand.diagramId);
-    serverShapeA = info.shapes.find((s) => s.id === shapeA.id);
+    const info = await fetchDiagramInfo(stand.diagramId);
+    const serverShapeA = info.shapes.find((s) => s.id === shapeA.id);
     const serverShapeB = info.shapes.find((s) => s.id === shapeB.id);
-    assert.equal(serverShapeA.l, shapeA.l, 'undo у A должен отменить его правку TARGET');
-    assert.equal(serverShapeB.l, shapeBAfterB.l, 'undo у A не должен трогать TARGET2 после чужой правки (инвалидация)');
+    assert.equal(serverShapeA.l, shapeA.l, 'undo у A должен отменить его правку TARGET (left)');
+    assert.equal(serverShapeA.t, shapeA.t, 'undo у A должен отменить его правку TARGET (top)');
+    assert.equal(serverShapeB.l, shapeBAfterB.l, 'undo у A не должен трогать TARGET2 после чужой правки (left)');
+    assert.equal(serverShapeB.t, shapeBAfterB.t, 'undo у A не должен трогать TARGET2 после чужой правки (top)');
 
-    assert.deepEqual(
-        traffic.A.errors.concat(traffic.B.errors),
-        [],
-        `на страницах не должно быть необработанных ошибок: ${traffic.A.errors.concat(traffic.B.errors)}`,
-    );
+    assertTrafficClean({ A: traffic.A, B: traffic.B });
 
     console.log('[e2e-ui] PASS: undo/redo работают, чужая правка инвалидирует историю');
 } catch (error) {

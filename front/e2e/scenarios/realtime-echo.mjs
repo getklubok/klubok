@@ -4,10 +4,19 @@
 // 2) B двигает шейп локально — автосейв B сохраняет правку, A получает событие.
 // Запуск: make e2e-ui (из корня) или cd front && bun e2e/scenarios/realtime-echo.mjs.
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
 
-import { launchBrowser, openDiagramPage, createTrafficSink } from '../lib/browser.mjs';
+import {
+    launchBrowser,
+    openDiagramPage,
+    createTrafficSink,
+    drag,
+    screenshot,
+    assertTrafficClean,
+    viewportTransform,
+    sceneToScreen,
+    debugPosition,
+} from '../lib/browser.mjs';
+import { waitFor, waitForWs, wsEvents, settle, shapeUpserts, singleShapeUpsert } from '../lib/wait.mjs';
 import {
     APP_BASE,
     COOKIE_NAME,
@@ -18,47 +27,29 @@ import {
     fetchDiagramInfo,
 } from '../lib/stand.mjs';
 
-const ARTIFACTS_DIR = join(import.meta.dirname, '..', 'artifacts');
+// Автосейв дебаунсится на 2с (AutoSaveService.debounceDelay): прокручиваем
+// таймеры страниц, чтобы не ждать реальные секунды на каждом шаге.
+const AUTOSAVE_DEBOUNCE_MS = 2000;
+// После прокрутки таймера эхо-запрос (если баг вернётся) должен успеть дойти
+// до перехвата Playwright — это короткий settle для негативной проверки.
+const ECHO_SETTLE_MS = 500;
 
-// Шаг сценария: дебаунс автосейва (2с) + запрос + доставка события.
-const STEP_WAIT_MS = 4500;
+// Драг задаётся смещением в координатах сцены, экранные точки считаются через
+// viewportTransform страницы (см. dragFromScene): хардкода под viewport нет.
+const DRAG_A = { x: -85, y: 190 };
+const DRAG_B = { x: 150, y: 170 };
 
-// Экранные координаты шейпов стенда при viewport 1400x900 и центрированном
-// виде (см. SHAPE_A/SHAPE_B в lib/stand.mjs): (400,300) и (700,300) сцены.
-const DRAG_A = { from: [565, 450], to: [480, 640] };
-const DRAG_B = { from: [900, 450], to: [1050, 620] };
-
-function parseWsFrame(line) {
-    const sep = line.indexOf(' ');
-    if (sep === -1) return null;
-
-    try {
-        return { direction: line.slice(0, sep), payload: JSON.parse(line.slice(sep + 1)) };
-    } catch {
-        return null;
-    }
+async function fastForwardSave(page) {
+    await page.clock.fastForward(AUTOSAVE_DEBOUNCE_MS);
 }
 
-// wsEvents возвращает распарсенные WS-кадры вкладки: только приём или все.
-function wsEvents(traffic, { direction, type } = {}) {
-    return traffic.ws
-        .map(parseWsFrame)
-        .filter(
-            (frame) => frame && (!direction || frame.direction === direction) && (!type || frame.payload.type === type),
-        );
-}
-
-async function drag(page, [fromX, fromY], [toX, toY]) {
-    await page.mouse.move(fromX, fromY);
-    await page.mouse.down();
-    await page.mouse.move((fromX + toX) / 2, (fromY + toY) / 2, { steps: 5 });
-    await page.mouse.move(toX, toY, { steps: 15 });
-    await page.mouse.up();
-}
-
-async function screenshot(page, name) {
-    mkdirSync(ARTIFACTS_DIR, { recursive: true });
-    await page.screenshot({ path: join(ARTIFACTS_DIR, `${name}.png`) });
+// dragFromScene тянет шейп из его центра (l/t) на смещение в координатах сцены.
+async function dragFromScene(page, vpt, shape, delta) {
+    await drag(
+        page,
+        sceneToScreen(vpt, { x: shape.l, y: shape.t }),
+        sceneToScreen(vpt, { x: shape.l + delta.x, y: shape.t + delta.y }),
+    );
 }
 
 const traffic = { A: createTrafficSink(), B: createTrafficSink() };
@@ -79,6 +70,7 @@ try {
         tag: 'A',
         traffic,
         cookieName: COOKIE_NAME,
+        expectedShapes: stand.shapes.length,
     });
     const pageB = await openDiagramPage(browser, {
         appBase: APP_BASE,
@@ -87,20 +79,56 @@ try {
         tag: 'B',
         traffic,
         cookieName: COOKIE_NAME,
+        expectedShapes: stand.shapes.length,
     });
+
+    const vptA = await viewportTransform(pageA);
+    const vptB = await viewportTransform(pageB);
+
+    // B выбирает TARGET до чужой правки: позиция в DebugPanel — локальное
+    // состояние клиента, по нему проверяем, что событие действительно применено.
+    await pageB.mouse.click(...sceneToScreen(vptB, { x: shapeA.l, y: shapeA.t }));
+    await waitFor(
+        async () => {
+            const debug = await debugPosition(pageB);
+            return debug?.left === Math.round(shapeA.l) && debug?.top === Math.round(shapeA.t);
+        },
+        { message: 'B выбрал TARGET: DebugPanel показывает стартовую позицию' },
+    );
 
     // --- Шаг 1: A двигает шейп, B только применяет событие ---
     console.log('[e2e-ui] Шаг 1: A двигает TARGET');
-    await drag(pageA, DRAG_A.from, DRAG_A.to);
-    await new Promise((resolve) => setTimeout(resolve, STEP_WAIT_MS));
+    await pageA.clock.install();
+    await pageB.clock.install();
+    const bFramesBefore = traffic.B.ws.length;
+    await dragFromScene(pageA, vptA, shapeA, DRAG_A);
+    await fastForwardSave(pageA);
+    // Положительное условие: сервер сохранил правку и разослал её B —
+    // так ждём без опроса REST (у API лимит запросов в минуту).
+    const bFramesAfterA = await waitForWs(traffic.B, (frames) => shapeUpserts(frames, shapeA.id).length > 0, {
+        since: bFramesBefore,
+        message: 'B получил shape:upserted правки TARGET',
+    });
+    const shapeAAfterA = singleShapeUpsert(bFramesAfterA, shapeA.id, 'B', 'правка TARGET у B');
+    assert.notEqual(shapeAAfterA.l, shapeA.l, 'правка TARGET должна сдвинуть шейп по left');
+    assert.notEqual(shapeAAfterA.t, shapeA.t, 'правка TARGET должна сдвинуть шейп по top');
+
+    // B применил событие локально: DebugPanel выбранного шейпа показывает
+    // координаты из payload, а не только полученный WS-кадр.
+    await waitFor(
+        async () => {
+            const debug = await debugPosition(pageB);
+            return debug?.left === Math.round(shapeAAfterA.l) && debug?.top === Math.round(shapeAAfterA.t);
+        },
+        { message: 'B применил WS-событие: DebugPanel показывает новую позицию TARGET' },
+    );
     await screenshot(pageA, 'realtime-echo-A-step1');
     await screenshot(pageB, 'realtime-echo-B-step1');
 
-    const receivedByB = wsEvents(traffic.B, { direction: 'RECV', type: 'shape:upserted' });
-    assert.ok(
-        receivedByB.some((frame) => frame.payload.data?.id === shapeA.id),
-        'B должен получить shape:upserted сдвинутого шейпа',
-    );
+    // Прокручиваем таймеры B: если бы автосейв всё-таки запустился, дебаунс
+    // сработал бы здесь и B отправил бы запрос.
+    await fastForwardSave(pageB);
+    await settle(ECHO_SETTLE_MS);
 
     assert.equal(
         traffic.B.api.length,
@@ -117,21 +145,20 @@ try {
 
     // --- Шаг 2: B двигает второй шейп локально ---
     console.log('[e2e-ui] Шаг 2: B двигает TARGET2 локально');
-    await drag(pageB, DRAG_B.from, DRAG_B.to);
-    await new Promise((resolve) => setTimeout(resolve, STEP_WAIT_MS));
+    const aFramesBefore = traffic.A.ws.length;
+    await dragFromScene(pageB, vptB, shapeB, DRAG_B);
+    await fastForwardSave(pageB);
+    await waitFor(() => traffic.B.api.some((call) => call.includes('/shapes/batch')), {
+        message: 'локальная правка B не ушла в автосейв (POST /shapes/batch)',
+    });
+    const aFramesAfterB = await waitForWs(traffic.A, (frames) => shapeUpserts(frames, shapeB.id).length > 0, {
+        since: aFramesBefore,
+        message: 'A получил shape:upserted правки TARGET2',
+    });
+    const shapeBAfterB = singleShapeUpsert(aFramesAfterB, shapeB.id, 'B', 'правка TARGET2 у A');
+    assert.notEqual(shapeBAfterB.l, shapeB.l, 'правка TARGET2 должна сдвинуть шейп по left');
     await screenshot(pageA, 'realtime-echo-A-step2');
     await screenshot(pageB, 'realtime-echo-B-step2');
-
-    assert.ok(
-        traffic.B.api.some((call) => call.includes('/shapes/batch')),
-        'локальная правка B должна уйти в автосейв (POST /shapes/batch)',
-    );
-
-    const receivedByA = wsEvents(traffic.A, { direction: 'RECV', type: 'shape:upserted' });
-    assert.ok(
-        receivedByA.some((frame) => frame.payload.data?.id === shapeB.id),
-        'A должен получить shape:upserted правки B',
-    );
     console.log('[e2e-ui] Шаг 2 OK: локальная правка B сохранена и доставлена A');
 
     // --- Финальное состояние на сервере ---
@@ -139,14 +166,12 @@ try {
     const serverShapeA = info.shapes.find((s) => s.id === shapeA.id);
     const serverShapeB = info.shapes.find((s) => s.id === shapeB.id);
     assert.ok(serverShapeA && serverShapeB, 'оба шейпа должны остаться в диаграмме');
-    assert.notEqual(serverShapeA.l, shapeA.l, 'позиция TARGET на сервере должна измениться');
-    assert.notEqual(serverShapeB.l, shapeB.l, 'позиция TARGET2 на сервере должна измениться');
+    assert.equal(serverShapeA.l, shapeAAfterA.l, 'сервер должен сохранить left правки TARGET');
+    assert.equal(serverShapeA.t, shapeAAfterA.t, 'сервер должен сохранить top правки TARGET');
+    assert.equal(serverShapeB.l, shapeBAfterB.l, 'сервер должен сохранить left правки TARGET2');
+    assert.equal(serverShapeB.t, shapeBAfterB.t, 'сервер должен сохранить top правки TARGET2');
 
-    assert.deepEqual(
-        traffic.A.errors.concat(traffic.B.errors),
-        [],
-        `на страницах не должно быть необработанных ошибок: ${traffic.A.errors.concat(traffic.B.errors)}`,
-    );
+    assertTrafficClean({ A: traffic.A, B: traffic.B });
 
     console.log('[e2e-ui] PASS: realtime-синхронизация без эхо-сохранений');
 } catch (error) {

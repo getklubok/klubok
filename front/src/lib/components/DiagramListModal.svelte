@@ -196,7 +196,15 @@
         input.onchange = async (e) => {
             const file = (e.target as HTMLInputElement).files?.[0];
             if (file) {
-                await importerManager.fromFile(file);
+                try {
+                    await importerManager.fromFile(file);
+                } catch (err) {
+                    alert({
+                        title: 'Ошибка импортирования диаграммы',
+                        message: (err as Error).message,
+                        type: 'error',
+                    });
+                }
             }
         };
         input.click();

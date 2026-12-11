@@ -796,6 +796,10 @@ export class CanvasManager {
                 textAlign: upsertedShape.textAlign ?? 'center',
             });
 
+            // Remote-правки и undo/redo не порождают fabric-событий: DebugPanel
+            // выбранного шейпа иначе показывал бы устаревшую позицию.
+            if (this.canvas?.getActiveObject() === fabricObj) this.updateDebug(fabricObj);
+
             return fabricObj;
         }
 
@@ -986,6 +990,16 @@ export class CanvasManager {
                 this.canvas.add(fabricObj);
             }
         });
+
+        // Список — полный набор видимых курсоров: чьего курсора в нём нет
+        // (участник ушёл с диаграммы), тот убирается с canvas.
+        const visibleIds = new Set(cursors.map((cursor) => cursor.user.id));
+        for (const [id, cursor] of Object.entries(this.remoteCursors)) {
+            if (visibleIds.has(id)) continue;
+
+            this.canvas.remove(cursor.fabricObj);
+            delete this.remoteCursors[id];
+        }
 
         this.bringCursorsToFront();
         this.canvas.requestRenderAll();
