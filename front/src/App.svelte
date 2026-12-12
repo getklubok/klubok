@@ -22,6 +22,7 @@
     import type { RespDataMsg, RespStatus } from './lib/types';
     import { diagramTitle, diagramPermission, currentUser, loadFeaturesOnce } from './lib/stores';
     import { resolvedThemeStore, type ResolvedTheme } from './lib/stores/theme';
+    import { parseEmbedRoute } from './lib/utils/parseEmbedRoute';
 
     let unsubscribeTheme: (() => void) | undefined;
 
@@ -37,27 +38,6 @@
     // и отдаётся в EmbedPage; null = не embed. Не управляется тем же applyTheme, что основной
     // режим, — у embed собственная локальная тема.
     let embedTheme: 'system' | 'light' | 'dark' | null = $state(null);
-
-    // Разбирает hash на embed-маршрут /token/TOKEN?theme=... (query-параметры идут внутри hash,
-    // window.location.search при этом пуст). Возвращает { token, theme } или null, если это не embed.
-    function parseEmbedRoute(hash: string): { token: string; theme: 'light' | 'dark' | 'system' } | null {
-        // Явная проверка намерения: путь начинается с /token/. Количество сегментов ниже — вторичная
-        // защита от чужого hash, у которого случайно ровно 3 части (например, /foo/bar/baz).
-        if (!hash.startsWith('/token/')) return null;
-
-        const parts = hash.split('/');
-        if (parts.length !== 3) return null;
-
-        // Query-параметры (например, ?theme=dark) идут после токена в hash — отрезаем их.
-        // Тему парсим здесь, чтобы App не применял тему из localStorage поверх локальной темы embed.
-        const embedPart = parts[2];
-        const queryStart = embedPart.indexOf('?');
-        const token = queryStart === -1 ? embedPart : embedPart.substring(0, queryStart);
-        const themeParam = queryStart === -1 ? null : new URLSearchParams(embedPart.substring(queryStart)).get('theme');
-        const theme: 'light' | 'dark' | 'system' =
-            themeParam === 'light' || themeParam === 'dark' ? themeParam : 'system';
-        return { token, theme };
-    }
 
     onMount(async () => {
         void loadFeaturesOnce();

@@ -31,7 +31,7 @@ type StepWatch = Pick<DriveStep, 'onHighlighted' | 'onDeselected'>;
  * Автоматически переходит к следующему шагу, когда условие выполнено.
  * onStart вызывается при показе шага — удобно запомнить исходное состояние.
  */
-function waitFor(stores: Readable<unknown>[], isDone: () => boolean, onStart?: () => void): StepWatch {
+export function waitFor(stores: Readable<unknown>[], isDone: () => boolean, onStart?: () => void): StepWatch {
     let cleanup: (() => void) | null = null;
 
     return {
