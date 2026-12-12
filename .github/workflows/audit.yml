@@ -172,3 +172,79 @@ jobs:
       - name: Run build
         run: bun run build
         working-directory: ./front
+
+  # Браузерные E2E-сценарии (front/e2e): настоящий dev-стенд (postgres в docker,
+  # go-стенд back, vite-стенд front) и chromium для playwright. Сценарии
+  # гоняются последовательно и делят фикстуры стенда.
+  e2e-front:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ./back/go.mod
+          cache-dependency-path: ./back/go.sum
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.0"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+        working-directory: ./front
+
+      # Системные библиотеки для chromium и сам браузер.
+      - name: Install chromium
+        run: |
+          sudo env "PATH=$PATH" bunx playwright install-deps chromium
+          make browser-install
+        working-directory: ./front
+
+      # Конфиг стенда — из примера: фикстуры стенда (пользователи, сессии)
+      # вставляются в БД напрямую, почта и dev-логин не нужны. Контейнер
+      # klubok-postgres ждёт scripts/dev.sh и lib/stand.mjs (docker exec psql).
+      - name: Start postgres
+        run: |
+          cp back/.envrc.example back/.envrc
+          set -a; source back/.envrc; set +a
+          docker run --name klubok-postgres \
+            -e POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
+            -e POSTGRES_DB="${POSTGRES_DB}" \
+            -e POSTGRES_USER="${POSTGRES_USER}" \
+            -p "${POSTGRES_PORT}:5432" -d postgres:17-alpine
+
+      # Холодная компиляция back с -race на раннере дольше, чем ждёт
+      # scripts/dev.sh готовности (180с), — прогреваем кэш сборки заранее.
+      - name: Prewarm Go build cache
+        run: go build -race -o /dev/null ./cmd/klubok/main.go
+        working-directory: ./back
+
+      - name: Start dev stand
+        run: make dev
+
+      - name: Run e2e tests
+        run: make e2e-ui ARGS=all
+
+      - name: Upload e2e artifacts
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-artifacts
+          path: front/e2e/artifacts
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Stop dev stand
+        if: always()
+        run: make dev-stop
+
+      - name: Dev stand logs
+        if: failure()
+        run: make dev-logs ARGS=back || true

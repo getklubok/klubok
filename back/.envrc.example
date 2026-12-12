@@ -14,6 +14,10 @@ export APP_BASE_URL="http://localhost:5173"
 export HTTP_PORT=5172
 export HTTP_CORS_ALLOW_ORIGINS="http://localhost:5173"
 
+# Лимит запросов с одного IP в минуту. Повышен для локального UI-стенда:
+# все E2E-сценарии (make e2e-ui ARGS=all из корня) идут с одного адреса.
+export HTTP_RATE_LIMIT_BY_IP=1000
+
 export WEBSOCKET_PORT=5171
 
 export FEATURE_FAKE_AUTO_ACCOUNTS_ENABLED=true

@@ -20,8 +20,8 @@ const (
 	// defaultRouterTimeout используется, если WriteTimeout выключен.
 	defaultRouterTimeout = 60 * time.Second
 
+	// defaultLimitByIPWindowLength - окно лимита запросов с одного IP.
 	defaultLimitByIPWindowLength = 60 * time.Second
-	defaultLimitByIPRequestLimit = 100
 
 	defaultThrottleLimit = 15
 
@@ -86,7 +86,7 @@ func (m *MiddlewareManager) setupDynamic(
 	h = chimiddleware.Timeout(m.routerTimeout())(h)
 	h = chimiddleware.Throttle(defaultThrottleLimit)(h)
 
-	h = httprate.Limit(defaultLimitByIPRequestLimit, defaultLimitByIPWindowLength,
+	h = httprate.Limit(m.cfg.HTTP.RateLimitByIP, defaultLimitByIPWindowLength,
 		httprate.WithKeyFuncs(keyByClientIP),
 	)(h)
 

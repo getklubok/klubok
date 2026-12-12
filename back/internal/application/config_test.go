@@ -18,6 +18,7 @@ var allEnvList = []string{ //nolint:gochecknoglobals // it's ok
 	"HTTP_READ_HEADER_TIMEOUT",
 	"HTTP_WRITE_TIMEOUT",
 	"HTTP_IDLE_TIMEOUT",
+	"HTTP_RATE_LIMIT_BY_IP",
 	"HTTP_CORS_ENABLED",
 	"HTTP_CORS_ALLOW_ORIGINS",
 	"HTTP_CORS_ALLOW_CREDENTIALS",
@@ -110,6 +111,8 @@ func TestLoadConfiguration(t *testing.T) {
 				t.Setenv("HTTP_READ_HEADER_TIMEOUT", "3s")
 				t.Setenv("HTTP_WRITE_TIMEOUT", "20s")
 				t.Setenv("HTTP_IDLE_TIMEOUT", "60s")
+
+				t.Setenv("HTTP_RATE_LIMIT_BY_IP", "1000")
 
 				t.Setenv("HTTP_CORS_ENABLED", "false")
 				t.Setenv("HTTP_CORS_ALLOW_ORIGINS", "http://localhost:5173")
@@ -211,6 +214,8 @@ func TestLoadConfiguration(t *testing.T) {
 					ReadHeaderTimeout: 3 * time.Second,
 					WriteTimeout:      20 * time.Second,
 					IdleTimeout:       60 * time.Second,
+
+					RateLimitByIP: 1000,
 					CORS: HTTPCORS{
 						Enabled:          false,
 						AllowOrigins:     []string{"http://localhost:5173"},
@@ -355,6 +360,8 @@ func TestLoadConfiguration(t *testing.T) {
 					ReadHeaderTimeout: 5 * time.Second,
 					WriteTimeout:      30 * time.Second,
 					IdleTimeout:       120 * time.Second,
+
+					RateLimitByIP: 100,
 					CORS: HTTPCORS{
 						Enabled:          true,
 						AllowCredentials: true,
@@ -695,6 +702,63 @@ func TestImages_LoadConfiguration(t *testing.T) {
 
 			assert.NoError(t, err)
 			assert.Equal(t, tt.want, got.Images)
+		})
+	}
+}
+
+func TestHTTPServer_RateLimitByIP(t *testing.T) {
+	tests := []struct {
+		name    string
+		setEnv  func(t *testing.T)
+		want    int
+		wantErr string
+	}{
+		{
+			name:   "Should load default rate limit",
+			setEnv: func(t *testing.T) { t.Helper() },
+			want:   100,
+		},
+		{
+			name: "Should load custom rate limit",
+			setEnv: func(t *testing.T) {
+				t.Helper()
+				t.Setenv("HTTP_RATE_LIMIT_BY_IP", "1000")
+			},
+			want: 1000,
+		},
+		{
+			name: "Should fail on zero rate limit",
+			setEnv: func(t *testing.T) {
+				t.Helper()
+				t.Setenv("HTTP_RATE_LIMIT_BY_IP", "0")
+			},
+			wantErr: "validate http: HTTP_RATE_LIMIT_BY_IP must be positive",
+		},
+		{
+			name: "Should fail on negative rate limit",
+			setEnv: func(t *testing.T) {
+				t.Helper()
+				t.Setenv("HTTP_RATE_LIMIT_BY_IP", "-1")
+			},
+			wantErr: "validate http: HTTP_RATE_LIMIT_BY_IP must be positive",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resetConfigEnv(t)
+			setValidBaseEnv(t)
+			tt.setEnv(t)
+
+			got, err := LoadConfiguration()
+			if tt.wantErr != "" {
+				assert.EqualError(t, err, tt.wantErr)
+
+				return
+			}
+
+			assert.NoError(t, err)
+			assert.Equal(t, tt.want, got.HTTP.RateLimitByIP)
 		})
 	}
 }

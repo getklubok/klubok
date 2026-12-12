@@ -40,7 +40,7 @@ func TestSetupAPIMiddlewaresRequestContext(t *testing.T) {
 				gotClientIP  string
 			)
 
-			manager := NewMiddlewareManager(&Configuration{}, passthroughMiddleware, nil)
+			manager := NewMiddlewareManager(&Configuration{HTTP: HTTPServer{RateLimitByIP: 100}}, passthroughMiddleware, nil)
 			handler := manager.SetupAPIMiddlewares(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				gotRequestID = chimiddleware.GetReqID(r.Context())
 				gotZapID = zapRequestID(r.Context())
@@ -169,7 +169,9 @@ func TestRouterTimeout(t *testing.T) {
 func TestSetupEmbedMiddlewares(t *testing.T) {
 	var gotRequestID string
 
-	manager := NewMiddlewareManager(&Configuration{}, markerMiddleware("X-Metrics", "on"), markerMiddleware("X-Tracer", "on"))
+	cfg := &Configuration{HTTP: HTTPServer{RateLimitByIP: 100}}
+
+	manager := NewMiddlewareManager(cfg, markerMiddleware("X-Metrics", "on"), markerMiddleware("X-Tracer", "on"))
 	handler := manager.SetupEmbedMiddlewares(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotRequestID = chimiddleware.GetReqID(r.Context())
 
@@ -192,7 +194,7 @@ func TestSetupEmbedMiddlewares(t *testing.T) {
 }
 
 func TestSetupWebMiddlewaresRecoversPanic(t *testing.T) {
-	manager := NewMiddlewareManager(&Configuration{}, passthroughMiddleware, nil)
+	manager := NewMiddlewareManager(&Configuration{HTTP: HTTPServer{RateLimitByIP: 100}}, passthroughMiddleware, nil)
 	handler := manager.SetupWebMiddlewares(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		panic("boom")
 	}))
@@ -214,7 +216,7 @@ func TestSetupAPIMiddlewaresObservabilityOrder(t *testing.T) {
 		}
 	}
 
-	manager := NewMiddlewareManager(&Configuration{}, record("metrics"), record("tracer"))
+	manager := NewMiddlewareManager(&Configuration{HTTP: HTTPServer{RateLimitByIP: 100}}, record("metrics"), record("tracer"))
 	handler := manager.SetupAPIMiddlewares(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		order = append(order, "handler")
 	}))
@@ -286,7 +288,7 @@ func TestSetupAPIMiddlewaresCORSAllowedMethods(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			manager := NewMiddlewareManager(
-				&Configuration{HTTP: HTTPServer{CORS: HTTPCORS{Enabled: true, AllowOrigins: []string{"https://example.com"}}}},
+				&Configuration{HTTP: HTTPServer{RateLimitByIP: 100, CORS: HTTPCORS{Enabled: true, AllowOrigins: []string{"https://example.com"}}}},
 				passthroughMiddleware,
 				nil,
 			)

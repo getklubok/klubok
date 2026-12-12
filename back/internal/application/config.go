@@ -62,6 +62,9 @@ type HTTPServer struct {
 	WriteTimeout      time.Duration `env:"HTTP_WRITE_TIMEOUT" envDefault:"30s"`
 	IdleTimeout       time.Duration `env:"HTTP_IDLE_TIMEOUT" envDefault:"120s"`
 
+	// RateLimitByIP - лимит динамических запросов с одного IP за минуту.
+	RateLimitByIP int `env:"HTTP_RATE_LIMIT_BY_IP" envDefault:"100"`
+
 	CORS   HTTPCORS
 	Cookie Cookie
 }
@@ -588,6 +591,10 @@ func LoadConfiguration() (*Configuration, error) {
 
 	if err := config.Diagram.validate(); err != nil {
 		return nil, fmt.Errorf("validate diagram: %w", err)
+	}
+
+	if config.HTTP.RateLimitByIP <= 0 {
+		return nil, errors.New("validate http: HTTP_RATE_LIMIT_BY_IP must be positive")
 	}
 
 	if err := config.Feature.Captcha.validate(); err != nil {
