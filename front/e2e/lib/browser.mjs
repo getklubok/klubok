@@ -55,7 +55,11 @@ export async function launchBrowser() {
 function launchCause(error) {
     const line = error.message
         .split('\n')
-        .find((item) => /executable doesn't exist|Host system is missing dependencies|error while loading shared libraries/u.test(item));
+        .find((item) =>
+            /executable doesn't exist|Host system is missing dependencies|error while loading shared libraries/u.test(
+                item,
+            ),
+        );
 
     return line?.replace(/^\[pid=\d+\](\[err\])? /u, '') ?? error.message.split('\n')[0];
 }
