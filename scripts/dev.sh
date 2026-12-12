@@ -111,7 +111,10 @@ port_busy() {
 
 back_live_url()   { printf 'http://127.0.0.1:%s/api/health/live' "$HTTP_PORT"; }
 back_ready_url()  { printf 'http://127.0.0.1:%s/api/health/ready' "$HTTP_PORT"; }
-front_root_url()  { printf 'http://127.0.0.1:%s/' "$FRONT_PORT"; }
+# front слушает по имени `localhost` (настройка vite по умолчанию), то есть только на
+# одном из адресов резолва — на части систем это ::1, и по 127.0.0.1 он не отвечает.
+# Поэтому опрашиваем тоже по имени: curl сам перебирает все адреса.
+front_root_url()  { printf 'http://localhost:%s/' "$FRONT_PORT"; }
 
 # --- pgid-файлы --------------------------------------------------------
 
