@@ -143,7 +143,17 @@ launch_detached() {
 	shift 3
 	: >"$log_file"
 	( cd "$dir" && exec setsid "$@" </dev/null >>"$log_file" 2>&1 ) 9>&- &
-	echo $! >"$pgid_file"
+	local pid=$!
+	echo "$pid" >"$pgid_file"
+	# Группа процессов появляется только после setsid в потомке: до этого kill по -pid
+	# отвечает ESRCH, и wait_ready на нагруженной машине принимает живой процесс за
+	# упавший. Ждём появления группы (если потомок умер, это покажет сам wait_ready).
+	local attempt
+	for attempt in {1..100}; do
+		pgid_alive "$pgid_file" && return 0
+		kill -0 "$pid" 2>/dev/null || return 0
+		sleep 0.1
+	done
 }
 
 wait_ready() {
@@ -258,7 +268,7 @@ start_back2() {
 	info "back2: запускаю (make run, лог: $LOG_DIR/back2.log)"
 	launch_detached "$ROOT/back" "$BACK2_PGID_FILE" "$LOG_DIR/back2.log" make run
 
-	wait_ready "back2" "http://127.0.0.1:$HTTP_PORT_2/api/health/live" "$BACK2_PGID_FILE" "$LOG_DIR/back2.log" "$BACK_TIMEOUT"
+	wait_ready "back2" "http://localhost:$HTTP_PORT_2/api/health/live" "$BACK2_PGID_FILE" "$LOG_DIR/back2.log" "$BACK_TIMEOUT"
 	ok "back2: запущен (HTTP $HTTP_PORT_2, WS $WS_PORT_2, фанаут: on)"
 }
 
@@ -276,7 +286,7 @@ start_front2() {
 			bunx vite dev --port "$FRONT_PORT_2" --strictPort
 	fi
 
-	wait_ready "front2" "http://127.0.0.1:$FRONT_PORT_2/" "$FRONT2_PGID_FILE" "$LOG_DIR/front2.log" "$FRONT_TIMEOUT"
+	wait_ready "front2" "http://localhost:$FRONT_PORT_2/" "$FRONT2_PGID_FILE" "$LOG_DIR/front2.log" "$FRONT_TIMEOUT"
 	ok "front2: запущен (http://localhost:$FRONT_PORT_2)"
 }
 
@@ -305,7 +315,7 @@ start_back1_ours() {
 	info "back1: запускаю (make run, лог: $LOG_DIR/back1.log, фанаут: on)"
 	launch_detached "$ROOT/back" "$BACK1_PGID_FILE" "$LOG_DIR/back1.log" make run
 
-	wait_ready "back1" "http://127.0.0.1:$HTTP_PORT/api/health/live" "$BACK1_PGID_FILE" "$LOG_DIR/back1.log" "$BACK_TIMEOUT"
+	wait_ready "back1" "http://localhost:$HTTP_PORT/api/health/live" "$BACK1_PGID_FILE" "$LOG_DIR/back1.log" "$BACK_TIMEOUT"
 	ok "back1: запущен (HTTP $HTTP_PORT, фанаут: on)"
 }
 

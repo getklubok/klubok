@@ -109,8 +109,8 @@ port_busy() {
 	timeout 1 bash -c "exec 3<>/dev/tcp/127.0.0.1/$port" 2>/dev/null
 }
 
-back_live_url()   { printf 'http://127.0.0.1:%s/api/health/live' "$HTTP_PORT"; }
-back_ready_url()  { printf 'http://127.0.0.1:%s/api/health/ready' "$HTTP_PORT"; }
+back_live_url()   { printf 'http://localhost:%s/api/health/live' "$HTTP_PORT"; }
+back_ready_url()  { printf 'http://localhost:%s/api/health/ready' "$HTTP_PORT"; }
 # front слушает по имени `localhost` (настройка vite по умолчанию), то есть только на
 # одном из адресов резолва — на части систем это ::1, и по 127.0.0.1 он не отвечает.
 # Поэтому опрашиваем тоже по имени: curl сам перебирает все адреса.
@@ -144,7 +144,17 @@ launch_detached() {
 	: >"$log_file"
 	# 9>&- не даёт серверу унаследовать fd 9 с flock, иначе лок не освободится.
 	( cd "$dir" && exec setsid "$@" </dev/null >>"$log_file" 2>&1 ) 9>&- &
-	echo $! >"$pgid_file"
+	local pid=$!
+	echo "$pid" >"$pgid_file"
+	# Группа процессов появляется только после setsid в потомке: до этого kill по -pid
+	# отвечает ESRCH, и wait_ready на нагруженной машине принимает живой процесс за
+	# упавший. Ждём появления группы (если потомок умер, это покажет сам wait_ready).
+	local attempt
+	for attempt in {1..100}; do
+		pgid_alive "$pgid_file" && return 0
+		kill -0 "$pid" 2>/dev/null || return 0
+		sleep 0.1
+	done
 }
 
 # --- БД ----------------------------------------------------------------
