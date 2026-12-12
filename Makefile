@@ -65,8 +65,8 @@ dev-replicas-status:
 dev-replicas-logs:
 	@bash scripts/dev-replicas.sh logs $(ARGS)
 
-# UI-стенд (браузерные E2E-сценарии, front/e2e/README.md): требует работающего
-# make dev. Имя сценария через ARGS: make e2e-ui ARGS=realtime-echo.
+# UI-стенд (браузерные E2E-сценарии, front/e2e/README.md): сам поднимает dev-стенд
+# (make dev), если он не запущен. Без ARGS — все сценарии, имя одного через ARGS: make e2e-ui ARGS=realtime-echo.
 .PHONY: e2e-ui
 e2e-ui:
 	@bash scripts/e2e-ui.sh $(ARGS)

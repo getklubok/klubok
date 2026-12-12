@@ -2,16 +2,12 @@
 // изолированных сессиях и сбор трафика (WS-кадры, не-GET запросы, ошибки).
 // См. front/e2e/README.md.
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 
 import { chromium } from 'playwright';
 
 import { waitForWs } from './wait.mjs';
-
-const execFileAsync = promisify(execFile);
 
 // Ключ localStorage, которым TutorialService помечает пройденный туториал
 // (front/src/lib/services/TutorialService.ts, STORAGE_KEY): сценариям нужен
@@ -29,27 +25,10 @@ const ARTIFACTS_DIR = join(import.meta.dirname, '..', 'artifacts');
 // Размер окна: координаты драгов в сценариях подобраны под него.
 export const VIEWPORT = { width: 1400, height: 900 };
 
-// findNixChromium ищет chromium через nix-shell — запасной вариант для
-// окружений (например, NixOS/WSL2), где у playwright-браузеров нет системных
-// библиотек. Вызывается только когда обычный запуск не удался, поэтому
-// без кэша: nix-shell выполняется раз за прогон сценария.
-async function findNixChromium() {
-    try {
-        await execFileAsync('nix-shell', ['--version']);
-        const { stdout } = await execFileAsync('nix-shell', ['-p', 'chromium', '--run', 'which chromium'], {
-            timeout: 120_000,
-        });
-
-        return stdout.trim() || null;
-    } catch {
-        // nix нет или chromium не собрался — считаем вариант недоступным
-        return null;
-    }
-}
-
-// launchBrowser запускает chromium: сначала явный путь из E2E_UI_CHROMIUM,
-// затем собственные браузеры playwright, затем nix-chromium как запасной вариант.
+// launchBrowser запускает chromium: явный путь из E2E_UI_CHROMIUM или
+// собственный браузер playwright.
 export async function launchBrowser() {
+    console.log('[e2e-ui] Запускаю chromium');
     const override = process.env.E2E_UI_CHROMIUM;
     if (override) {
         return chromium.launch({ executablePath: override, args: ['--no-sandbox'] });
@@ -58,21 +37,27 @@ export async function launchBrowser() {
     try {
         return await chromium.launch();
     } catch (error) {
-        const nixPath = await findNixChromium();
-        if (nixPath) {
-            return chromium.launch({ executablePath: nixPath, args: ['--no-sandbox'] });
-        }
-
         throw new Error(
             [
                 'Не удалось запустить chromium для UI-стенда.',
-                '- установи браузеры playwright: cd front && bunx playwright install chromium;',
-                '- или укажи путь к chromium в переменной E2E_UI_CHROMIUM;',
-                '- в NixOS-окружениях можно положиться на автоматический nix fallback.',
+                '- установи браузер playwright: cd front && make browser-install;',
+                '- не хватает системных библиотек: bunx playwright install --with-deps chromium (нужен root);',
+                '- или укажи путь к своему chromium в переменной E2E_UI_CHROMIUM.',
+                `Причина: ${launchCause(error)}`,
             ].join('\n'),
             { cause: error },
         );
     }
+}
+
+// Первая строка ошибки playwright всегда общая («browser has been closed»),
+// суть запуска — дальше: нет исполняемого файла или системной библиотеки.
+function launchCause(error) {
+    const line = error.message
+        .split('\n')
+        .find((item) => /executable doesn't exist|Host system is missing dependencies|error while loading shared libraries/u.test(item));
+
+    return line?.replace(/^\[pid=\d+\](\[err\])? /u, '') ?? error.message.split('\n')[0];
 }
 
 // createTrafficSink собирает трафик одной вкладки: WS-кадры ("SENT"/"RECV" + JSON),
@@ -194,6 +179,7 @@ export async function openAppPage(
 ) {
     const { page } = await createAppContext(browser, { appBase, cookie, tag, traffic, cookieName, acceptConsent });
 
+    console.log(`[e2e-ui] Открываю страницу ${hash} (сессия ${tag})`);
     await page.goto(`${appBase}/${hash}`, { waitUntil: 'domcontentloaded' });
 
     return page;
@@ -227,6 +213,7 @@ export async function openEmbedPage(browser, { appBase, token, theme, tag, traff
     const query = theme ? `?theme=${theme}` : '';
     const { context, page } = await createAppContext(browser, { appBase, cookie: null, tag, traffic });
 
+    console.log(`[e2e-ui] Открываю embed-страницу (сессия ${tag})`);
     await page.goto(`${appBase}/embed/#/token/${token}${query}`, { waitUntil: 'domcontentloaded' });
     await page.locator('#embed-canvas-container canvas').first().waitFor({ timeout: APP_LOAD_TIMEOUT_MS });
     await page.locator('.loading-screen').waitFor({

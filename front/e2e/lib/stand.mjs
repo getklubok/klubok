@@ -154,7 +154,7 @@ function deleteStandDiagrams(title) {
 // доступный WS-сервер и рабочий docker exec psql (фикстуры пишутся напрямую
 // в БД). Иначе первый же запрос падает голым "fetch failed".
 async function preflightStand() {
-    const hint = 'Сначала подними dev-стенд: make dev из корня проекта.';
+    const hint = 'Проверь dev-стенд: make dev-status, логи — make dev-logs (запуск — make dev) из корня проекта.';
 
     let ready;
     try {
@@ -208,6 +208,7 @@ export async function createStandData({
         }
     }
 
+    console.log('[e2e-ui] Готовлю данные стенда (пользователи, диаграмма)');
     await preflightStand();
     insertUsersAndSessions();
 

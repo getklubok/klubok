@@ -1,0 +1,1 @@
+export E2E_UI_CHROMIUM="$(nix-shell -p chromium --run 'command -v chromium')"
