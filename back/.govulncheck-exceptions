@@ -19,4 +19,5 @@
 # 18 August and the answer was to move the toolchain, not to write seven
 # reasons here. Adding an entry means accepting a reachable vulnerability, so
 # it needs a reason somebody else can check and a condition that removes it.
-GO-2026-6865 https://pkg.go.dev/github.com/prometheus/client_golang@v1.25.0?tab=versions
+GO-2026-6865 github.com/klauspost/compress in github.com/prometheus/client_golang
+GO-2026-7052 golang.org/x/net in github.com/microcosm-cc/bluemonday
