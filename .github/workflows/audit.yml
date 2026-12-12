@@ -215,6 +215,7 @@ jobs:
       - name: Start postgres
         run: |
           cp back/.envrc.example back/.envrc
+          cp front/.env.development.example front/.env.development
           set -a; source back/.envrc; set +a
           docker run --name klubok-postgres \
             -e POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
