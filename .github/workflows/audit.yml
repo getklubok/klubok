@@ -102,25 +102,6 @@ jobs:
         run: make integration-postgres
         working-directory: ./back
 
-      - name: Build image
-        env:
-          REF_NAME: ${{ github.ref_name }}
-          IMAGE_REF: ghcr.io/getklubok/klubok:audit-${{ github.run_id }}
-        run: docker build --rm -t "${IMAGE_REF}" --build-arg APP_VERSION="${REF_NAME}" -f ./build/Dockerfile .
-
-      # Non-blocking: the alpine base image is slow to patch its CVEs.
-      - name: Run Trivy vulnerability scanner for image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          version: v0.76.2
-          scan-type: image
-          image-ref: ghcr.io/getklubok/klubok:audit-${{ github.run_id }}
-          scanners: "vuln,secret"
-          severity: "MEDIUM,HIGH,CRITICAL"
-          ignore-unfixed: true
-          exit-code: "1"
-          format: table
-
   audit-front:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -174,10 +155,39 @@ jobs:
         run: bun run build
         working-directory: ./front
 
+  audit-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          IMAGE_REF: ghcr.io/getklubok/klubok:audit-${{ github.run_id }}
+        run: docker build --rm -t "${IMAGE_REF}" --build-arg APP_VERSION="${REF_NAME}" -f ./build/Dockerfile .
+
+      # Non-blocking: the alpine base image is slow to patch its CVEs.
+      - name: Run Trivy vulnerability scanner for image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.2
+          scan-type: image
+          image-ref: ghcr.io/getklubok/klubok:audit-${{ github.run_id }}
+          scanners: "vuln,secret"
+          severity: "MEDIUM,HIGH,CRITICAL"
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
   # Браузерные E2E-сценарии (front/e2e): настоящий dev-стенд (postgres в docker,
   # go-стенд back, vite-стенд front) и chromium для playwright. Сценарии
   # гоняются последовательно и делят фикстуры стенда.
   e2e-front:
+    needs: [audit-back, audit-front]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
