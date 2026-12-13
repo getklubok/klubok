@@ -60,6 +60,7 @@ var _ CookieService = (*cookie.Service)(nil)
 
 type SessionService interface {
 	FindByCID(ctx context.Context, cid domain.CookieID) (domain.Session, error)
+	FindByID(ctx context.Context, id domain.SessionID) (domain.Session, error)
 	DeleteByID(ctx context.Context, id domain.SessionID) error
 }
 
@@ -74,9 +75,16 @@ var _ SessionUpdater = (*session.Updater)(nil)
 type SessionCache interface {
 	Add(key domain.CookieID, value domain.Session) (evicted bool)
 	Get(key domain.CookieID) (value domain.Session, ok bool)
+	Remove(key domain.CookieID) bool
 }
 
 var _ SessionCache = (*expirable.LRU[domain.CookieID, domain.Session])(nil)
+
+// SessionInvalidator удаляет сессию из кэша текущей реплики и сообщает об
+// этом остальным.
+type SessionInvalidator interface {
+	Invalidate(ctx context.Context, cid domain.CookieID)
+}
 
 type DiagramService interface {
 	Create(ctx context.Context, title string, userID domain.UserID) (domain.Diagram, error)

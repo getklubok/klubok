@@ -169,7 +169,7 @@ linters:
       - linters:
           - revive
         text: "argument-limit"
-        path: internal\/restapi\/handler\/handler\.go
+        path: internal\/restapi\/handler\/(handler|user_handler)\.go
       - linters:
           - dupl
           - goconst

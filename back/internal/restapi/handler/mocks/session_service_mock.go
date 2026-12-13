@@ -126,6 +126,63 @@ func (_c *SessionServiceMock_FindByCID_Call) RunAndReturn(run func(context.Conte
 	return _c
 }
 
+// FindByID provides a mock function with given fields: ctx, id
+func (_m *SessionServiceMock) FindByID(ctx context.Context, id domain.SessionID) (domain.Session, error) {
+	ret := _m.Called(ctx, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for FindByID")
+	}
+
+	var r0 domain.Session
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, domain.SessionID) (domain.Session, error)); ok {
+		return rf(ctx, id)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, domain.SessionID) domain.Session); ok {
+		r0 = rf(ctx, id)
+	} else {
+		r0 = ret.Get(0).(domain.Session)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, domain.SessionID) error); ok {
+		r1 = rf(ctx, id)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// SessionServiceMock_FindByID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'FindByID'
+type SessionServiceMock_FindByID_Call struct {
+	*mock.Call
+}
+
+// FindByID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - id domain.SessionID
+func (_e *SessionServiceMock_Expecter) FindByID(ctx interface{}, id interface{}) *SessionServiceMock_FindByID_Call {
+	return &SessionServiceMock_FindByID_Call{Call: _e.mock.On("FindByID", ctx, id)}
+}
+
+func (_c *SessionServiceMock_FindByID_Call) Run(run func(ctx context.Context, id domain.SessionID)) *SessionServiceMock_FindByID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(domain.SessionID))
+	})
+	return _c
+}
+
+func (_c *SessionServiceMock_FindByID_Call) Return(_a0 domain.Session, _a1 error) *SessionServiceMock_FindByID_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *SessionServiceMock_FindByID_Call) RunAndReturn(run func(context.Context, domain.SessionID) (domain.Session, error)) *SessionServiceMock_FindByID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // NewSessionServiceMock creates a new instance of SessionServiceMock. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func NewSessionServiceMock(t interface {

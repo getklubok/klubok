@@ -14,8 +14,11 @@ import (
 )
 
 const (
-	// DefaultChannel — имя Redis-канала pub/sub.
-	DefaultChannel = "ws_fanout"
+	// WSChannel — Redis-канал pub/sub для рассылки WS-сообщений между репликами.
+	WSChannel = "ws:fanout"
+
+	// SessionInvalidateChannel — Redis-канал инвалидации кэша сессий.
+	SessionInvalidateChannel = "session:invalidate"
 
 	defaultHeartbeatEvery = 30 * time.Second
 	defaultJanitorEvery   = 15 * time.Second
@@ -103,7 +106,7 @@ func New(cfg Config) (*Fanout, error) {
 	return &Fanout{
 		instance: instance,
 		local:    cfg.Local,
-		log:      log.Named("ws_fanout"),
+		log:      log,
 
 		publish:   cfg.Publish,
 		subscribe: cfg.Subscribe,

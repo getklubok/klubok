@@ -98,6 +98,13 @@ func (h *SSO) SSOCallback(ctx context.Context, params oas.SSOCallbackParams) (oa
 
 	log := zapctx.Grasp(ctx, h.log)
 
+	if params.State == "" || params.SSOState == "" {
+		log.Warn("SSO state is empty")
+		return &oas.SSOCallbackBadRequest{
+			Message: oas.NewOptString("invalid state"),
+		}, nil
+	}
+
 	if params.State != params.SSOState {
 		log.Warn("SSO state mismatch")
 		return &oas.SSOCallbackBadRequest{

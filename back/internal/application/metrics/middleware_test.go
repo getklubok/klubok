@@ -197,7 +197,7 @@ func TestMiddleware(t *testing.T) {
 	}
 }
 
-func TestMiddleware_NilMetrics(t *testing.T) {
+func TestMiddleware_EmptyMetrics(t *testing.T) {
 	tests := []struct {
 		name string
 		m    *Metrics

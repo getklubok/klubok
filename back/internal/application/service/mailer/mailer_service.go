@@ -37,8 +37,13 @@ func (m *Mailer) Send(ctx context.Context, recipients []string, subject string, 
 		return fmt.Errorf("get template: %w", err)
 	}
 
-	maps.Copy(data, m.sysData)
-	content, err := assembleContent(htpl, data)
+	// Пишем в копию: data может быть nil, а системные поля не должны
+	// оставаться в карте вызывающего кода.
+	merged := make(map[string]any, len(data)+len(m.sysData))
+	maps.Copy(merged, data)
+	maps.Copy(merged, m.sysData)
+
+	content, err := assembleContent(htpl, merged)
 	if err != nil {
 		return fmt.Errorf("assemble content: %w", err)
 	}

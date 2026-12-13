@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"go.uber.org/zap"
 
@@ -154,12 +155,13 @@ func (h *Embed) EmbedGet(ctx context.Context, params oas.EmbedGetParams) (oas.Em
 		return &oas.EmbedGetForbidden{}, nil
 	}
 
-	embed, err := h.embedService.GetByID(ctx, embedID)
+	embed, err := h.findEmbed(ctx, log, diagramID, embedID)
 	if err != nil {
 		if errors.Is(err, domain.ErrEmbedNotFound) {
 			log.Warn("Embed not found")
 			return &oas.EmbedGetNotFound{}, nil
 		}
+
 		log.Error("Get embed", zap.Error(err))
 		return &oas.EmbedGetInternalServerError{}, nil
 	}
@@ -204,10 +206,41 @@ func (h *Embed) EmbedDelete(ctx context.Context, params oas.EmbedDeleteParams) (
 		return &oas.EmbedDeleteForbidden{}, nil
 	}
 
+	if _, err := h.findEmbed(ctx, log, diagramID, embedID); err != nil {
+		if errors.Is(err, domain.ErrEmbedNotFound) {
+			log.Warn("Embed not found")
+			return &oas.EmbedDeleteNotFound{}, nil
+		}
+
+		log.Error("Get embed", zap.Error(err))
+		return &oas.EmbedDeleteInternalServerError{}, nil
+	}
+
 	if err := h.embedService.SoftDelete(ctx, embedID); err != nil {
 		log.Error("Soft delete embed", zap.Error(err))
 		return &oas.EmbedDeleteInternalServerError{}, nil
 	}
 
 	return &oas.EmbedDeleteNoContent{}, nil
+}
+
+// findEmbed находит embed по id и убеждается, что он принадлежит диаграмме из
+// запроса: права выше проверены именно на ней.
+func (h *Embed) findEmbed(
+	ctx context.Context,
+	log *zap.Logger,
+	diagramID domain.DiagramID,
+	embedID domain.EmbedID,
+) (domain.DiagramEmbedInfo, error) {
+	embed, err := h.embedService.GetByID(ctx, embedID)
+	if err != nil {
+		return domain.DiagramEmbedInfo{}, fmt.Errorf("get embed: %w", err)
+	}
+
+	if embed.DiagramID != diagramID {
+		log.Warn("Embed belongs to another diagram")
+		return domain.DiagramEmbedInfo{}, domain.ErrEmbedNotFound
+	}
+
+	return embed, nil
 }

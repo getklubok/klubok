@@ -146,9 +146,17 @@ func TestCollaborator_CollaboratorUpsert(t *testing.T) {
 					FindByName(mock.Anything, "unknown").
 					Return(nil, domain.ErrUserNotFound)
 
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+					}).
+					Return(true, nil)
+
 				return &Collaborator{
-					userService: userSvc,
-					log:         zap.NewNop(),
+					userService:       userSvc,
+					permissionService: permSvc,
+					log:               zap.NewNop(),
 				}
 			},
 			want: &oas.CollaboratorUpsertNotFound{
@@ -177,9 +185,17 @@ func TestCollaborator_CollaboratorUpsert(t *testing.T) {
 						Username: "user1",
 					}, nil)
 
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+					}).
+					Return(true, nil)
+
 				return &Collaborator{
-					userService: userSvc,
-					log:         zap.NewNop(),
+					userService:       userSvc,
+					permissionService: permSvc,
+					log:               zap.NewNop(),
 				}
 			},
 			want: &oas.CollaboratorUpsertForbidden{},
@@ -206,9 +222,17 @@ func TestCollaborator_CollaboratorUpsert(t *testing.T) {
 						Username: "john",
 					}, nil)
 
+				permSvc := mocks.NewPermissionServiceMock(t)
+				permSvc.EXPECT().
+					HasDiagramPermission(mock.Anything, domain.DiagramID("diag-1"), domain.UserID("user-1"), []domain.DiagramCollaboratorPermission{
+						domain.DiagramCollaboratorPermissionOwner,
+					}).
+					Return(true, nil)
+
 				return &Collaborator{
-					userService: userSvc,
-					log:         zap.NewNop(),
+					userService:       userSvc,
+					permissionService: permSvc,
+					log:               zap.NewNop(),
 				}
 			},
 			want: &oas.CollaboratorUpsertForbidden{},
@@ -226,14 +250,8 @@ func TestCollaborator_CollaboratorUpsert(t *testing.T) {
 			handler: func(t *testing.T) *Collaborator {
 				t.Helper()
 
+				// Регресс: не-владелец не должен узнать, существует ли пользователь.
 				userSvc := mocks.NewUserServiceMock(t)
-				userSvc.EXPECT().
-					FindByName(mock.Anything, "john").
-					Return(&domain.User{
-						ID:       "user-2",
-						Email:    "john@example.com",
-						Username: "john",
-					}, nil)
 
 				permSvc := mocks.NewPermissionServiceMock(t)
 				permSvc.EXPECT().
@@ -263,10 +281,8 @@ func TestCollaborator_CollaboratorUpsert(t *testing.T) {
 			handler: func(t *testing.T) *Collaborator {
 				t.Helper()
 
+				// Регресс: владелец проверяется до поиска пользователя.
 				userSvc := mocks.NewUserServiceMock(t)
-				userSvc.EXPECT().
-					FindByName(mock.Anything, "john").
-					Return(&domain.User{ID: "user-2", Username: "john"}, nil)
 
 				permSvc := mocks.NewPermissionServiceMock(t)
 				permSvc.EXPECT().

@@ -232,7 +232,9 @@ func TestShape_ShapeUpsert(t *testing.T) {
 					log:               zap.NewNop(),
 				}
 			},
-			want: &oas.ShapeUpsertInternalServerError{},
+			want: &oas.ShapeUpsertBadRequest{
+				Message: oas.NewOptString("convert shape type: unknown shape type: INVALID"),
+			},
 		},
 		{
 			name: "Empty text after sanitize",
@@ -870,19 +872,17 @@ func TestShape_ShapeBatchUpsert(t *testing.T) {
 				sanitizer := mocks.NewTextSanitizerMock(t)
 				sanitizer.EXPECT().Sanitize("Test").Return("Test")
 
-				diagramSvc := mocks.NewDiagramServiceMock(t)
-				diagramSvc.EXPECT().
-					ShapeBatchUpsert(mock.Anything, domain.UserID("user-1"), domain.DiagramID("diag-1"), []domain.DiagramShape{}).
-					Return(nil)
-
+				// Регресс (решение 1.4): невалидный шейп не отбрасывается
+				// молча — весь запрос отклоняется, сервис не вызывается.
 				return &Shape{
-					diagramService:    diagramSvc,
 					permissionService: permSvc,
 					sanitizer:         sanitizer,
 					log:               zap.NewNop(),
 				}
 			},
-			want: &oas.ShapeBatchUpsertNoContent{},
+			want: &oas.ShapeBatchUpsertBadRequest{
+				Message: oas.NewOptString("shape 0: convert shape type: unknown shape type: INVALID"),
+			},
 		},
 		{
 			name: "Empty text after sanitize",

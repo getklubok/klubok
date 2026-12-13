@@ -26,6 +26,10 @@ type Security struct {
 	log *zap.Logger
 
 	sessionCache SessionCache
+
+	// publishInvalidation публикует cid инвалидируемой сессии для остальных
+	// реплик; nil без Redis (одна реплика).
+	publishInvalidation func(ctx context.Context, payload []byte) error
 }
 
 func NewSecurity(
@@ -42,6 +46,8 @@ func NewSecurity(
 		sessionCache: expirable.NewLRU[domain.CookieID, domain.Session](defaultSessionCacheSize, nil, defaultSessionCacheTTL),
 	}
 }
+
+var _ SessionInvalidator = (*Security)(nil)
 
 func (s *Security) HandleSessionCookie(ctx context.Context, _ oas.OperationName, t oas.SessionCookie) (context.Context, error) {
 	apiKey := t.GetAPIKey()
@@ -63,6 +69,36 @@ func (s *Security) HandleSessionCookie(ctx context.Context, _ oas.OperationName,
 	}
 
 	return claims.Context(ctx), nil
+}
+
+// SetInvalidationPublisher включает публикацию инвалидаций в другие реплики.
+func (s *Security) SetInvalidationPublisher(publish func(ctx context.Context, payload []byte) error) {
+	s.publishInvalidation = publish
+}
+
+// Invalidate удаляет сессию из кэша. Ошибка публикации не должна ломать logout:
+// удалённая сессия в этой реплике всё равно перестаёт проходить аутентификацию.
+func (s *Security) Invalidate(ctx context.Context, cid domain.CookieID) {
+	s.sessionCache.Remove(cid)
+
+	if s.publishInvalidation == nil {
+		return
+	}
+
+	if err := s.publishInvalidation(ctx, []byte(cid)); err != nil {
+		zapctx.Grasp(ctx, s.log).Warn("Publish session invalidation",
+			zap.String("cid", cid.String()),
+			zap.Error(err),
+		)
+	}
+}
+
+// ListenInvalidations удаляет из локального кэша сессии, инвалидируемые
+// другими репликами. Работает до закрытия messages.
+func (s *Security) ListenInvalidations(messages <-chan string) {
+	for cid := range messages {
+		s.sessionCache.Remove(domain.CookieID(cid))
+	}
 }
 
 func (s *Security) getSession(ctx context.Context, cid domain.CookieID) (*domain.Session, error) {

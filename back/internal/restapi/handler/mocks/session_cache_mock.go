@@ -124,6 +124,52 @@ func (_c *SessionCacheMock_Get_Call) RunAndReturn(run func(domain.CookieID) (dom
 	return _c
 }
 
+// Remove provides a mock function with given fields: key
+func (_m *SessionCacheMock) Remove(key domain.CookieID) bool {
+	ret := _m.Called(key)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Remove")
+	}
+
+	var r0 bool
+	if rf, ok := ret.Get(0).(func(domain.CookieID) bool); ok {
+		r0 = rf(key)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+
+	return r0
+}
+
+// SessionCacheMock_Remove_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Remove'
+type SessionCacheMock_Remove_Call struct {
+	*mock.Call
+}
+
+// Remove is a helper method to define mock.On call
+//   - key domain.CookieID
+func (_e *SessionCacheMock_Expecter) Remove(key interface{}) *SessionCacheMock_Remove_Call {
+	return &SessionCacheMock_Remove_Call{Call: _e.mock.On("Remove", key)}
+}
+
+func (_c *SessionCacheMock_Remove_Call) Run(run func(key domain.CookieID)) *SessionCacheMock_Remove_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(domain.CookieID))
+	})
+	return _c
+}
+
+func (_c *SessionCacheMock_Remove_Call) Return(_a0 bool) *SessionCacheMock_Remove_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *SessionCacheMock_Remove_Call) RunAndReturn(run func(domain.CookieID) bool) *SessionCacheMock_Remove_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // NewSessionCacheMock creates a new instance of SessionCacheMock. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func NewSessionCacheMock(t interface {

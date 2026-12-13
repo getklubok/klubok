@@ -66,6 +66,28 @@ func (h *Collaborator) CollaboratorUpsert(
 		}, nil
 	}
 
+	// Сначала проверяем владельца: не-владелец не должен различать, существует
+	// ли пользователь с таким ником.
+	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
+		domain.DiagramCollaboratorPermissionOwner,
+	})
+	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			log.Warn("Diagram not found")
+
+			return &oas.CollaboratorUpsertNotFound{}, nil
+		}
+
+		log.Error("Check diagram collaborator permission",
+			zap.Error(err),
+		)
+		return &oas.CollaboratorUpsertInternalServerError{}, nil
+	}
+	if !ok {
+		log.Warn("User is not diagram owner")
+		return &oas.CollaboratorUpsertForbidden{}, nil
+	}
+
 	foundUser, err := h.userService.FindByName(ctx, req.UserNameOrEmail)
 	if err != nil {
 		if errors.Is(err, domain.ErrUserNotFound) {
@@ -89,26 +111,6 @@ func (h *Collaborator) CollaboratorUpsert(
 
 	if req.Permission == oas.DiagramCollaboratorPermissionEnumOWNER {
 		log.Warn("User can't add owner as collaborator")
-		return &oas.CollaboratorUpsertForbidden{}, nil
-	}
-
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-	})
-	if err != nil {
-		if errors.Is(err, domain.ErrDiagramNotFound) {
-			log.Warn("Diagram not found")
-
-			return &oas.CollaboratorUpsertNotFound{}, nil
-		}
-
-		log.Error("Check diagram collaborator permission",
-			zap.Error(err),
-		)
-		return &oas.CollaboratorUpsertInternalServerError{}, nil
-	}
-	if !ok {
-		log.Warn("User is not diagram owner")
 		return &oas.CollaboratorUpsertForbidden{}, nil
 	}
 

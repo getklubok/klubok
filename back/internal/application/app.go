@@ -253,6 +253,8 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 	sessionUpdater := session.NewUpdater(sessionService, cfg.HTTP.Cookie.ExpiresDays, log) //nolint:contextcheck // воркер: ctx создаётся на операцию
 	stops = append(stops, sessionUpdater.Stop)
 
+	securityHandler := handler.NewSecurity(sessionService, sessionUpdater, log)
+
 	ipMasker := domain.IPMasker{
 		Enabled:  cfg.Feature.IPMasking.Enabled,
 		V4Octets: cfg.Feature.IPMasking.V4Octets,
@@ -286,12 +288,12 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 			_ = rdb.Close()
 		})
 
-		pub, sub := fanout.NewRedisTransport(rdb, fanout.DefaultChannel)
+		pub, sub := fanout.NewRedisTransport(rdb, fanout.WSChannel)
 		fanoutService, fanoutErr := fanout.New(fanout.Config{
 			Local:     wsManager,
 			Publish:   pub,
 			Subscribe: sub,
-			Log:       log,
+			Log:       log.Named("ws_fanout"),
 		})
 		if fanoutErr != nil {
 			return nil, fmt.Errorf("new fanout: %w", fanoutErr)
@@ -302,6 +304,16 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 
 		wsManager.SetRemote(fanoutService.RemoteFuncs())
 		broadcastService = fanoutService
+
+		// Кэш сессий локальный в каждой реплике: logout в одной реплике сбрасывает
+		// сессию в кэшах остальных через pub/sub.
+		publishInvalidation, subscribeInvalidations := fanout.NewRedisTransport(rdb, fanout.SessionInvalidateChannel)
+		securityHandler.SetInvalidationPublisher(publishInvalidation)
+
+		invalidations, stopInvalidationSub := subscribeInvalidations(ctx)
+		stops = append(stops, stopInvalidationSub)
+
+		go securityHandler.ListenInvalidations(invalidations)
 	}
 
 	mMetrics := metrics.New(
@@ -378,6 +390,7 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 		sessionService,
 		captchaService,
 		sessionUpdater,
+		securityHandler,
 		log,
 	)
 
@@ -422,8 +435,6 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 		embedPublicHandler,
 		imageHandler,
 	)
-
-	securityHandler := handler.NewSecurity(sessionService, sessionUpdater, log)
 
 	middlewareManager := NewMiddlewareManager(cfg, metrics.Middleware(mMetrics), tracerMiddleware)
 	srv, err := newOASServer(apiHandler, securityHandler, middlewareManager)

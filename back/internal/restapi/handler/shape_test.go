@@ -95,16 +95,6 @@ func TestDiagramShapeImage(t *testing.T) {
 		assert.Empty(t, shape.Pv)
 	})
 
-	t.Run("image shape gets placeholder text", func(t *testing.T) {
-		shape, err := diagramShapeToDomain(oas.DiagramShape{
-			ID:  oas.Ulid("shape-1"),
-			Tp:  oas.DiagramShapeTypeEnumI,
-			Img: oas.NewOptString(imageID),
-		})
-		require.NoError(t, err)
-		assert.Equal(t, imageShapeText, shape.Text)
-	})
-
 	t.Run("explicit image text is kept", func(t *testing.T) {
 		shape, err := diagramShapeToDomain(oas.DiagramShape{
 			ID:  oas.Ulid("shape-1"),

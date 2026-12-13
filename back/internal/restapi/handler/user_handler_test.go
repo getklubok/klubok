@@ -1144,8 +1144,16 @@ func TestUser_UserLogout(t *testing.T) {
 
 				sessionSvc := mocks.NewSessionServiceMock(t)
 				sessionSvc.EXPECT().
+					FindByID(mock.Anything, domain.SessionID("sess-1")).
+					Return(domain.Session{ID: "sess-1", CookieID: "cid-1"}, nil)
+				sessionSvc.EXPECT().
 					DeleteByID(mock.Anything, domain.SessionID("sess-1")).
 					Return(nil)
+
+				// Регресс: удалённая сессия не должна оставаться в кэше.
+				invalidator := mocks.NewSessionInvalidatorMock(t)
+				invalidator.EXPECT().
+					Invalidate(mock.Anything, domain.CookieID("cid-1"))
 
 				cookieSvc := mocks.NewCookieServiceMock(t)
 				cookieSvc.EXPECT().
@@ -1153,9 +1161,10 @@ func TestUser_UserLogout(t *testing.T) {
 					Return(http.Cookie{Name: "session", Value: "", MaxAge: -1})
 
 				return &User{
-					sessionService: sessionSvc,
-					cookieService:  cookieSvc,
-					log:            zap.NewNop(),
+					sessionService:     sessionSvc,
+					sessionInvalidator: invalidator,
+					cookieService:      cookieSvc,
+					log:                zap.NewNop(),
 				}
 			},
 			want: &oas.UserLogoutNoContent{
@@ -1182,8 +1191,16 @@ func TestUser_UserLogout(t *testing.T) {
 
 				sessionSvc := mocks.NewSessionServiceMock(t)
 				sessionSvc.EXPECT().
+					FindByID(mock.Anything, domain.SessionID("sess-1")).
+					Return(domain.Session{ID: "sess-1", CookieID: "cid-1"}, nil)
+				sessionSvc.EXPECT().
 					DeleteByID(mock.Anything, domain.SessionID("sess-1")).
 					Return(errors.New("session error"))
+
+				// Регресс: сессия уходит из кэша, даже если удаление из БД упало.
+				invalidator := mocks.NewSessionInvalidatorMock(t)
+				invalidator.EXPECT().
+					Invalidate(mock.Anything, domain.CookieID("cid-1"))
 
 				cookieSvc := mocks.NewCookieServiceMock(t)
 				cookieSvc.EXPECT().
@@ -1191,9 +1208,10 @@ func TestUser_UserLogout(t *testing.T) {
 					Return(http.Cookie{Name: "session", Value: "", MaxAge: -1})
 
 				return &User{
-					sessionService: sessionSvc,
-					cookieService:  cookieSvc,
-					log:            zap.NewNop(),
+					sessionService:     sessionSvc,
+					sessionInvalidator: invalidator,
+					cookieService:      cookieSvc,
+					log:                zap.NewNop(),
 				}
 			},
 			want: &oas.UserLogoutNoContent{

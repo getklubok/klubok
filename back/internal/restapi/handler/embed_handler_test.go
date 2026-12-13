@@ -524,6 +524,9 @@ func TestEmbed_EmbedDelete(t *testing.T) {
 
 				embedSvc := mocks.NewEmbedServiceMock(t)
 				embedSvc.EXPECT().
+					GetByID(mock.Anything, domain.EmbedID("embed-1")).
+					Return(domain.DiagramEmbedInfo{ID: "embed-1", DiagramID: "diag-1"}, nil)
+				embedSvc.EXPECT().
 					SoftDelete(mock.Anything, domain.EmbedID("embed-1")).
 					Return(nil)
 

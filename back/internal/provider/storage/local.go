@@ -49,7 +49,10 @@ func newLocal(root string) (*local, error) {
 
 // Put записывает объект через временный файл и переименование.
 func (l *local) Put(_ context.Context, key string, r io.Reader, size int64, _ string) error {
-	dst := l.path(key)
+	dst, err := l.path(key)
+	if err != nil {
+		return fmt.Errorf("get path: %w", err)
+	}
 
 	if err := os.MkdirAll(filepath.Dir(dst), storageDirPerm); err != nil {
 		return fmt.Errorf("create shard directory: %w", err)
@@ -94,7 +97,12 @@ func (l *local) Put(_ context.Context, key string, r io.Reader, size int64, _ st
 
 // Open открывает объект и возвращает его размер.
 func (l *local) Open(_ context.Context, key string) (io.ReadCloser, int64, error) {
-	f, err := os.Open(l.path(key))
+	name, err := l.path(key)
+	if err != nil {
+		return nil, 0, fmt.Errorf("get path: %w", err)
+	}
+
+	f, err := os.Open(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, 0, ErrNotFound
 	}
@@ -115,7 +123,12 @@ func (l *local) Open(_ context.Context, key string) (io.ReadCloser, int64, error
 
 // Delete удаляет объект; удаление отсутствующего объекта не является ошибкой.
 func (l *local) Delete(_ context.Context, key string) error {
-	err := os.Remove(l.path(key))
+	name, err := l.path(key)
+	if err != nil {
+		return fmt.Errorf("get path: %w", err)
+	}
+
+	err = os.Remove(name)
 	if err == nil || errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -123,6 +136,11 @@ func (l *local) Delete(_ context.Context, key string) error {
 	return fmt.Errorf("delete storage object: %w", err)
 }
 
-func (l *local) path(key string) string {
-	return filepath.Join(l.root, filepath.FromSlash(key))
+// path строит путь к объекту. Ключ обязан оставаться внутри корня хранилища.
+func (l *local) path(key string) (string, error) {
+	if !filepath.IsLocal(key) {
+		return "", fmt.Errorf("invalid storage key %q: %w", key, ErrInvalidKey)
+	}
+
+	return filepath.Join(l.root, filepath.FromSlash(key)), nil
 }

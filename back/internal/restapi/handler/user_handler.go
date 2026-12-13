@@ -28,12 +28,13 @@ type UserConfig struct {
 type User struct {
 	cfg UserConfig
 
-	userService    UserService
-	avatarService  AvatarService
-	cookieService  CookieService
-	sessionService SessionService
-	captchaService CaptchaService
-	sessionUpdater SessionUpdater
+	userService        UserService
+	avatarService      AvatarService
+	cookieService      CookieService
+	sessionService     SessionService
+	captchaService     CaptchaService
+	sessionUpdater     SessionUpdater
+	sessionInvalidator SessionInvalidator
 
 	log *zap.Logger
 }
@@ -46,17 +47,19 @@ func NewUser(
 	sessionService SessionService,
 	captchaService CaptchaService,
 	sessionUpdater SessionUpdater,
+	sessionInvalidator SessionInvalidator,
 	log *zap.Logger,
 ) *User {
 	return &User{
 		cfg: cfg,
 
-		userService:    userService,
-		avatarService:  avatarService,
-		cookieService:  cookieService,
-		sessionService: sessionService,
-		captchaService: captchaService,
-		sessionUpdater: sessionUpdater,
+		userService:        userService,
+		avatarService:      avatarService,
+		cookieService:      cookieService,
+		sessionService:     sessionService,
+		captchaService:     captchaService,
+		sessionUpdater:     sessionUpdater,
+		sessionInvalidator: sessionInvalidator,
 
 		log: log.Named("user_handler"),
 	}
@@ -530,11 +533,28 @@ func (h *User) UserLogout(ctx context.Context) (oas.UserLogoutRes, error) { //no
 		return &oas.UserLogoutUnauthorized{}, nil
 	}
 
-	if err := h.sessionService.DeleteByID(ctx, claims.SessionID); err != nil {
-		zapctx.Grasp(ctx, h.log).Error("Logout user",
-			zap.String("user_id", claims.UserID.String()),
+	log := zapctx.Grasp(ctx, h.log).With(
+		zap.String("user_id", claims.UserID.String()),
+	)
+
+	// Кэш сессий ключуется по cid, а в claims есть только id сессии.
+	session, err := h.sessionService.FindByID(ctx, claims.SessionID)
+	if err != nil {
+		log.Warn("Find session for logout",
+			zap.String("session_id", claims.SessionID.String()),
 			zap.Error(err),
 		)
+	}
+
+	if err := h.sessionService.DeleteByID(ctx, claims.SessionID); err != nil {
+		log.Error("Logout user",
+			zap.String("session_id", claims.SessionID.String()),
+			zap.Error(err),
+		)
+	}
+
+	if err == nil {
+		h.sessionInvalidator.Invalidate(ctx, session.CookieID)
 	}
 
 	cookie := h.cookieService.Clear()

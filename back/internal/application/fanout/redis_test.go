@@ -22,9 +22,9 @@ func outputClosed(out <-chan string) bool {
 
 func TestPumpMessages_ForwardsAndClosesOnInputClose(t *testing.T) {
 	in := make(chan *redis.Message, 3)
-	in <- &redis.Message{Channel: DefaultChannel, Payload: "first"}
-	in <- &redis.Message{Channel: DefaultChannel, Payload: "second"}
-	in <- &redis.Message{Channel: DefaultChannel, Payload: "third"}
+	in <- &redis.Message{Channel: WSChannel, Payload: "first"}
+	in <- &redis.Message{Channel: WSChannel, Payload: "second"}
+	in <- &redis.Message{Channel: WSChannel, Payload: "third"}
 	close(in)
 
 	out := make(chan string)
@@ -60,7 +60,7 @@ func TestPumpMessages_CancelClosesOutput(t *testing.T) {
 
 func TestPumpMessages_BlockedSendDoesNotLeakAfterCancel(t *testing.T) {
 	in := make(chan *redis.Message, 1)
-	in <- &redis.Message{Channel: DefaultChannel, Payload: "pending"}
+	in <- &redis.Message{Channel: WSChannel, Payload: "pending"}
 
 	// Без буфера и без читателя: отправка out <- блокируется во внутреннем select.
 	out := make(chan string)

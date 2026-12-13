@@ -13,14 +13,24 @@ var (
 )
 
 func Middleware(m *Metrics) func(http.Handler) http.Handler {
+	if m == nil {
+		return func(next http.Handler) http.Handler {
+			return next
+		}
+	}
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 
 			ww := &wrapResponseWriter{ResponseWriter: w}
 			m.HTTPRequestsCurrentInc()
+
+			// Декремент обязан выполниться и при панике в хендлере, иначе
+			// счётчик inflight утечёт.
+			defer m.HTTPRequestsCurrentDec()
+
 			next.ServeHTTP(ww, r)
-			m.HTTPRequestsCurrentDec()
 
 			path := cleanPath(r.URL.Path)
 			m.HTTPRequestsTotalInc(r.Method, path, ww.Status())

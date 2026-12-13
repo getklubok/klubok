@@ -11,6 +11,9 @@ import (
 // ErrNotFound возвращается, когда объекта нет в хранилище.
 var ErrNotFound = errors.New("storage object not found")
 
+// ErrInvalidKey возвращается, когда ключ выходит за пределы хранилища.
+var ErrInvalidKey = errors.New("invalid storage key")
+
 // Storage — контракт хранилища файлов.
 type Storage interface {
 	Put(ctx context.Context, key string, r io.Reader, size int64, contentType string) error
