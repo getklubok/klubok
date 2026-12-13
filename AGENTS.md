@@ -31,6 +31,7 @@ cd front && bun e2e/scenarios/<свой>.mjs   # свой временный с�
 ```
 
 - Временный сценарий — в `front/e2e/scenarios/` (каркас — `realtime-echo.mjs`, данные — `createStandData`/`cleanupStandData` из `front/e2e/lib/stand.mjs`), потом удаляй; постоянный — только как регресс, упомяни в `front/e2e/README.md`.
-- chromium нет → `cd front && make browser-install`; playwright ругается на системные библиотеки → `bunx playwright install --with-deps chromium` (нужен root) или путь в `E2E_UI_CHROMIUM`. В NixOS браузеру playwright не хватает системных библиотек — всегда задавай `E2E_UI_CHROMIUM` (`"$(nix-shell -p chromium --run 'command -v chromium')"`), автоматического fallback нет.
+- chromium нет → `cd front && make browser-install`; playwright ругается на системные библиотеки → `bunx playwright install --with-deps chromium` (нужен root) или путь в `E2E_UI_CHROMIUM`. В NixOS браузеру playwright не хватает системных библиотек: если в `PATH` нет chromium — задавай `E2E_UI_CHROMIUM` (`"$(nix-shell -p chromium --run 'command -v chromium')"`), автоматического fallback на nix-shell нет.
+- Конфиг стенда (порты, БД, cookie) прогон берёт сам из `.run/stand.env` (пишет `scripts/dev.sh`) и не читает `back/.envrc` / `front/.env.*`; `E2E_UI_*` задавай только для переопределения.
 - Стенд пишет напрямую в dev-БД (`docker exec klubok-postgres psql`) — только против локального `make dev`.
 <!-- UI_STAND_END -->

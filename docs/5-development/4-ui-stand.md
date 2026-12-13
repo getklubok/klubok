@@ -8,9 +8,22 @@
 - Установленные зависимости фронта: `make init` в `front`.
 - Chromium: playwright разрешает его в порядке приоритета:
     1. путь из переменной `E2E_UI_CHROMIUM`;
-    2. собственные браузеры playwright (`cd front && make browser-install`; если не хватает системных библиотек — `bunx playwright install --with-deps chromium`).
+    2. собственные браузеры playwright (`cd front && make browser-install`; если не хватает системных библиотек — `bunx playwright install --with-deps chromium`);
+    3. если браузер playwright не запустился — chromium из `PATH` (`chromium`, `chromium-browser`, `google-chrome`, `google-chrome-stable`).
 
-В NixOS браузеру playwright не хватает системных библиотек — собери chromium через nix и передай путь: `E2E_UI_CHROMIUM="$(nix-shell -p chromium --run 'command -v chromium')" make e2e-ui` (удобно один раз экспортировать в профиле оболочки). Автоматического fallback на nix-shell нет: он привязывал бы стенд к окружению одного разработчика.
+В NixOS браузеру playwright не хватает системных библиотек. Если в `PATH` есть chromium (например, из `nix profile install chromium` или конфигурации системы), ничего задавать не нужно. Иначе передай путь: `E2E_UI_CHROMIUM="$(nix-shell -p chromium --run 'command -v chromium')" make e2e-ui` (удобно один раз экспортировать в профиле оболочки). Автоматического fallback на nix-shell нет: он привязывал бы стенд к окружению одного разработчика.
+
+## Конфиг стенда
+
+Прогон не читает настроечные файлы (`back/.envrc`, `front/.env.*`) — он следует за стендом:
+
+- стенд уже запущен — конфиг берётся из `.run/stand.env`, куда `scripts/dev.sh` пишет фактические настройки стенда (адреса, контейнер, пользователь и БД, имя cookie);
+- стенд не запущен и `back/.envrc` есть — поднимается как `make dev`, прогон читает `.run/stand.env`;
+- стенд не запущен и `back/.envrc` нет (CI) — прогон выставляет свой конфиг back и front, создаёт контейнер `klubok-postgres` и поднимает стенд.
+
+Поэтому локальные настройки разработчика (другие порты, пароль БД, имя cookie) не ломают сценарии. Переменные, заданные до запуска, имеют приоритет над `.run/stand.env` и конфигом прогона; всё, что прогон выставил сам, на выходе восстанавливается.
+
+Все сценарии идут с одного адреса: лимит запросов в минуту (`HTTP_RATE_LIMIT_BY_IP`) должен его вмещать — в `back/.envrc.example` для стенда стоит `1000`.
 
 ## Запуск
 
@@ -229,6 +242,8 @@ createStandData({ collaborators: [], connections: [{ from: 0, to: 1 }] });
 
 ## Переменные окружения
 
+Необязательны: значения стенда прогон берёт сам (см. «Конфиг стенда»), переменная нужна, только чтобы их переопределить.
+
 | Переменная            | По умолчанию                | Назначение                      |
 | --------------------- | --------------------------- | ------------------------------- |
 | `E2E_UI_CHROMIUM`     | —                           | Путь к исполняемому chromium    |
@@ -236,6 +251,8 @@ createStandData({ collaborators: [], connections: [{ from: 0, to: 1 }] });
 | `E2E_UI_APP_BASE`     | `http://localhost:5173`     | База фронтенда                  |
 | `E2E_UI_WS_BASE`      | `ws://localhost:5171/ws`    | База диаграммного WS (preflight) |
 | `E2E_UI_DB_CONTAINER` | `klubok-postgres`           | Контейнер PostgreSQL dev-стенда |
+| `E2E_UI_DB_USER`      | `postgres`                  | Пользователь PostgreSQL (`docker exec psql`) |
+| `E2E_UI_DB_NAME`      | `postgres`                  | База PostgreSQL                 |
 | `E2E_UI_COOKIE_NAME`  | `KLUBOK_SID`                | Имя session-cookie              |
 
 ## Ограничения

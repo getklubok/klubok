@@ -15,6 +15,7 @@ FRONT_LOG="$LOG_DIR/front.log"
 BACK_PGID_FILE="$RUN_DIR/back.pgid"
 FRONT_PGID_FILE="$RUN_DIR/front.pgid"
 LOCK_FILE="$RUN_DIR/dev.lock"
+STAND_ENV_FILE="$RUN_DIR/stand.env"
 DB_CONTAINER="klubok-postgres"
 
 DB_TIMEOUT=30     # секунд на ожидание готовности postgres
@@ -74,8 +75,10 @@ ensure_user_path() {
 	done
 }
 
-# Загружает переменные из back/.envrc (работает и без direnv).
-# strict=strict — отсутствие файла фатально (нужно для запуска back).
+# Загружает переменные из back/.envrc (работает и без direnv). Без файла конфиг
+# берётся из окружения — так стенд поднимает scripts/e2e-ui.sh в CI; признак
+# готового конфига — HTTP_PORT.
+# strict=strict — ни файла, ни конфига в окружении: фатально (нужно для запуска back).
 load_env() {
 	local strict="${1:-loose}"
 	if [[ -f "$ROOT/back/.envrc" ]]; then
@@ -83,8 +86,10 @@ load_env() {
 		# shellcheck disable=SC1091
 		source "$ROOT/back/.envrc"
 		set +a
+	elif [[ -n "${HTTP_PORT:-}" ]]; then
+		info "back/.envrc нет — конфиг back берётся из окружения"
 	elif [[ "$strict" == "strict" ]]; then
-		die "Нет файла back/.envrc — скопируй его из back/.envrc.example или выполни make init в ./back"
+		die "Нет файла back/.envrc и конфига в окружении — скопируй его из back/.envrc.example или выполни make init в ./back"
 	else
 		warn "Нет back/.envrc — порты взяты по умолчанию"
 	fi
@@ -94,6 +99,21 @@ load_env() {
 	POSTGRES_USER="${POSTGRES_USER:-postgres}"
 	POSTGRES_DB="${POSTGRES_DB:-postgres}"
 	FRONT_PORT="${FRONT_PORT:-5173}"
+}
+
+# Пишет фактический конфиг стенда (адреса, контейнер и учётку БД, имя cookie)
+# в E2E_UI_*-переменных: отсюда его читает scripts/e2e-ui.sh, поэтому сценарии
+# следуют за стендом и не зависят от того, откуда стенд взял настройки.
+write_stand_env() {
+	cat >"$STAND_ENV_FILE" <<EOF
+E2E_UI_API_BASE=http://localhost:${HTTP_PORT}/api
+E2E_UI_APP_BASE=http://localhost:${FRONT_PORT}
+E2E_UI_WS_BASE=ws://localhost:${WEBSOCKET_PORT}/ws
+E2E_UI_DB_CONTAINER=${DB_CONTAINER}
+E2E_UI_DB_USER=${POSTGRES_USER}
+E2E_UI_DB_NAME=${POSTGRES_DB}
+E2E_UI_COOKIE_NAME=${COOKIE_NAME:-KLUBOK_SID}
+EOF
 }
 
 # --- проверки ----------------------------------------------------------
@@ -298,6 +318,7 @@ cmd_start() {
 		front) start_front ;;
 		*)     die "Неизвестная цель для start: $target (допустимо: all|back|front)" ;;
 	esac
+	write_stand_env
 	print_urls
 }
 

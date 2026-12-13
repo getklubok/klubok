@@ -14,6 +14,8 @@ const API_BASE = process.env.E2E_UI_API_BASE ?? 'http://localhost:5172/api';
 const APP_BASE = process.env.E2E_UI_APP_BASE ?? 'http://localhost:5173';
 const WS_BASE = process.env.E2E_UI_WS_BASE ?? 'ws://localhost:5171/ws';
 const DB_CONTAINER = process.env.E2E_UI_DB_CONTAINER ?? 'klubok-postgres';
+const DB_USER = process.env.E2E_UI_DB_USER ?? 'postgres';
+const DB_NAME = process.env.E2E_UI_DB_NAME ?? 'postgres';
 const COOKIE_NAME = process.env.E2E_UI_COOKIE_NAME ?? 'KLUBOK_SID';
 
 // Фиксированные id (пользователи, сессии) — ULID: Crockford base32, алфавит
@@ -98,7 +100,7 @@ const SHAPE_B = {
 function psql(sql) {
     execFileSync(
         'docker',
-        ['exec', DB_CONTAINER, 'psql', '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-c', sql],
+        ['exec', DB_CONTAINER, 'psql', '-U', DB_USER, '-d', DB_NAME, '-v', 'ON_ERROR_STOP=1', '-c', sql],
         { stdio: ['ignore', 'pipe', 'pipe'] },
     );
 }

@@ -2,7 +2,7 @@
 // изолированных сессиях и сбор трафика (WS-кадры, не-GET запросы, ошибки).
 // См. front/e2e/README.md.
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { accessSync, constants, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { chromium } from 'playwright';
@@ -25,8 +25,9 @@ const ARTIFACTS_DIR = join(import.meta.dirname, '..', 'artifacts');
 // Размер окна: координаты драгов в сценариях подобраны под него.
 export const VIEWPORT = { width: 1400, height: 900 };
 
-// launchBrowser запускает chromium: явный путь из E2E_UI_CHROMIUM или
-// собственный браузер playwright.
+// launchBrowser запускает chromium: явный путь из E2E_UI_CHROMIUM, собственный
+// браузер playwright или, если тому не хватает системных библиотек (NixOS), —
+// chromium из PATH.
 export async function launchBrowser() {
     console.log('[e2e-ui] Запускаю chromium');
     const override = process.env.E2E_UI_CHROMIUM;
@@ -37,17 +38,55 @@ export async function launchBrowser() {
     try {
         return await chromium.launch();
     } catch (error) {
-        throw new Error(
-            [
-                'Не удалось запустить chromium для UI-стенда.',
-                '- установи браузер playwright: cd front && make browser-install;',
-                '- не хватает системных библиотек: bunx playwright install --with-deps chromium (нужен root);',
-                '- или укажи путь к своему chromium в переменной E2E_UI_CHROMIUM.',
-                `Причина: ${launchCause(error)}`,
-            ].join('\n'),
-            { cause: error },
-        );
+        const system = findSystemChromium();
+        if (!system) {
+            throw launchFailure(error, '');
+        }
+        console.log(`[e2e-ui] Браузер playwright не запустился — пробую chromium из PATH: ${system}`);
+        try {
+            return await chromium.launch({ executablePath: system, args: ['--no-sandbox'] });
+        } catch (systemError) {
+            throw launchFailure(
+                error,
+                `\n- chromium из PATH (${system}) тоже не запустился: ${launchCause(systemError)}`,
+            );
+        }
     }
+}
+
+// Типовые имена исполняемых файлов chromium в Unix-системах.
+const SYSTEM_CHROMIUM_NAMES = ['chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable'];
+
+// Путь к первому исполняемому chromium в PATH или null.
+function findSystemChromium() {
+    for (const dir of (process.env.PATH ?? '').split(':')) {
+        for (const name of SYSTEM_CHROMIUM_NAMES) {
+            const candidate = join(dir, name);
+            try {
+                accessSync(candidate, constants.X_OK);
+                return candidate;
+            } catch {
+                // нет такого файла или он не исполняемый — смотрим дальше
+            }
+        }
+    }
+
+    return null;
+}
+
+function launchFailure(error, extra) {
+    return new Error(
+        [
+            'Не удалось запустить chromium для UI-стенда.',
+            '- установи браузер playwright: cd front && make browser-install;',
+            '- не хватает системных библиотек: bunx playwright install --with-deps chromium (нужен root);',
+            '- или укажи путь к своему chromium в переменной E2E_UI_CHROMIUM.',
+            `Причина: ${launchCause(error)}`,
+        ]
+            .join('\n')
+            .concat(extra),
+        { cause: error },
+    );
 }
 
 // Первая строка ошибки playwright всегда общая («browser has been closed»),
