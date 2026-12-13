@@ -9,6 +9,7 @@ export default defineConfig({
         conditions: ['browser'],
     },
     test: {
+        expect: { requireAssertions: true },
         setupFiles: ['./vitest.setup.ts'],
         environment: 'jsdom',
     },

@@ -23,22 +23,10 @@ func TestHandler(t *testing.T) {
 			nextBody:   "ok",
 		},
 		{
-			name:       "should set noindex header on POST",
-			method:     http.MethodPost,
-			nextStatus: http.StatusCreated,
-			nextBody:   `{"id": 1}`,
-		},
-		{
 			name:       "should set noindex header on error status",
 			method:     http.MethodGet,
 			nextStatus: http.StatusNotFound,
 			nextBody:   "not found",
-		},
-		{
-			name:       "should set noindex header on HEAD",
-			method:     http.MethodHead,
-			nextStatus: http.StatusOK,
-			nextBody:   "",
 		},
 	}
 

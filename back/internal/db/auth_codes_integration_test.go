@@ -21,9 +21,6 @@ const testAuthCodeResendInterval = 60 * time.Second
 // TestIntegration_AuthCodeUpsert проверяет условный upsert кода авторизации
 // на реальной БД: окно повторной отправки и refresh created_at.
 func TestIntegration_AuthCodeUpsert(t *testing.T) {
-	uc := setup(t)
-	queries := sqlc.New(testDB.Pool())
-
 	tests := []struct {
 		name string
 		run  func(t *testing.T)
@@ -31,6 +28,9 @@ func TestIntegration_AuthCodeUpsert(t *testing.T) {
 		{
 			name: "First upsert inserts code",
 			run: func(t *testing.T) {
+				uc := setup(t)
+				queries := sqlc.New(testDB.Pool())
+
 				user := createUser(t, uc, "auth-code-first@example.com")
 
 				rows, err := queries.AuthCodeUpsert(testCtx, sqlc.AuthCodeUpsertParams{
@@ -50,6 +50,9 @@ func TestIntegration_AuthCodeUpsert(t *testing.T) {
 		{
 			name: "Resend inside interval is throttled and keeps old code",
 			run: func(t *testing.T) {
+				uc := setup(t)
+				queries := sqlc.New(testDB.Pool())
+
 				user := createUser(t, uc, "auth-code-throttle@example.com")
 
 				_, err := queries.AuthCodeUpsert(testCtx, sqlc.AuthCodeUpsertParams{
@@ -81,6 +84,9 @@ func TestIntegration_AuthCodeUpsert(t *testing.T) {
 		{
 			name: "Resend after interval updates code and refreshes created_at",
 			run: func(t *testing.T) {
+				uc := setup(t)
+				queries := sqlc.New(testDB.Pool())
+
 				user := createUser(t, uc, "auth-code-resend@example.com")
 
 				_, err := queries.AuthCodeUpsert(testCtx, sqlc.AuthCodeUpsertParams{
@@ -110,10 +116,16 @@ func TestIntegration_AuthCodeUpsert(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, int64(1), rows)
 
-				code, err := queries.AuthCodeFind(testCtx, user.Email, "555555")
+				_, err = queries.AuthCodeFind(testCtx, user.Email, "555555")
 				require.NoError(t, err)
-				assert.True(t, code.CreatedAt.After(time.Now().Add(-10*time.Second)),
-					"created_at should be refreshed on resend")
+
+				var refreshed bool
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT created_at > now() - interval '10 seconds' FROM auth_codes WHERE user_email = $1",
+					user.Email,
+				).Scan(&refreshed)
+				require.NoError(t, err)
+				assert.True(t, refreshed, "created_at should be refreshed on resend")
 			},
 		},
 	}

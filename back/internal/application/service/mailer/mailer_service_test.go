@@ -1,14 +1,16 @@
 package mailer
 
 import (
-	"errors"
-	"html/template"
+	"context"
 	"os"
+	"path"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	mail "github.com/wneessen/go-mail"
 
 	"klubok/internal/application/service/mailer/mocks"
 )
@@ -16,92 +18,128 @@ import (
 func TestMailer_Send(t *testing.T) {
 	ctx := t.Context()
 
-	type args struct {
+	tests := []struct {
+		name       string
 		recipients []string
 		subject    string
 		tpl        Template
 		content    map[string]any
-	}
-	tests := []struct {
-		name    string
-		service func() *Mailer
-		args    args
-		err     error
+		wantTo     []string
+		wantBody   []string
 	}{
 		{
-			name: "send mail",
-			service: func() *Mailer {
-				client := mocks.NewMailClientMock(t)
-
-				client.EXPECT().
-					DialAndSendWithContext(mock.Anything, mock.Anything).
-					Return(nil)
-
-				return &Mailer{
-					from:   "MyApp <no-reply@domain.tld>",
-					client: client,
-				}
+			name:       "send mail with system data merged into the template",
+			recipients: []string{"test@domain.tld"},
+			subject:    "Registration",
+			tpl:        TemplateRegisterSuccess,
+			content: map[string]any{
+				"userID":       "user-1",
+				"activateCode": "123456",
+				"timeString":   "5 минут",
 			},
-			args: args{
-				recipients: []string{"test@domain.tld"},
-				subject:    "Auth code",
-				tpl:        TemplateAuthCode,
-				content: map[string]any{
-					"code":       "123456",
-					"timeString": "5 минут",
-				},
-			},
-			err: nil,
+			wantTo:   []string{"<test@domain.tld>"},
+			wantBody: []string{"https://app.example.com/#/activate/user-1/123456"},
+		},
+		{
+			name:       "nil data is allowed when system data is set",
+			recipients: []string{"one@domain.tld", "two@domain.tld"},
+			subject:    "Auth code",
+			tpl:        TemplateAuthCode,
+			content:    nil,
+			wantTo:     []string{"<one@domain.tld>", "<two@domain.tld>"},
+			wantBody:   []string{"cid:logo.png"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := tt.service().Send(ctx, tt.args.recipients, tt.args.subject, tt.args.tpl, tt.args.content)
-			assert.Equal(t, tt.err, err)
+			client := mocks.NewMailClientMock(t)
+			client.EXPECT().
+				DialAndSendWithContext(mock.Anything, mock.Anything).
+				RunAndReturn(func(_ context.Context, messages ...*mail.Msg) error {
+					require.Len(t, messages, 1)
+
+					msg := messages[0]
+
+					assert.Equal(t, []string{`"MyApp" <no-reply@domain.tld>`}, msg.GetFromString())
+					assert.Equal(t, tt.wantTo, msg.GetToString())
+					assert.Equal(t, []string{tt.subject}, msg.GetGenHeader(mail.HeaderSubject))
+
+					body, err := msg.GetParts()[0].GetContent()
+					require.NoError(t, err)
+					for _, want := range tt.wantBody {
+						assert.Contains(t, string(body), want)
+					}
+
+					// Логотип вложен в письмо под тем же Content-ID, на который ссылается cid в теле.
+					embeds := msg.GetEmbeds()
+					require.Len(t, embeds, 1)
+					assert.Equal(t, "logo.png", embeds[0].Name)
+					assert.Equal(t, "image/png", string(embeds[0].ContentType))
+					assert.Equal(t, []string{"logo.png"}, embeds[0].Header.Values(mail.HeaderContentID.String()))
+
+					return nil
+				})
+
+			service := &Mailer{
+				from:   "MyApp <no-reply@domain.tld>",
+				client: client,
+				sysData: map[string]any{
+					"sysAppURL": "https://app.example.com",
+				},
+			}
+
+			err := service.Send(ctx, tt.recipients, tt.subject, tt.tpl, tt.content)
+			assert.NoError(t, err)
+			// Системные поля не должны попасть в карту вызывающего кода.
+			assert.NotContains(t, tt.content, "sysAppURL")
 		})
 	}
 }
 
 func Test_getTemplate(t *testing.T) {
-	type args struct {
-		tpl Template
-	}
 	tests := []struct {
 		name string
-		args args
-		want *template.Template
-		err  error
+		tpl  Template
+		data map[string]any
+		want []string
 	}{
 		{
 			name: "auth code template",
-			args: args{
-				tpl: TemplateAuthCode,
+			tpl:  TemplateAuthCode,
+			data: map[string]any{
+				"code":       "123456",
+				"timeString": "5 минут",
 			},
-			want: template.Must(template.New("html_template").ParseFS(efs, LayoutBase.String(), TemplateAuthCode.String())),
-			err:  nil,
+			want: []string{"123456", "5 минут"},
 		},
 		{
 			name: "successful registration template",
-			args: args{
-				tpl: TemplateRegisterSuccess,
+			tpl:  TemplateRegisterSuccess,
+			data: map[string]any{
+				"sysAppURL":    "https://app.example.com",
+				"userID":       "user-1",
+				"activateCode": "code-1",
+				"timeString":   "7 дней",
 			},
-			want: template.Must(template.New("html_template").ParseFS(efs, LayoutBase.String(), TemplateRegisterSuccess.String())),
-			err:  nil,
-		},
-		{
-			name: "unknown template",
-			args: args{
-				tpl: "unknown",
-			},
-			want: nil,
-			err:  errors.New("unknown template: unknown"),
+			want: []string{"https://app.example.com/#/activate/user-1/code-1", "7 дней"},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := getTemplate(tt.args.tpl)
-			assert.Equal(t, tt.want, got)
-			assert.Equal(t, tt.err, err)
+			got, err := getTemplate(tt.tpl)
+			require.NoError(t, err)
+
+			// Имена шаблонов берём из самого парсера, а не повторяем вызов ParseFS.
+			defined := got.DefinedTemplates()
+			assert.Contains(t, defined, strconv.Quote(LayoutBaseFilename))
+			assert.Contains(t, defined, strconv.Quote(path.Base(tt.tpl.String())))
+			assert.Contains(t, defined, strconv.Quote("content"))
+
+			content, err := assembleContent(got, tt.data)
+			require.NoError(t, err)
+			for _, want := range tt.want {
+				assert.Contains(t, content, want)
+			}
 		})
 	}
 }
@@ -118,12 +156,11 @@ func Test_assembleMessage(t *testing.T) {
 		fname string
 	}
 	tests := []struct {
-		name        string
-		htpl        Template
-		data        map[string]any
-		args        args
-		fnameActual string
-		want        result
+		name string
+		htpl Template
+		data map[string]any
+		args args
+		want result
 	}{
 		{
 			name: "assemble message: auth code template",
@@ -137,7 +174,6 @@ func Test_assembleMessage(t *testing.T) {
 				recipients: []string{"test@domain.tld"},
 				subject:    "Auth code",
 			},
-			fnameActual: "testdata/auth_code.actual.html",
 			want: result{
 				from:  []string{`"MyApp" <no-reply@domain.tld>`},
 				to:    []string{"<test@domain.tld>"},
@@ -158,7 +194,6 @@ func Test_assembleMessage(t *testing.T) {
 				recipients: []string{"test@domain.tld"},
 				subject:    "Successful registration",
 			},
-			fnameActual: "testdata/register_success.actual.html",
 			want: result{
 				from:  []string{`"MyApp" <no-reply@domain.tld>`},
 				to:    []string{"<test@domain.tld>"},
@@ -169,31 +204,23 @@ func Test_assembleMessage(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			htpl, err := getTemplate(tt.htpl)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			content, err := assembleContent(htpl, tt.data)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 
 			got, err := assembleMessage(tt.args.from, tt.args.recipients, tt.args.subject, content)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, tt.want.from, got.GetFromString())
 			assert.Equal(t, tt.want.to, got.GetToString())
 
 			actual, err := got.GetParts()[0].GetContent()
-			assert.NoError(t, err)
-			contentToFile(t, tt.fnameActual, actual)
+			require.NoError(t, err)
 
 			expected := contentFromFile(t, tt.want.fname)
 			assert.Equal(t, string(expected), string(actual))
 		})
 	}
-}
-
-func contentToFile(t *testing.T, fpath string, content []byte) {
-	t.Helper()
-
-	err := os.WriteFile(fpath, content, 0600)
-	require.NoError(t, err)
 }
 
 func contentFromFile(t *testing.T, fpath string) []byte {

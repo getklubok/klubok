@@ -14,22 +14,26 @@ const imageShapeText = "i"
 // ErrInvalidShape — шейп не прошёл доменную валидацию.
 var ErrInvalidShape = errors.New("invalid shape")
 
-func diagramShapesToDomain(src []oas.DiagramShape) []domain.DiagramShape {
+func diagramShapesToDomain(src []oas.DiagramShape) ([]domain.DiagramShape, error) {
 	if src == nil {
-		return nil
+		return nil, nil
 	}
 
 	dst := make([]domain.DiagramShape, 0, len(src))
-	for _, item := range src {
+	for i, item := range src {
 		s, err := diagramShapeToDomain(item)
 		if err != nil {
-			continue
+			return nil, fmt.Errorf("shape %d: %w", i, err)
+		}
+
+		if err := validateShape(s); err != nil {
+			return nil, fmt.Errorf("shape %d: %w", i, err)
 		}
 
 		dst = append(dst, s)
 	}
 
-	return dst
+	return dst, nil
 }
 
 func diagramShapeToDomain(src oas.DiagramShape) (domain.DiagramShape, error) {

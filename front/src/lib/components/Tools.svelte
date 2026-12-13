@@ -14,6 +14,7 @@
     import DiagramListModal from './DiagramListModal.svelte';
     import UserAvatar from './UserAvatar.svelte';
     import { api } from '../Api';
+    import { onDestroy } from 'svelte';
     import { avatarVersion, currentUser } from '../stores';
     import type { RespDataMsg } from '../types';
     import { resolvedThemeStore, themeStore, type Theme } from '../stores/theme';
@@ -23,6 +24,11 @@
     let avatarInput = $state<HTMLInputElement>();
     let avatarSaving = $state(false);
     let avatarError = $state('');
+    let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+    onDestroy(() => {
+        clearTimeout(copyTimer);
+    });
 
     const MAX_BUTTON_LENGTH = 20;
 
@@ -38,9 +44,14 @@
 
     async function copyUsername() {
         if ($currentUser?.username) {
-            await navigator.clipboard.writeText($currentUser.username);
-            copySuccess = true;
-            setTimeout(() => (copySuccess = false), 2000);
+            try {
+                await navigator.clipboard.writeText($currentUser.username);
+                copySuccess = true;
+                clearTimeout(copyTimer);
+                copyTimer = setTimeout(() => (copySuccess = false), 2000);
+            } catch {
+                copySuccess = false;
+            }
         }
     }
 

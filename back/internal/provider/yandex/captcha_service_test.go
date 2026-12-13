@@ -1,10 +1,13 @@
 package yandex
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/zap"
@@ -20,20 +23,25 @@ func (m *MockTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return m.RoundTripFunc(req)
 }
 
-func TestCaptchaService_Check(t *testing.T) {
-	ctx := t.Context()
+func TestNewCaptchaService(t *testing.T) {
+	srv := NewCaptchaService("key", zap.NewNop())
 
+	assert.Equal(t, defaultTimeout, srv.client.Timeout)
+}
+
+func TestCaptchaService_Check(t *testing.T) {
 	tests := []struct {
-		name    string
-		srvFunc func(t *testing.T) *CaptchaService
-		want    bool
+		name      string
+		canceled  bool
+		transport func(t *testing.T) *MockTransport
+		want      bool
 	}{
 		{
 			name: "Should success check token",
-			srvFunc: func(t *testing.T) *CaptchaService {
+			transport: func(t *testing.T) *MockTransport {
 				t.Helper()
 
-				mockTransport := &MockTransport{
+				return &MockTransport{
 					RoundTripFunc: func(req *http.Request) (*http.Response, error) {
 						assert.Equal(t, "https://smartcaptcha.cloud.yandex.ru/validate", req.URL.String())
 						assert.Equal(t, http.MethodPost, req.Method)
@@ -46,23 +54,10 @@ func TestCaptchaService_Check(t *testing.T) {
 						assert.Equal(t, "token-string", req.Form.Get("token"))
 						assert.Equal(t, "0.0.0.0", req.Form.Get("ip"))
 
-						jsonBody := `{
+						return jsonResponse(http.StatusOK, `{
 							"status": "ok",
 							"message": "success"
-						}`
-
-						return &http.Response{
-							StatusCode: http.StatusOK,
-							Body:       io.NopCloser(strings.NewReader(jsonBody)),
-						}, nil
-					},
-				}
-
-				return &CaptchaService{
-					serverKey: "key",
-					log:       zap.NewNop(),
-					client: &http.Client{
-						Transport: mockTransport,
+						}`), nil
 					},
 				}
 			},
@@ -70,51 +65,74 @@ func TestCaptchaService_Check(t *testing.T) {
 		},
 		{
 			name: "Should fail check token",
-			srvFunc: func(t *testing.T) *CaptchaService {
+			transport: func(t *testing.T) *MockTransport {
 				t.Helper()
 
-				mockTransport := &MockTransport{
-					RoundTripFunc: func(req *http.Request) (*http.Response, error) {
-						jsonBody := `{
+				return &MockTransport{
+					RoundTripFunc: func(*http.Request) (*http.Response, error) {
+						return jsonResponse(http.StatusOK, `{
 							"status": "failed",
 							"message": ""
-						}`
-
-						return &http.Response{
-							StatusCode: http.StatusOK,
-							Body:       io.NopCloser(strings.NewReader(jsonBody)),
-						}, nil
-					},
-				}
-
-				return &CaptchaService{
-					serverKey: "key",
-					log:       zap.NewNop(),
-					client: &http.Client{
-						Transport: mockTransport,
+						}`), nil
 					},
 				}
 			},
 			want: false,
 		},
 		{
-			name: "Status 500",
-			srvFunc: func(t *testing.T) *CaptchaService {
+			name: "Should allow access on transport error",
+			transport: func(t *testing.T) *MockTransport {
 				t.Helper()
 
-				mockTransport := &MockTransport{
-					RoundTripFunc: func(req *http.Request) (*http.Response, error) {
+				return &MockTransport{
+					RoundTripFunc: func(*http.Request) (*http.Response, error) {
+						return nil, errors.New("connection reset")
+					},
+				}
+			},
+			want: true,
+		},
+		{
+			name: "Should allow access on non JSON body",
+			transport: func(t *testing.T) *MockTransport {
+				t.Helper()
+
+				return &MockTransport{
+					RoundTripFunc: func(*http.Request) (*http.Response, error) {
 						return &http.Response{
-							StatusCode: http.StatusInternalServerError,
+							StatusCode: http.StatusOK,
+							Body:       io.NopCloser(strings.NewReader("<html>oops</html>")),
 						}, nil
 					},
 				}
+			},
+			want: true,
+		},
+		{
+			name: "Should allow access on status 500",
+			transport: func(t *testing.T) *MockTransport {
+				t.Helper()
 
-				return &CaptchaService{
-					serverKey: "key",
-					log:       zap.NewNop(),
-					client: &http.Client{
-						Transport: mockTransport,
+				return &MockTransport{
+					RoundTripFunc: func(*http.Request) (*http.Response, error) {
+						return &http.Response{
+							StatusCode: http.StatusInternalServerError,
+							Body:       http.NoBody,
+						}, nil
+					},
+				}
+			},
+			want: true,
+		},
+		{
+			name:     "Should allow access on canceled context",
+			canceled: true,
+			transport: func(t *testing.T) *MockTransport {
+				t.Helper()
+
+				return &MockTransport{
+					RoundTripFunc: func(req *http.Request) (*http.Response, error) {
+						return nil, req.Context().Err()
 					},
 				}
 			},
@@ -123,9 +141,29 @@ func TestCaptchaService_Check(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			srv := tt.srvFunc(t)
+			ctx := t.Context()
+			if tt.canceled {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				cancel()
+			}
+
+			srv := NewCaptchaService("key", zap.NewNop())
+			srv.client.Transport = tt.transport(t)
+
 			got := srv.Check(ctx, "token-string", "0.0.0.0")
 			assert.Equal(t, tt.want, got)
 		})
+	}
+}
+
+func TestCaptchaService_Timeout(t *testing.T) {
+	assert.Equal(t, 3*time.Second, NewCaptchaService("key", zap.NewNop()).client.Timeout)
+}
+
+func jsonResponse(status int, body string) *http.Response {
+	return &http.Response{
+		StatusCode: status,
+		Body:       io.NopCloser(strings.NewReader(body)),
 	}
 }

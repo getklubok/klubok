@@ -3,6 +3,7 @@ package image
 import (
 	"bytes"
 	"image"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -122,6 +123,86 @@ func TestDerivatives(t *testing.T) {
 			assert.InDelta(t, imageRatio(tt.width, tt.height), imageRatio(fullCfg.Width, fullCfg.Height), 0.05)
 		})
 	}
+}
+
+func TestFitSize(t *testing.T) {
+	tests := []struct {
+		name       string
+		width      int
+		height     int
+		maxSide    int
+		wantWidth  int
+		wantHeight int
+	}{
+		{
+			name:       "extremely wide is clamped to 1px height",
+			width:      1000,
+			height:     1,
+			maxSide:    20,
+			wantWidth:  20,
+			wantHeight: 1,
+		},
+		{
+			name:       "extremely tall is clamped to 1px width",
+			width:      1,
+			height:     1000,
+			maxSide:    20,
+			wantWidth:  1,
+			wantHeight: 20,
+		},
+		{
+			name:       "exact limit is not resized",
+			width:      20,
+			height:     20,
+			maxSide:    20,
+			wantWidth:  20,
+			wantHeight: 20,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gotWidth, gotHeight := fitSize(tt.width, tt.height, tt.maxSide)
+			assert.Equal(t, tt.wantWidth, gotWidth)
+			assert.Equal(t, tt.wantHeight, gotHeight)
+		})
+	}
+}
+
+func FuzzFitSize(f *testing.F) {
+	f.Add(1000, 1, 20)
+	f.Add(1, 1000, 20)
+	f.Add(20, 20, 20)
+	f.Add(400, 300, 250)
+
+	f.Fuzz(func(t *testing.T, width, height, maxSide int) {
+		// fitSize ожидает положительные размеры — отрицательные вне домена функции.
+		if width < 1 || height < 1 || maxSide < 1 {
+			return
+		}
+
+		gotWidth, gotHeight := fitSize(width, height, maxSide)
+
+		require.GreaterOrEqual(t, gotWidth, 1)
+		require.GreaterOrEqual(t, gotHeight, 1)
+		require.LessOrEqual(t, gotWidth, maxSide)
+		require.LessOrEqual(t, gotHeight, maxSide)
+
+		longSide := max(width, height)
+		if longSide <= maxSide {
+			assert.Equal(t, width, gotWidth)
+			assert.Equal(t, height, gotHeight)
+
+			return
+		}
+
+		// Длинная сторона упирается в лимит, пропорции — с точностью до округления.
+		assert.Equal(t, maxSide, max(gotWidth, gotHeight))
+
+		scale := float64(maxSide) / float64(longSide)
+		assert.LessOrEqual(t, math.Abs(float64(gotWidth)-float64(width)*scale), 1.0)
+		assert.LessOrEqual(t, math.Abs(float64(gotHeight)-float64(height)*scale), 1.0)
+	})
 }
 
 func imageRatio(width, height int) float64 {

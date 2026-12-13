@@ -9,13 +9,21 @@ function makeText(width: number, scaleX = 1) {
 }
 
 describe('applyTextHorizontalAlign', () => {
-    it.each<{ align: TextAlign; type: ElementType; width: number; scaleX?: number; expectedLeft: number }>([
+    it.each<{
+        align: TextAlign;
+        type: ElementType | undefined;
+        width: number;
+        scaleX?: number;
+        expectedLeft: number;
+    }>([
         { align: 'left', type: 'box', width: 40, expectedLeft: -20 },
         { align: 'center', type: 'box', width: 40, expectedLeft: 0 },
         { align: 'right', type: 'box', width: 40, expectedLeft: 20 },
         { align: 'left', type: 'text', width: 40, expectedLeft: -30 },
         { align: 'center', type: 'text', width: 40, expectedLeft: 0 },
         { align: 'right', type: 'text', width: 40, expectedLeft: 30 },
+        { align: 'left', type: undefined, width: 40, expectedLeft: -30 },
+        { align: 'right', type: undefined, width: 40, expectedLeft: 30 },
         { align: 'left', type: 'box', width: 40, scaleX: 0.5, expectedLeft: -35 },
         { align: 'right', type: 'box', width: 40, scaleX: 0.5, expectedLeft: 35 },
         { align: 'left', type: 'text', width: 40, scaleX: 0.5, expectedLeft: -40 },

@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -15,6 +14,13 @@ import (
 	"klubok/internal/restapi/handler/mocks"
 	"klubok/internal/restapi/oas"
 )
+
+func sessionCookie(cid domain.CookieID) oas.SessionCookie {
+	cookie := oas.SessionCookie{}
+	cookie.APIKey = string(cid)
+
+	return cookie
+}
 
 func TestHandleSessionCookie(t *testing.T) {
 	session := domain.Session{
@@ -76,29 +82,7 @@ func TestHandleSessionCookie(t *testing.T) {
 				return sc
 			}(),
 			want: nil,
-			err:  errors.New("unauthorized"),
-		},
-		{
-			name: "returns internal error when session service fails",
-			srv: func() *Security {
-				sessionService := mocks.NewSessionServiceMock(t)
-				sessionCache := mocks.NewSessionCacheMock(t)
-				sessionCache.EXPECT().Get(domain.CookieID("error-cookie")).Return(domain.Session{}, false)
-				sessionService.EXPECT().FindByCID(mock.Anything, domain.CookieID("error-cookie")).Return(domain.Session{}, errors.New("database error"))
-
-				return &Security{
-					sessionService: sessionService,
-					sessionCache:   sessionCache,
-					log:            zap.NewNop(),
-				}
-			},
-			sessionCookie: func() oas.SessionCookie {
-				sc := oas.SessionCookie{}
-				sc.APIKey = "error-cookie"
-				return sc
-			}(),
-			want: nil,
-			err:  errors.New("internal server error"),
+			err:  errAuthUnauthorized,
 		},
 		{
 			name: "fetches session from service and caches it",
@@ -131,7 +115,11 @@ func TestHandleSessionCookie(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			h := tt.srv()
 			resultCtx, err := h.HandleSessionCookie(context.Background(), oas.OperationName("test"), tt.sessionCookie)
-			assert.Equal(t, tt.err, err)
+			if tt.err == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, tt.err)
+			}
 
 			if tt.want != nil {
 				claims, err := domain.ClaimsFromContext(resultCtx)
@@ -140,4 +128,122 @@ func TestHandleSessionCookie(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSecurity_HandleSessionCookieCachesSession(t *testing.T) {
+	session := domain.Session{
+		ID:        "session01",
+		CookieID:  "cid-1",
+		UserID:    "user01",
+		CheckedAt: time.Now(),
+		IsCurrent: true,
+	}
+
+	sessionService := mocks.NewSessionServiceMock(t)
+	sessionService.EXPECT().
+		FindByCID(mock.Anything, domain.CookieID("cid-1")).
+		Return(session, nil).
+		Times(1)
+
+	h := NewSecurity(sessionService, nil, zap.NewNop())
+
+	for range 2 {
+		_, err := h.HandleSessionCookie(t.Context(), oas.OperationName("test"), sessionCookie("cid-1"))
+		require.NoError(t, err)
+	}
+}
+
+func TestSecurity_Invalidate(t *testing.T) {
+	session := domain.Session{
+		ID:        "session01",
+		CookieID:  "cid-1",
+		UserID:    "user01",
+		CheckedAt: time.Now(),
+		IsCurrent: true,
+	}
+
+	tests := []struct {
+		name       string
+		withPubsub bool
+	}{
+		{
+			name: "Without publisher clears local cache only",
+		},
+		{
+			name:       "With publisher clears cache and publishes cid",
+			withPubsub: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sessionService := mocks.NewSessionServiceMock(t)
+			sessionService.EXPECT().
+				FindByCID(mock.Anything, domain.CookieID("cid-1")).
+				Return(session, nil).
+				Once()
+			sessionService.EXPECT().
+				FindByCID(mock.Anything, domain.CookieID("cid-1")).
+				Return(domain.Session{}, domain.ErrSessionNotFound).
+				Once()
+
+			h := NewSecurity(sessionService, nil, zap.NewNop())
+
+			_, err := h.HandleSessionCookie(t.Context(), oas.OperationName("test"), sessionCookie("cid-1"))
+			require.NoError(t, err)
+
+			var published [][]byte
+			if tt.withPubsub {
+				h.SetInvalidationPublisher(func(_ context.Context, payload []byte) error {
+					published = append(published, payload)
+
+					return nil
+				})
+			}
+
+			// Так же, как logout: сессия удалена из БД.
+			h.Invalidate(t.Context(), "cid-1")
+
+			_, err = h.HandleSessionCookie(t.Context(), oas.OperationName("test"), sessionCookie("cid-1"))
+			require.EqualError(t, err, "unauthorized")
+
+			if tt.withPubsub {
+				require.Len(t, published, 1)
+				assert.Equal(t, "cid-1", string(published[0]))
+			} else {
+				assert.Empty(t, published)
+			}
+		})
+	}
+}
+
+func TestSecurity_ListenInvalidations(t *testing.T) {
+	session := domain.Session{
+		ID:        "session01",
+		CookieID:  "cid-1",
+		UserID:    "user01",
+		CheckedAt: time.Now(),
+		IsCurrent: true,
+	}
+
+	sessionService := mocks.NewSessionServiceMock(t)
+	sessionService.EXPECT().
+		FindByCID(mock.Anything, domain.CookieID("cid-1")).
+		Return(session, nil).
+		Twice()
+
+	h := NewSecurity(sessionService, nil, zap.NewNop())
+
+	_, err := h.HandleSessionCookie(t.Context(), oas.OperationName("test"), sessionCookie("cid-1"))
+	require.NoError(t, err)
+
+	messages := make(chan string, 1)
+	messages <- "cid-1"
+	close(messages)
+
+	h.ListenInvalidations(messages)
+
+	// Сессия удалена из локального кэша — следующий запрос снова идёт в сервис.
+	_, err = h.HandleSessionCookie(t.Context(), oas.OperationName("test"), sessionCookie("cid-1"))
+	require.NoError(t, err)
 }

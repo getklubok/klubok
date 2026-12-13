@@ -36,6 +36,60 @@ func TestCookieService_Create(t *testing.T) {
 			v:    domain.CookieID("01JHHXTVAMTYVE7Q3H6VRP7206"),
 			want: "GIG_CID=01JHHXTVAMTYVE7Q3H6VRP7206; Path=/; Domain=localhost; Expires=Thu, 19 Dec 2024 14:15:00 GMT; HttpOnly; Secure; SameSite=Strict",
 		},
+		{
+			name: "Should create cookie with ExpiresDays zero",
+			srvFunc: func(t *testing.T) *Service {
+				t.Helper()
+
+				return &Service{
+					cookieConfig: domain.CookieConfig{
+						Name:        "GIG_CID",
+						ExpiresDays: 0,
+						Domain:      "localhost",
+						Secure:      true,
+					},
+					nowFunc: func() time.Time { return time.Date(2024, 12, 18, 14, 15, 0, 0, time.UTC) },
+				}
+			},
+			v:    domain.CookieID("01JHHXTVAMTYVE7Q3H6VRP7206"),
+			want: "GIG_CID=01JHHXTVAMTYVE7Q3H6VRP7206; Path=/; Domain=localhost; Expires=Wed, 18 Dec 2024 14:15:00 GMT; HttpOnly; Secure; SameSite=Strict",
+		},
+		{
+			name: "Should create cookie with empty domain",
+			srvFunc: func(t *testing.T) *Service {
+				t.Helper()
+
+				return &Service{
+					cookieConfig: domain.CookieConfig{
+						Name:        "GIG_CID",
+						ExpiresDays: 1,
+						Domain:      "",
+						Secure:      true,
+					},
+					nowFunc: func() time.Time { return time.Date(2024, 12, 18, 14, 15, 0, 0, time.UTC) },
+				}
+			},
+			v:    domain.CookieID("01JHHXTVAMTYVE7Q3H6VRP7206"),
+			want: "GIG_CID=01JHHXTVAMTYVE7Q3H6VRP7206; Path=/; Expires=Thu, 19 Dec 2024 14:15:00 GMT; HttpOnly; Secure; SameSite=Strict",
+		},
+		{
+			name: "Should create cookie without Secure",
+			srvFunc: func(t *testing.T) *Service {
+				t.Helper()
+
+				return &Service{
+					cookieConfig: domain.CookieConfig{
+						Name:        "GIG_CID",
+						ExpiresDays: 1,
+						Domain:      "localhost",
+						Secure:      false,
+					},
+					nowFunc: func() time.Time { return time.Date(2024, 12, 18, 14, 15, 0, 0, time.UTC) },
+				}
+			},
+			v:    domain.CookieID("01JHHXTVAMTYVE7Q3H6VRP7206"),
+			want: "GIG_CID=01JHHXTVAMTYVE7Q3H6VRP7206; Path=/; Domain=localhost; Expires=Thu, 19 Dec 2024 14:15:00 GMT; HttpOnly; SameSite=Strict",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

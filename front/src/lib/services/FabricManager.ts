@@ -392,6 +392,8 @@ class FabricManager {
         if (element.type === 'image') text.set({ visible: false });
 
         const isBox = element.type === 'box';
+        const scaleX = element.scaleX || DEFAULT_SCALE;
+        const scaleY = element.scaleY || DEFAULT_SCALE;
 
         let group: FabricGroup;
         let separatorLine: FabricPolyline | undefined;
@@ -415,13 +417,13 @@ class FabricManager {
 
             group.item(1).set({
                 top: calcBoxText(element.height, text.height),
-                scaleX: DEFAULT_SCALE / (group.scaleX || DEFAULT_SCALE),
-                scaleY: DEFAULT_SCALE / (group.scaleY || DEFAULT_SCALE),
+                scaleX: DEFAULT_SCALE / scaleX,
+                scaleY: DEFAULT_SCALE / scaleY,
             });
 
             group.item(2).set({
-                scaleX: DEFAULT_SCALE / (group.scaleX || DEFAULT_SCALE),
-                scaleY: DEFAULT_SCALE / (group.scaleY || DEFAULT_SCALE),
+                scaleX: DEFAULT_SCALE / scaleX,
+                scaleY: DEFAULT_SCALE / scaleY,
             });
         } else {
             group = new FabricGroup([shape, text], {
@@ -437,8 +439,8 @@ class FabricManager {
             });
 
             group.item(1).set({
-                scaleX: DEFAULT_SCALE / (group.scaleX || DEFAULT_SCALE),
-                scaleY: DEFAULT_SCALE / (group.scaleY || DEFAULT_SCALE),
+                scaleX: DEFAULT_SCALE / scaleX,
+                scaleY: DEFAULT_SCALE / scaleY,
             });
         }
 

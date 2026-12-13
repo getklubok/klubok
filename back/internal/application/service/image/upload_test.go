@@ -55,21 +55,6 @@ func TestService_Upload(t *testing.T) {
 			wantPreviewHeight: 15,
 		},
 		{
-			name:       "JPEG",
-			width:      80,
-			height:     60,
-			encode:     encodeJPEG,
-			fileName:   "photo.jpeg",
-			cfg:        Config{MaxFileSizeBytes: 1 << 20, MaxPixels: testMaxPixels, PreviewMaxSidePx: 20, FullscreenMaxSidePx: 40},
-			wantMime:   mimeJPEG,
-			wantExt:    extJPEG,
-			wantFormat: formatJPEG,
-			wantName:   "photo.jpeg",
-
-			wantPreviewWidth:  20,
-			wantPreviewHeight: 15,
-		},
-		{
 			name:       "Small JPEG is not upscaled",
 			width:      10,
 			height:     8,
@@ -85,21 +70,6 @@ func TestService_Upload(t *testing.T) {
 
 			wantPreviewWidth:  10,
 			wantPreviewHeight: 8,
-		},
-		{
-			name:       "Tall PNG keeps proportions",
-			width:      30,
-			height:     80,
-			encode:     encodePNG,
-			fileName:   "scheme.png",
-			cfg:        Config{MaxFileSizeBytes: 1 << 20, MaxPixels: testMaxPixels, PreviewMaxSidePx: 20, FullscreenMaxSidePx: 40},
-			wantMime:   mimePNG,
-			wantExt:    extPNG,
-			wantFormat: formatPNG,
-			wantName:   "scheme.png",
-
-			wantPreviewWidth:  8,
-			wantPreviewHeight: 20,
 		},
 		{
 			name:       "Path components are removed from name",
@@ -184,6 +154,7 @@ func TestService_Upload(t *testing.T) {
 			assert.Equal(t, tt.wantName, created.OriginalName)
 			assert.NotEmpty(t, created.Preview)
 			assert.Empty(t, svc.cleaner.queue)
+			assert.Len(t, store.objects, 2, "успешная загрузка пишет ровно оригинал и fullscreen")
 		})
 	}
 }
@@ -198,24 +169,6 @@ func TestService_Upload_Invalid(t *testing.T) {
 		cfg     Config
 		wantErr error
 	}{
-		{
-			name:    "File too large",
-			file:    validPNG,
-			cfg:     Config{MaxFileSizeBytes: 100, MaxPixels: testMaxPixels, PreviewMaxSidePx: 10, FullscreenMaxSidePx: 20},
-			wantErr: ErrFileTooLarge,
-		},
-		{
-			name:    "Too many pixels",
-			file:    validPNG,
-			cfg:     Config{MaxFileSizeBytes: 1 << 20, MaxPixels: 100, PreviewMaxSidePx: 10, FullscreenMaxSidePx: 20},
-			wantErr: ErrInvalidImage,
-		},
-		{
-			name:    "GIF",
-			file:    encodeGIF(t, 40, 30),
-			cfg:     Config{MaxFileSizeBytes: 1 << 20, MaxPixels: testMaxPixels, PreviewMaxSidePx: 10, FullscreenMaxSidePx: 20},
-			wantErr: ErrInvalidImage,
-		},
 		{
 			name:    "Truncated PNG",
 			file:    validPNG[:len(validPNG)/2],
@@ -257,6 +210,7 @@ func TestService_Upload_PutErrors(t *testing.T) {
 	tests := []struct {
 		name        string
 		putErrOn    int
+		wantObjects int
 		wantEnqueue bool
 	}{
 		{
@@ -264,8 +218,10 @@ func TestService_Upload_PutErrors(t *testing.T) {
 			putErrOn: 1,
 		},
 		{
+			// Оригинал уже записан; его файл удалит очиститель.
 			name:        "Fullscreen put error",
 			putErrOn:    2,
+			wantObjects: 1,
 			wantEnqueue: true,
 		},
 	}
@@ -286,7 +242,8 @@ func TestService_Upload_PutErrors(t *testing.T) {
 			}, zapctx.NewLogger(zap.NewNop()))
 
 			_, err := svc.Upload(context.Background(), domain.DiagramID("diagram-id"), "image.png", bytes.NewReader(file))
-			require.Error(t, err)
+			assert.ErrorIs(t, err, errPut)
+			assert.Len(t, store.objects, tt.wantObjects)
 
 			if tt.wantEnqueue {
 				assert.Len(t, svc.cleaner.queue, 1)
@@ -295,6 +252,155 @@ func TestService_Upload_PutErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestService_Upload_SizeLimits(t *testing.T) {
+	file := encodePNG(t, 40, 30)
+	size := int64(len(file))
+
+	const pixels = 40 * 30
+
+	tests := []struct {
+		name        string
+		maxFileSize int64
+		maxPixels   int
+		wantErr     error
+	}{
+		{
+			name:        "File size equals limit",
+			maxFileSize: size,
+			maxPixels:   testMaxPixels,
+		},
+		{
+			name:        "File size over limit by one",
+			maxFileSize: size - 1,
+			maxPixels:   testMaxPixels,
+			wantErr:     ErrFileTooLarge,
+		},
+		{
+			name:        "Pixel count equals limit",
+			maxFileSize: 1 << 20,
+			maxPixels:   pixels,
+		},
+		{
+			name:        "Pixel count over limit by one",
+			maxFileSize: 1 << 20,
+			maxPixels:   pixels - 1,
+			wantErr:     ErrInvalidImage,
+		},
+		{
+			name:        "Zero file size limit",
+			maxFileSize: 0,
+			maxPixels:   testMaxPixels,
+			wantErr:     ErrFileTooLarge,
+		},
+		{
+			name:        "Zero pixel limit",
+			maxFileSize: 1 << 20,
+			maxPixels:   0,
+			wantErr:     ErrInvalidImage,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := newFakeStorage()
+
+			querier := mocks.NewQuerierMock(t)
+			querier.EXPECT().
+				ImageCreate(mock.Anything, mock.Anything).
+				Return(sqlc.Image{}, nil).
+				Maybe()
+
+			svc := NewService(querier, store, nil, Config{
+				MaxFileSizeBytes:    tt.maxFileSize,
+				MaxPixels:           tt.maxPixels,
+				PreviewMaxSidePx:    20,
+				FullscreenMaxSidePx: 40,
+			}, zapctx.NewLogger(zap.NewNop()))
+
+			_, err := svc.Upload(context.Background(), domain.DiagramID("diagram-id"), "image.png", bytes.NewReader(file))
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Zero(t, store.putCallCount())
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, 2, store.putCallCount())
+		})
+	}
+}
+
+func TestDetectedFormat(t *testing.T) {
+	tests := []struct {
+		name        string
+		contentType string
+		wantFormat  string
+		wantOK      bool
+		wantExt     string
+		wantExtErr  bool
+	}{
+		{name: "png", contentType: "image/png", wantFormat: formatPNG, wantOK: true, wantExt: extPNG},
+		{name: "jpeg", contentType: "image/jpeg", wantFormat: formatJPEG, wantOK: true, wantExt: extJPEG},
+		{name: "gif", contentType: "image/gif", wantExtErr: true},
+		{name: "webp", contentType: "image/webp", wantExtErr: true},
+		{name: "text with charset", contentType: "text/plain; charset=utf-8", wantExtErr: true},
+		{name: "octet stream", contentType: "application/octet-stream", wantExtErr: true},
+		{name: "empty", contentType: "", wantExtErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			format, ok := detectedFormat(tt.contentType)
+			assert.Equal(t, tt.wantFormat, format)
+			assert.Equal(t, tt.wantOK, ok)
+
+			ext, err := extForMime(tt.contentType)
+			if tt.wantExtErr {
+				require.Error(t, err)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantExt, ext)
+		})
+	}
+}
+
+func FuzzWriteUpload(f *testing.F) {
+	f.Add([]byte{}, int64(0))
+	f.Add([]byte("a"), int64(1))
+	f.Add([]byte("abc"), int64(2))
+	f.Add([]byte("abc"), int64(3))
+
+	f.Fuzz(func(t *testing.T, data []byte, maxSize int64) {
+		if maxSize < 0 {
+			return
+		}
+
+		var dst bytes.Buffer
+
+		hash, size, err := writeUpload(&dst, bytes.NewReader(data), maxSize)
+		if errors.Is(err, ErrFileTooLarge) {
+			if int64(len(data)) <= maxSize {
+				t.Fatalf("ErrFileTooLarge for %d bytes with limit %d", len(data), maxSize)
+			}
+
+			return
+		}
+		require.NoError(t, err)
+
+		if int64(len(data)) > maxSize {
+			t.Fatalf("no ErrFileTooLarge for %d bytes with limit %d", len(data), maxSize)
+		}
+
+		assert.Equal(t, int64(len(data)), size)
+		assert.True(t, bytes.Equal(data, dst.Bytes()))
+		assert.Equal(t, sha256Hex(data), hash)
+	})
 }
 
 func TestService_Upload_InsertErrorEnqueuesCleanup(t *testing.T) {

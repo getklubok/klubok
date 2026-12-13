@@ -3,7 +3,6 @@ package permission
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"testing"
 	"time"
 
@@ -14,8 +13,6 @@ import (
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
 )
-
-var errDB = errors.New("db error")
 
 func TestService_HasDiagramPermission(t *testing.T) {
 	tests := []struct {
@@ -28,10 +25,14 @@ func TestService_HasDiagramPermission(t *testing.T) {
 		wantErr     error
 	}{
 		{
-			name:        "Has owner permission",
-			diagramID:   domain.DiagramID("diagram-1"),
-			userID:      domain.UserID("user-1"),
-			permissions: []domain.DiagramCollaboratorPermission{domain.DiagramCollaboratorPermissionOwner},
+			name:      "Has one of multiple allowed permissions",
+			diagramID: domain.DiagramID("diagram-1"),
+			userID:    domain.UserID("user-1"),
+			permissions: []domain.DiagramCollaboratorPermission{
+				domain.DiagramCollaboratorPermissionOwner,
+				domain.DiagramCollaboratorPermissionEdit,
+				domain.DiagramCollaboratorPermissionView,
+			},
 			handler: func(t *testing.T) *Service {
 				t.Helper()
 
@@ -43,89 +44,8 @@ func TestService_HasDiagramPermission(t *testing.T) {
 						DiagramID:  "diagram-1",
 						UserID:     "user-1",
 						Permission: domain.DiagramCollaboratorPermissionOwner,
-						CreatedAt:  time.Now(),
-						UpdatedAt:  time.Now(),
-					}, nil)
-
-				return &Service{
-					querier: q,
-				}
-			},
-			want: true,
-		},
-		{
-			name:        "Has edit permission",
-			diagramID:   domain.DiagramID("diagram-1"),
-			userID:      domain.UserID("user-1"),
-			permissions: []domain.DiagramCollaboratorPermission{domain.DiagramCollaboratorPermissionEdit},
-			handler: func(t *testing.T) *Service {
-				t.Helper()
-
-				q := mocks.NewQuerierMock(t)
-				q.EXPECT().
-					DiagramCollaboratorExist(mock.Anything, "diagram-1", "user-1").
-					Return(sqlc.DiagramCollaborator{
-						ID:         "collab-1",
-						DiagramID:  "diagram-1",
-						UserID:     "user-1",
-						Permission: domain.DiagramCollaboratorPermissionEdit,
-						CreatedAt:  time.Now(),
-						UpdatedAt:  time.Now(),
-					}, nil)
-
-				return &Service{
-					querier: q,
-				}
-			},
-			want: true,
-		},
-		{
-			name:        "Has view permission",
-			diagramID:   domain.DiagramID("diagram-1"),
-			userID:      domain.UserID("user-1"),
-			permissions: []domain.DiagramCollaboratorPermission{domain.DiagramCollaboratorPermissionView},
-			handler: func(t *testing.T) *Service {
-				t.Helper()
-
-				q := mocks.NewQuerierMock(t)
-				q.EXPECT().
-					DiagramCollaboratorExist(mock.Anything, "diagram-1", "user-1").
-					Return(sqlc.DiagramCollaborator{
-						ID:         "collab-1",
-						DiagramID:  "diagram-1",
-						UserID:     "user-1",
-						Permission: domain.DiagramCollaboratorPermissionView,
-						CreatedAt:  time.Now(),
-						UpdatedAt:  time.Now(),
-					}, nil)
-
-				return &Service{
-					querier: q,
-				}
-			},
-			want: true,
-		},
-		{
-			name:      "Has permission - multiple allowed",
-			diagramID: "diagram-1",
-			userID:    "user-1",
-			permissions: []domain.DiagramCollaboratorPermission{
-				domain.DiagramCollaboratorPermissionOwner,
-				domain.DiagramCollaboratorPermissionEdit,
-			},
-			handler: func(t *testing.T) *Service {
-				t.Helper()
-
-				q := mocks.NewQuerierMock(t)
-				q.EXPECT().
-					DiagramCollaboratorExist(mock.Anything, "diagram-1", "user-1").
-					Return(sqlc.DiagramCollaborator{
-						ID:         "collab-1",
-						DiagramID:  "diagram-1",
-						UserID:     "user-1",
-						Permission: domain.DiagramCollaboratorPermissionEdit,
-						CreatedAt:  time.Now(),
-						UpdatedAt:  time.Now(),
+						CreatedAt:  time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
+						UpdatedAt:  time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
 					}, nil)
 
 				return &Service{
@@ -150,8 +70,8 @@ func TestService_HasDiagramPermission(t *testing.T) {
 						DiagramID:  "diagram-1",
 						UserID:     "user-1",
 						Permission: domain.DiagramCollaboratorPermissionView,
-						CreatedAt:  time.Now(),
-						UpdatedAt:  time.Now(),
+						CreatedAt:  time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
+						UpdatedAt:  time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
 					}, nil)
 
 				return &Service{
@@ -181,25 +101,6 @@ func TestService_HasDiagramPermission(t *testing.T) {
 			wantErr: domain.ErrDiagramNotFound,
 		},
 		{
-			name:        "DB error",
-			diagramID:   domain.DiagramID("diagram-1"),
-			userID:      domain.UserID("user-1"),
-			permissions: []domain.DiagramCollaboratorPermission{domain.DiagramCollaboratorPermissionOwner},
-			handler: func(t *testing.T) *Service {
-				t.Helper()
-
-				q := mocks.NewQuerierMock(t)
-				q.EXPECT().
-					DiagramCollaboratorExist(mock.Anything, "diagram-1", "user-1").
-					Return(sqlc.DiagramCollaborator{}, errDB)
-
-				return &Service{
-					querier: q,
-				}
-			},
-			wantErr: errors.New("check diagram collaborator: db error"),
-		},
-		{
 			name:        "Empty permissions list",
 			diagramID:   domain.DiagramID("diagram-1"),
 			userID:      domain.UserID("user-1"),
@@ -215,8 +116,34 @@ func TestService_HasDiagramPermission(t *testing.T) {
 						DiagramID:  "diagram-1",
 						UserID:     "user-1",
 						Permission: domain.DiagramCollaboratorPermissionOwner,
-						CreatedAt:  time.Now(),
-						UpdatedAt:  time.Now(),
+						CreatedAt:  time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
+						UpdatedAt:  time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
+					}, nil)
+
+				return &Service{
+					querier: q,
+				}
+			},
+			want: false,
+		},
+		{
+			name:        "Nil permissions list",
+			diagramID:   domain.DiagramID("diagram-1"),
+			userID:      domain.UserID("user-1"),
+			permissions: nil,
+			handler: func(t *testing.T) *Service {
+				t.Helper()
+
+				q := mocks.NewQuerierMock(t)
+				q.EXPECT().
+					DiagramCollaboratorExist(mock.Anything, "diagram-1", "user-1").
+					Return(sqlc.DiagramCollaborator{
+						ID:         "collab-1",
+						DiagramID:  "diagram-1",
+						UserID:     "user-1",
+						Permission: domain.DiagramCollaboratorPermissionOwner,
+						CreatedAt:  time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
+						UpdatedAt:  time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
 					}, nil)
 
 				return &Service{

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import type { DiagramCollaboratorPermissionEnum } from '../ApiSpec';
 import hasPermission from './hasPermission';
 
 describe('hasPermission', () => {
@@ -20,5 +21,9 @@ describe('hasPermission', () => {
 
     it('должен возвращать false для VIEW', () => {
         expect(hasPermission('VIEW')).toBe(false);
+    });
+
+    it('должен возвращать false для неизвестного значения', () => {
+        expect(hasPermission('ADMIN' as DiagramCollaboratorPermissionEnum)).toBe(false);
     });
 });

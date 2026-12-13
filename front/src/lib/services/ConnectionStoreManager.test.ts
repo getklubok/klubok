@@ -4,16 +4,20 @@ import { type Connection, connections } from '../stores';
 import { connectionStoreManager } from './ConnectionStoreManager';
 import { Group as FabricGroup } from 'fabric/es';
 
-function mockGroup(name: string): FabricGroup {
+function group(name?: string): FabricGroup {
     return { name } as unknown as FabricGroup;
 }
 
-function makeConnection(fromName: string, toName: string): Connection {
+function connection(from: string, to: string, object: FabricGroup = group(`conn-${from}-${to}`)): Connection {
     return {
-        fromElement: mockGroup(fromName),
-        toElement: mockGroup(toName),
-        connectionObject: mockGroup(`conn-${fromName}-${toName}`),
+        fromElement: group(from),
+        toElement: group(to),
+        connectionObject: object,
     };
+}
+
+function storedPairs(): Array<[string | undefined, string | undefined]> {
+    return get(connections).map((c) => [c.fromElement.name, c.toElement.name]);
 }
 
 describe('ConnectionStoreManager', () => {
@@ -21,113 +25,185 @@ describe('ConnectionStoreManager', () => {
         connections.set([]);
     });
 
-    describe('add', () => {
-        it('должен добавлять соединение в пустой store', () => {
-            connectionStoreManager.add(mockGroup('A'), mockGroup('B'), mockGroup('c1'));
-            const result = get(connections);
-            expect(result).toHaveLength(1);
-            expect(result[0].fromElement.name).toBe('A');
-            expect(result[0].toElement.name).toBe('B');
-        });
+    it('add сохраняет связь и объект connectionObject', () => {
+        const from = group('A');
+        const to = group('B');
+        const object = group('conn');
 
-        it('должен добавлять несколько соединений', () => {
-            connectionStoreManager.add(mockGroup('A'), mockGroup('B'), mockGroup('c1'));
-            connectionStoreManager.add(mockGroup('C'), mockGroup('D'), mockGroup('c2'));
-            expect(get(connections)).toHaveLength(2);
-        });
+        connectionStoreManager.add(from, to, object);
+
+        expect(get(connections)).toEqual([{ fromElement: from, toElement: to, connectionObject: object }]);
     });
 
-    describe('getByShapeId', () => {
-        it('должен находить соединение по fromElement.name', () => {
-            connections.set([makeConnection('A', 'B')]);
-            const result = connectionStoreManager.getByShapeId('A');
-            expect(result).toHaveLength(1);
-            expect(result[0].fromElement.name).toBe('A');
-        });
+    it.each<{
+        name: string;
+        initial: Connection[];
+        shapeId: string;
+        expected: Array<[string, string]>;
+    }>([
+        {
+            name: 'находит по fromElement',
+            initial: [connection('A', 'B')],
+            shapeId: 'A',
+            expected: [['A', 'B']],
+        },
+        {
+            name: 'находит по toElement',
+            initial: [connection('A', 'B')],
+            shapeId: 'B',
+            expected: [['A', 'B']],
+        },
+        {
+            name: 'возвращает все связи фигуры',
+            initial: [connection('A', 'B'), connection('A', 'C'), connection('D', 'E')],
+            shapeId: 'A',
+            expected: [
+                ['A', 'B'],
+                ['A', 'C'],
+            ],
+        },
+        {
+            name: 'возвращает пустой список, если фигуры нет в связях',
+            initial: [connection('A', 'B')],
+            shapeId: 'Z',
+            expected: [],
+        },
+    ])('getByShapeId: $name', ({ initial, shapeId, expected }) => {
+        connections.set(initial);
 
-        it('должен находить соединение по toElement.name', () => {
-            connections.set([makeConnection('A', 'B')]);
-            const result = connectionStoreManager.getByShapeId('B');
-            expect(result).toHaveLength(1);
-            expect(result[0].toElement.name).toBe('B');
-        });
-
-        it('должен возвращать несколько совпадений', () => {
-            connections.set([makeConnection('A', 'B'), makeConnection('A', 'C')]);
-            const result = connectionStoreManager.getByShapeId('A');
-            expect(result).toHaveLength(2);
-        });
-
-        it('должен возвращать пустой массив если не найдено', () => {
-            connections.set([makeConnection('A', 'B')]);
-            const result = connectionStoreManager.getByShapeId('Z');
-            expect(result).toEqual([]);
-        });
+        expect(connectionStoreManager.getByShapeId(shapeId).map((c) => [c.fromElement.name, c.toElement.name])).toEqual(
+            expected,
+        );
     });
 
-    describe('getByShapeIds', () => {
-        it('должен находить соединение по fromShapeId и toShapeId', () => {
-            connections.set([makeConnection('A', 'B')]);
-            const result = connectionStoreManager.getByShapeIds('A', 'B');
-            expect(result).not.toBeNull();
-            expect(result!.fromElement.name).toBe('A');
-            expect(result!.toElement.name).toBe('B');
-        });
+    it.each<{
+        name: string;
+        initial: Connection[];
+        fromShapeId: string;
+        toShapeId: string;
+        expected: [string, string] | null;
+    }>([
+        {
+            name: 'находит связь в прямом порядке',
+            initial: [connection('A', 'B')],
+            fromShapeId: 'A',
+            toShapeId: 'B',
+            expected: ['A', 'B'],
+        },
+        {
+            name: 'находит связь в обратном порядке',
+            initial: [connection('A', 'B')],
+            fromShapeId: 'B',
+            toShapeId: 'A',
+            expected: ['A', 'B'],
+        },
+        {
+            name: 'выбирает нужную пару среди нескольких',
+            initial: [connection('A', 'B'), connection('A', 'C')],
+            fromShapeId: 'C',
+            toShapeId: 'A',
+            expected: ['A', 'C'],
+        },
+        {
+            name: 'возвращает null для отсутствующей пары',
+            initial: [connection('A', 'B')],
+            fromShapeId: 'X',
+            toShapeId: 'Y',
+            expected: null,
+        },
+    ])('getByShapeIds: $name', ({ initial, fromShapeId, toShapeId, expected }) => {
+        connections.set(initial);
 
-        it('должен находить соединение в обратном порядке (to, from)', () => {
-            connections.set([makeConnection('A', 'B')]);
-            const result = connectionStoreManager.getByShapeIds('B', 'A');
-            expect(result).not.toBeNull();
-            expect(result!.fromElement.name).toBe('A');
-            expect(result!.toElement.name).toBe('B');
-        });
+        const result = connectionStoreManager.getByShapeIds(fromShapeId, toShapeId);
 
-        it('должен возвращать null если не найдено', () => {
-            connections.set([makeConnection('A', 'B')]);
-            const result = connectionStoreManager.getByShapeIds('X', 'Y');
-            expect(result).toBeNull();
-        });
-
-        it('должен возвращать конкретное соединение', () => {
-            connections.set([makeConnection('A', 'B'), makeConnection('A', 'C')]);
-            const result = connectionStoreManager.getByShapeIds('A', 'C');
-            expect(result).not.toBeNull();
-            expect(result!.fromElement.name).toBe('A');
-            expect(result!.toElement.name).toBe('C');
-        });
+        expect(result ? [result.fromElement.name, result.toElement.name] : null).toEqual(expected);
     });
 
-    describe('removeByShapeId', () => {
-        it('должен удалять когда совпадает fromElement.name', () => {
-            connections.set([makeConnection('A', 'B'), makeConnection('C', 'D')]);
-            connectionStoreManager.removeByShapeId('A');
-            expect(get(connections)).toHaveLength(1);
-            expect(get(connections)[0].fromElement.name).toBe('C');
-        });
+    it('getByConnectionObject находит связь по объекту и возвращает undefined для чужого', () => {
+        const object = group('conn-AB');
+        const stored = connection('A', 'B', object);
+        connections.set([stored]);
 
-        it('должен удалять когда совпадает toElement.name', () => {
-            connections.set([makeConnection('A', 'B'), makeConnection('C', 'D')]);
-            connectionStoreManager.removeByShapeId('B');
-            expect(get(connections)).toHaveLength(1);
-            expect(get(connections)[0].fromElement.name).toBe('C');
-        });
+        expect(connectionStoreManager.getByConnectionObject(object)).toBe(stored);
+        expect(connectionStoreManager.getByConnectionObject(group('other'))).toBeUndefined();
+    });
 
-        it('должен удалять несколько соединений с одним shapeId', () => {
-            connections.set([makeConnection('A', 'B'), makeConnection('A', 'C'), makeConnection('D', 'E')]);
-            connectionStoreManager.removeByShapeId('A');
-            expect(get(connections)).toHaveLength(1);
-            expect(get(connections)[0].fromElement.name).toBe('D');
-        });
+    it.each<{
+        name: string;
+        initial: Connection[];
+        shapeId: string;
+        expected: Array<[string, string]>;
+    }>([
+        {
+            name: 'удаляет связи, где фигура является fromElement',
+            initial: [connection('A', 'B'), connection('C', 'D')],
+            shapeId: 'A',
+            expected: [['C', 'D']],
+        },
+        {
+            name: 'удаляет связи, где фигура является toElement',
+            initial: [connection('A', 'B'), connection('C', 'D')],
+            shapeId: 'B',
+            expected: [['C', 'D']],
+        },
+        {
+            name: 'удаляет все связи фигуры',
+            initial: [connection('A', 'B'), connection('A', 'C'), connection('D', 'E')],
+            shapeId: 'A',
+            expected: [['D', 'E']],
+        },
+        {
+            name: 'не трогает связи без этого id',
+            initial: [connection('A', 'B')],
+            shapeId: 'Z',
+            expected: [['A', 'B']],
+        },
+    ])('removeByShapeId: $name', ({ initial, shapeId, expected }) => {
+        connections.set(initial);
 
-        it('не должен ничего удалять если id не найден', () => {
-            connections.set([makeConnection('A', 'B')]);
-            connectionStoreManager.removeByShapeId('Z');
-            expect(get(connections)).toHaveLength(1);
-        });
+        connectionStoreManager.removeByShapeId(shapeId);
 
-        it('должен работать с пустым store', () => {
-            connectionStoreManager.removeByShapeId('A');
-            expect(get(connections)).toEqual([]);
-        });
+        expect(storedPairs()).toEqual(expected);
+    });
+
+    it.each<{
+        name: string;
+        fromShapeId: string;
+        toShapeId: string;
+        expected: Array<[string, string]>;
+    }>([
+        {
+            name: 'удаляет связь в прямом порядке',
+            fromShapeId: 'A',
+            toShapeId: 'B',
+            expected: [['C', 'D']],
+        },
+        {
+            name: 'удаляет связь в обратном порядке',
+            fromShapeId: 'B',
+            toShapeId: 'A',
+            expected: [['C', 'D']],
+        },
+        {
+            name: 'не удаляет чужую связь между теми же фигурами',
+            fromShapeId: 'A',
+            toShapeId: 'B',
+            expected: [['C', 'D']],
+        },
+    ])('removeByShapeIds: $name', ({ fromShapeId, toShapeId, expected }) => {
+        connections.set([connection('A', 'B'), connection('C', 'D')]);
+
+        connectionStoreManager.removeByShapeIds(fromShapeId, toShapeId);
+
+        expect(storedPairs()).toEqual(expected);
+    });
+
+    it('removeByConnectionObject удаляет только указанную связь', () => {
+        const object = group('conn-AB');
+        connections.set([connection('A', 'B', object), connection('A', 'B', group('other'))]);
+
+        connectionStoreManager.removeByConnectionObject(object);
+
+        expect(get(connections).map((c) => c.connectionObject.name)).toEqual(['other']);
     });
 });

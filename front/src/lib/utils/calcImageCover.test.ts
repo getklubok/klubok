@@ -50,6 +50,38 @@ describe('calcImageCover', () => {
             frameHeight: 300,
             expected: { cropX: 0, cropY: 0, width: 1600, height: 900, scale: 0 },
         },
+        {
+            name: 'нулевая высота рамки — масштаб 0',
+            imageWidth: 1600,
+            imageHeight: 900,
+            frameWidth: 300,
+            frameHeight: 0,
+            expected: { cropX: 0, cropY: 0, width: 1600, height: 900, scale: 0 },
+        },
+        {
+            name: 'нулевая ширина картинки — масштаб 0',
+            imageWidth: 0,
+            imageHeight: 900,
+            frameWidth: 300,
+            frameHeight: 300,
+            expected: { cropX: 0, cropY: 0, width: 0, height: 900, scale: 0 },
+        },
+        {
+            name: 'отрицательные размеры картинки — обнуляются',
+            imageWidth: -100,
+            imageHeight: -200,
+            frameWidth: 300,
+            frameHeight: 300,
+            expected: { cropX: 0, cropY: 0, width: 0, height: 0, scale: 0 },
+        },
+        {
+            name: 'отрицательная рамка — масштаб 0',
+            imageWidth: 1600,
+            imageHeight: 900,
+            frameWidth: -300,
+            frameHeight: 300,
+            expected: { cropX: 0, cropY: 0, width: 1600, height: 900, scale: 0 },
+        },
     ])('$name', ({ imageWidth, imageHeight, frameWidth, frameHeight, expected }) => {
         const actual = calcImageCover(imageWidth, imageHeight, frameWidth, frameHeight);
 

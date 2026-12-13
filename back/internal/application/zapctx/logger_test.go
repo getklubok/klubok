@@ -2,23 +2,17 @@ package zapctx
 
 import (
 	"context"
+	"fmt"
+	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
-
-func TestNewLogger(t *testing.T) {
-	core, _ := observer.New(zapcore.DebugLevel)
-	log := zap.New(core)
-
-	ctxLog := NewLogger(log)
-
-	assert.NotNil(t, ctxLog)
-	assert.NotNil(t, ctxLog.Bare())
-}
 
 func TestLogger_Bare(t *testing.T) {
 	tests := []struct {
@@ -72,7 +66,7 @@ func TestLogger_Named(t *testing.T) {
 			result := ctxLog.Named(tt.input)
 
 			if tt.wantSame {
-				assert.Equal(t, ctxLog, result)
+				assert.Same(t, ctxLog, result)
 			} else {
 				assert.Equal(t, tt.wantName, result.Bare().Name())
 			}
@@ -115,7 +109,7 @@ func TestLogger_With(t *testing.T) {
 			result := ctxLog.With(tt.fields...)
 
 			if tt.wantSame {
-				assert.Equal(t, ctxLog, result)
+				assert.Same(t, ctxLog, result)
 			} else {
 				result.Bare().Info("test")
 				tt.wantCheck(t, logs)
@@ -198,6 +192,20 @@ func TestLoggerWithContext(t *testing.T) {
 			assert.Contains(t, got, "caller")
 		})
 	}
+}
+
+func TestLoggerWithContext_Caller(t *testing.T) {
+	core, logs := observer.New(zapcore.DebugLevel)
+	ctxLog := NewLogger(zap.New(core))
+
+	// Поле caller указывает на строку самого вызова логирования.
+	_, file, line, ok := runtime.Caller(0)
+	ctxLog.InfoWithContext(context.Background(), "caller test")
+	require.True(t, ok)
+
+	require.Equal(t, 1, logs.Len())
+	wantCaller := fmt.Sprintf("%s/%s:%d", filepath.Base(filepath.Dir(file)), filepath.Base(file), line+1)
+	assert.Equal(t, wantCaller, logs.All()[0].ContextMap()["caller"])
 }
 
 func TestLoggerWithContext_EmptyContext(t *testing.T) {

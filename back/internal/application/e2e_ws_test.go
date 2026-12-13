@@ -3,6 +3,7 @@
 package application
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -111,15 +112,17 @@ func (c *e2eClient) dialWSConn(t *testing.T, diagramID string) (*wsClient, error
 func waitWSMessage(t *testing.T, cl *wsClient, msgType string) wsMessage {
 	t.Helper()
 
-	deadline := time.After(3 * time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+
 	for {
 		select {
 		case msg := <-cl.msgs:
 			if msg.Type == msgType {
 				return msg
 			}
-		case <-deadline:
-			t.Fatalf("timeout waiting for ws message %q", msgType)
+		case <-ctx.Done():
+			t.Fatalf("waiting for ws message %q: %v", msgType, ctx.Err())
 			return wsMessage{}
 		}
 	}
@@ -131,7 +134,9 @@ func waitWSMessage(t *testing.T, cl *wsClient, msgType string) wsMessage {
 func waitWSMessageUnless(t *testing.T, cl *wsClient, sentinel, forbidden string) {
 	t.Helper()
 
-	deadline := time.After(3 * time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+
 	for {
 		select {
 		case msg := <-cl.msgs:
@@ -142,8 +147,8 @@ func waitWSMessageUnless(t *testing.T, cl *wsClient, sentinel, forbidden string)
 			if msg.Type == sentinel {
 				return
 			}
-		case <-deadline:
-			t.Fatalf("timeout waiting for ws message %q", sentinel)
+		case <-ctx.Done():
+			t.Fatalf("waiting for ws message %q: %v", sentinel, ctx.Err())
 		}
 	}
 }
@@ -368,7 +373,17 @@ func TestIntegration_WebSocketRealtime(t *testing.T) {
 			run: func(t *testing.T) {
 				editorWS.sendCursor(t, domain.NewID(), 1, 2)
 
-				// Барьер: комментарий редактора доставляется владельцу.
+				// Барьер обработки: pong подтверждает, что сервер уже обработал
+				// кадр с чужим diagramID и не стал его рассылать.
+				editorWS.sendJSON(t, map[string]any{
+					"type":      domain.WebSocketMessageTypePing.String(),
+					"diagramId": diagramID,
+					"timestamp": time.Now().Unix(),
+					"data":      nil,
+				})
+				waitWSMessage(t, editorWS, "ws:pong")
+
+				// Барьер доставки: комментарий редактора доставляется владельцу.
 				resp, data := editor.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/comments/"+shape.ID,
 					commentCreateRequest{Text: "barrier"}, &commentCreateResponse{})
 				require.Equal(t, http.StatusCreated, resp.StatusCode, "%s", data)

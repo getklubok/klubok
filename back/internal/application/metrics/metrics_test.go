@@ -11,36 +11,40 @@ import (
 	"go.uber.org/zap"
 )
 
-func TestMetrics_HTTPRequestsTotalInc_NilDoesNotPanic(t *testing.T) {
-	m := &Metrics{log: zap.NewNop()}
+func TestMetrics_NilCountersDoesNotPanic(t *testing.T) {
+	tests := []struct {
+		name string
+		call func(m *Metrics)
+	}{
+		{
+			name: "HTTPRequestsTotalInc",
+			call: func(m *Metrics) {
+				m.HTTPRequestsTotalInc(http.MethodPost, "/api/users", "201")
+			},
+		},
+		{
+			name: "HTTPRequestsCurrentInc",
+			call: func(m *Metrics) { m.HTTPRequestsCurrentInc() },
+		},
+		{
+			name: "HTTPRequestsCurrentDec",
+			call: func(m *Metrics) { m.HTTPRequestsCurrentDec() },
+		},
+		{
+			name: "HTTPRequestDurationSecondsObserve",
+			call: func(m *Metrics) {
+				m.HTTPRequestDurationSecondsObserve(http.MethodGet, "/api/users", 0.5)
+			},
+		},
+	}
 
-	assert.NotPanics(t, func() {
-		m.HTTPRequestsTotalInc(http.MethodPost, "/api/users", "201")
-	})
-}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := &Metrics{log: zap.NewNop()}
 
-func TestMetrics_HTTPRequestsCurrentInc_NilDoesNotPanic(t *testing.T) {
-	m := &Metrics{log: zap.NewNop()}
-
-	assert.NotPanics(t, func() {
-		m.HTTPRequestsCurrentInc()
-	})
-}
-
-func TestMetrics_HTTPRequestsCurrentDec_NilDoesNotPanic(t *testing.T) {
-	m := &Metrics{log: zap.NewNop()}
-
-	assert.NotPanics(t, func() {
-		m.HTTPRequestsCurrentDec()
-	})
-}
-
-func TestMetrics_HTTPRequestDurationSecondsObserve_NilDoesNotPanic(t *testing.T) {
-	m := &Metrics{log: zap.NewNop()}
-
-	assert.NotPanics(t, func() {
-		m.HTTPRequestDurationSecondsObserve(http.MethodGet, "/api/users", 0.5)
-	})
+			assert.NotPanics(t, func() { tt.call(m) })
+		})
+	}
 }
 
 func TestMetrics_HTTPRequestsTotal_CountsPerLabels(t *testing.T) {

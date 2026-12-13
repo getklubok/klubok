@@ -25,9 +25,20 @@ function makeWs(): MockWs {
 
 function makeDeps(overrides: Partial<WebSocketManagerDependencies> = {}) {
     const ws = makeWs();
-    const wsFactory = vi.fn().mockReturnValue(ws);
+    const sockets: MockWs[] = [ws];
+    let callIndex = 0;
+    const wsFactory = vi.fn(() => {
+        if (callIndex < sockets.length) {
+            return sockets[callIndex++];
+        }
+        const next = makeWs();
+        sockets.push(next);
+        callIndex++;
+        return next;
+    });
     return {
         ws: ws,
+        sockets,
         wsFactory,
         deps: {
             wsFactory,
@@ -61,14 +72,13 @@ function msg(type: string, data: unknown = null, diagramId = 'd1') {
 }
 
 describe('WebSocketManager', () => {
-    let consoleInfoSpy: ReturnType<typeof vi.spyOn>;
-
     beforeEach(() => {
         vi.useFakeTimers();
-        consoleInfoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
+        vi.spyOn(console, 'info').mockImplementation(() => {});
         vi.spyOn(console, 'log').mockImplementation(() => {});
         vi.spyOn(console, 'error').mockImplementation(() => {});
         vi.spyOn(console, 'warn').mockImplementation(() => {});
+        vi.spyOn(Math, 'random').mockReturnValue(0.5);
     });
 
     afterEach(() => {
@@ -112,6 +122,17 @@ describe('WebSocketManager', () => {
 
             expect(firstWs.close).toHaveBeenCalledWith(1000, 'Manual disconnect');
         });
+
+        it('connect(null) при активном соединении закрывает текущий сокет и не создаёт новый', async () => {
+            const { deps, ws, wsFactory } = makeDeps();
+            const manager = new WebSocketManager(deps);
+            await manager.connect('d1');
+
+            manager.connect(null);
+
+            expect(ws.close).toHaveBeenCalledWith(1000, 'Manual disconnect');
+            expect(wsFactory).toHaveBeenCalledTimes(1);
+        });
     });
 
     describe('disconnect', () => {
@@ -141,41 +162,46 @@ describe('WebSocketManager', () => {
             await manager.connect('d1');
             ws.onopen!(new Event('open'));
 
-            // После onopen интервал heartbeat активен
-            const internals = manager as unknown as { heartbeatTimer: number | null };
-            expect(internals.heartbeatTimer).not.toBeNull();
-
             await manager.disconnect();
 
             // stopHeartbeat очистил интервал — пингов больше нет
-            expect(internals.heartbeatTimer).toBeNull();
             vi.advanceTimersByTime(60000);
             expect(ws.send).not.toHaveBeenCalled();
         });
     });
 
     describe('onopen', () => {
-        it('сбрасывает attemptCount и isManualClose', async () => {
-            const { deps, ws } = makeDeps();
+        it('сбрасывает счётчик попыток и ручное закрытие при открытии', async () => {
+            const { deps, wsFactory } = makeDeps();
             const manager = new WebSocketManager(deps);
-            const internals = manager as unknown as { attemptCount: number; isManualClose: boolean };
 
             await manager.connect('d1');
-            ws.onopen!(new Event('open'));
+            const first = wsFactory.mock.results[0].value as MockWs;
+            first.onopen!(new Event('open'));
 
-            // Неожиданное закрытие увеличивает attemptCount и планирует reconnect
-            ws.onclose!(new CloseEvent('close', { code: 1006 }));
-            expect(internals.attemptCount).toBe(1);
-            await vi.advanceTimersByTimeAsync(2000);
+            // Неожиданное закрытие планирует reconnect с первой задержкой (1000мс)
+            first.onclose!(new CloseEvent('close', { code: 1006 }));
+            await vi.advanceTimersByTimeAsync(999);
+            expect(wsFactory).toHaveBeenCalledTimes(1);
+            await vi.advanceTimersByTimeAsync(1);
+            expect(wsFactory).toHaveBeenCalledTimes(2);
 
-            // Ручное закрытие ставит isManualClose
+            // onopen сбросил счётчик: следующее закрытие снова ждёт первую задержку
+            const second = wsFactory.mock.results[1].value as MockWs;
+            second.onopen!(new Event('open'));
+            second.onclose!(new CloseEvent('close', { code: 1006 }));
+            await vi.advanceTimersByTimeAsync(999);
+            expect(wsFactory).toHaveBeenCalledTimes(2);
+            await vi.advanceTimersByTimeAsync(1);
+            expect(wsFactory).toHaveBeenCalledTimes(3);
+
+            // Ручное закрытие: даже неожиданный код не запускает reconnect
+            const third = wsFactory.mock.results[2].value as MockWs;
+            third.onopen!(new Event('open'));
             await manager.disconnect();
-            expect(internals.isManualClose).toBe(true);
-
-            // onopen нового соединения сбрасывает оба флага
-            ws.onopen!(new Event('open'));
-            expect(internals.attemptCount).toBe(0);
-            expect(internals.isManualClose).toBe(false);
+            third.onclose!(new CloseEvent('close', { code: 1006 }));
+            await vi.advanceTimersByTimeAsync(60000);
+            expect(wsFactory).toHaveBeenCalledTimes(3);
         });
 
         it('запускает heartbeat', async () => {
@@ -185,15 +211,23 @@ describe('WebSocketManager', () => {
             await manager.connect('d1');
             ws.onopen!(new Event('open'));
 
-            // Первый пинг
+            // Первый пинг запускает ожидание pong
             vi.advanceTimersByTime(60000);
             expect(ws.send).toHaveBeenCalledTimes(1);
+            expect(JSON.parse(ws.send.mock.calls[0][0])).toMatchObject({
+                type: 'ws:ping',
+                diagramId: 'd1',
+                data: null,
+            });
 
             // Отвечаем pong чтобы не сработал таймаут
             ws.onmessage!({ data: msg('ws:pong') } as MessageEvent);
+            vi.advanceTimersByTime(10000);
+            expect(ws.close).not.toHaveBeenCalled();
+            expect(deps.wsFactory).toHaveBeenCalledTimes(1);
 
             // Второй пинг
-            vi.advanceTimersByTime(60000);
+            vi.advanceTimersByTime(50000);
             expect(ws.send).toHaveBeenCalledTimes(2);
         });
     });
@@ -228,7 +262,28 @@ describe('WebSocketManager', () => {
 
             manager.sendCursorMove('d1', { userId: 'u1', username: 'u', x: 0, y: 0 });
 
-            expect(deps.wsFactory).toHaveBeenCalled();
+            expect(ws.readyState).toBe(state);
+            expect(ws.send).not.toHaveBeenCalled();
+        });
+
+        it('не отправляет если нет активного сокета', () => {
+            const { deps, ws } = makeDeps();
+            const manager = new WebSocketManager(deps);
+
+            manager.sendCursorMove('d1', { userId: 'u1', username: 'u', x: 0, y: 0 });
+
+            expect(deps.wsFactory).not.toHaveBeenCalled();
+            expect(ws.send).not.toHaveBeenCalled();
+        });
+
+        it('не отправляет после disconnect', async () => {
+            const { deps, ws } = makeDeps();
+            const manager = new WebSocketManager(deps);
+            await manager.connect('d1');
+            await manager.disconnect();
+
+            manager.sendCursorMove('d1', { userId: 'u1', username: 'u', x: 0, y: 0 });
+
             expect(ws.send).not.toHaveBeenCalled();
         });
     });
@@ -261,6 +316,7 @@ describe('WebSocketManager', () => {
 
             await manager.connect('d1');
             const firstWs = wsFactory.mock.results[0].value as MockWs;
+            firstWs.readyState = WebSocket.CLOSED;
 
             // Неожиданное закрытие (код 1006)
             firstWs.onclose!(new CloseEvent('close', { code: 1006 }));
@@ -269,6 +325,58 @@ describe('WebSocketManager', () => {
             vi.advanceTimersByTime(2000);
 
             expect(deps.wsFactory).toHaveBeenCalledTimes(2);
+            const secondWs = wsFactory.mock.results[1].value as MockWs;
+            expect(secondWs).not.toBe(firstWs);
+            expect(secondWs.readyState).toBe(WebSocket.OPEN);
+            expect(secondWs.onopen).not.toBeNull();
+            expect(secondWs.onclose).not.toBeNull();
+            expect(secondWs.onmessage).not.toBeNull();
+
+            // Новые сообщения уходят в новое соединение, а не в закрытое
+            manager.sendCursorMove('d1', { userId: 'u1', username: 'u', x: 0, y: 0 });
+            expect(secondWs.send).toHaveBeenCalledTimes(1);
+            expect(firstWs.send).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            { random: 0, expectedDelay: 800 },
+            { random: 0.999, expectedDelay: 1200 },
+        ])('jitter при Math.random()=$random даёт задержку $expectedDelay мс', async ({ random, expectedDelay }) => {
+            const { deps, wsFactory } = makeDeps();
+            vi.spyOn(Math, 'random').mockReturnValue(random);
+            const manager = new WebSocketManager(deps);
+
+            await manager.connect('d1');
+            const firstWs = wsFactory.mock.results[0].value as MockWs;
+            firstWs.onclose!(new CloseEvent('close', { code: 1006 }));
+
+            await vi.advanceTimersByTimeAsync(expectedDelay - 1);
+            expect(wsFactory).toHaveBeenCalledTimes(1);
+            await vi.advanceTimersByTimeAsync(1);
+            expect(wsFactory).toHaveBeenCalledTimes(2);
+        });
+
+        it('на максимальном backoff задержка с jitter не превышает 30000 мс', async () => {
+            const { deps, wsFactory } = makeDeps();
+            vi.spyOn(Math, 'random').mockReturnValue(0.999);
+            const manager = new WebSocketManager(deps);
+
+            await manager.connect('d1');
+
+            for (let attempt = 1; attempt <= 5; attempt++) {
+                const current = wsFactory.mock.results[attempt - 1].value as MockWs;
+                current.onclose!(new CloseEvent('close', { code: 1006 }));
+                await vi.advanceTimersByTimeAsync(20000);
+            }
+            expect(wsFactory).toHaveBeenCalledTimes(6);
+
+            const current = wsFactory.mock.results[5].value as MockWs;
+            current.onclose!(new CloseEvent('close', { code: 1006 }));
+
+            await vi.advanceTimersByTimeAsync(29999);
+            expect(wsFactory).toHaveBeenCalledTimes(6);
+            await vi.advanceTimersByTimeAsync(1);
+            expect(wsFactory).toHaveBeenCalledTimes(7);
         });
 
         it('не переподключается при ручном закрытии (код 1000)', async () => {
@@ -344,16 +452,22 @@ describe('WebSocketManager', () => {
             expect(deps.upsertShape).not.toHaveBeenCalled();
         });
 
-        it('обрабатывает ws:connected', async () => {
-            const { ws } = await setup();
+        it('принимает ws:connected без изменения соединения и таймеров', async () => {
+            const { deps, ws } = await setup();
 
             send(ws, 'ws:connected');
 
-            // Сообщение логируется как успешное подключение к диаграмме
-            expect(consoleInfoSpy).toHaveBeenCalledWith(
-                expect.stringMatching(/^\[/),
-                expect.stringContaining('Connected to diagram d1'),
-            );
+            expect(ws.readyState).toBe(WebSocket.OPEN);
+            expect(ws.send).not.toHaveBeenCalled();
+            expect(ws.close).not.toHaveBeenCalled();
+            expect(deps.upsertShape).not.toHaveBeenCalled();
+
+            // Таймеры не сброшены: первый ping приходит по расписанию через 60с
+            vi.advanceTimersByTime(59999);
+            expect(ws.send).not.toHaveBeenCalled();
+            vi.advanceTimersByTime(1);
+            expect(ws.send).toHaveBeenCalledTimes(1);
+            expect(JSON.parse(ws.send.mock.calls[0][0])).toMatchObject({ type: 'ws:ping', diagramId: 'd1' });
         });
 
         it('обрабатывает ws:ping → отправляет ws:pong', async () => {
@@ -361,27 +475,43 @@ describe('WebSocketManager', () => {
 
             send(ws, 'ws:ping');
 
-            const pongCall = ws.send.mock.calls.find((c: string[]) => c[0].includes('ws:pong'));
-            expect(pongCall).toBeDefined();
-            const sent = JSON.parse(pongCall![0]);
-            expect(sent.type).toBe('ws:pong');
+            expect(ws.send).toHaveBeenCalledTimes(1);
+            expect(JSON.parse(ws.send.mock.calls[0][0])).toEqual({
+                type: 'ws:pong',
+                diagramId: 'd1',
+                timestamp: expect.any(Number),
+                data: null,
+            });
         });
 
-        it('обрабатывает ws:pong → очищает pongTimer', async () => {
-            const { ws } = await setup();
+        it('обрабатывает ws:pong → сбрасывает таймаут переподключения', async () => {
+            const { deps, ws } = await setup();
 
-            // Пинг запускает pongTimer
+            // Пинг запускает ожидание pong
             vi.advanceTimersByTime(60000);
             expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('ws:ping'));
 
-            // Понг приходит — pongTimer очищается, reconnect не происходит
+            // Понг приходит — таймаут сброшен, reconnect не происходит
             send(ws, 'ws:pong');
+
             vi.advanceTimersByTime(10000);
 
-            // Не было close
+            // Не было close, heartbeat продолжает работать
             expect(ws.close).not.toHaveBeenCalled();
+            expect(deps.wsFactory).toHaveBeenCalledTimes(1);
+            vi.advanceTimersByTime(50000);
+            expect(ws.send).toHaveBeenCalledTimes(2);
         });
 
+        it('обрабатывает ws:pong без активного pongTimer', async () => {
+            const { deps, ws } = await setup();
+
+            send(ws, 'ws:pong');
+
+            vi.advanceTimersByTime(10000);
+            expect(ws.close).not.toHaveBeenCalled();
+            expect(deps.wsFactory).toHaveBeenCalledTimes(1);
+        });
         it('обрабатывает shape:upserted', async () => {
             const { deps, ws } = await setup();
             deps.mapShapeFromApi = vi.fn().mockReturnValue({ id: 'mapped-shape' });
@@ -395,6 +525,32 @@ describe('WebSocketManager', () => {
             expect(deps.markShapeSaved).toHaveBeenCalledWith('mapped-shape');
             // Чужая правка инвалидирует undo-записи этой фигуры
             expect(deps.invalidateHistory).toHaveBeenCalledWith(['mapped-shape'], []);
+        });
+
+        it('shape:upserted: upsert внутри applyRemoteUpdate, затем markShapeSaved и invalidateHistory', async () => {
+            const events: string[] = [];
+            const { deps, ws } = await setup({
+                applyRemoteUpdate: vi.fn((apply: () => void) => {
+                    events.push('apply:start');
+                    apply();
+                    events.push('apply:end');
+                }),
+                upsertShape: vi.fn(() => {
+                    events.push('upsertShape');
+                    return null;
+                }),
+                markShapeSaved: vi.fn(() => {
+                    events.push('markShapeSaved');
+                }),
+                invalidateHistory: vi.fn(() => {
+                    events.push('invalidateHistory');
+                }),
+            });
+
+            send(ws, 'shape:upserted', { id: 's1' });
+
+            expect(events).toEqual(['apply:start', 'upsertShape', 'apply:end', 'markShapeSaved', 'invalidateHistory']);
+            expect(deps.invalidateHistory).toHaveBeenCalledWith(['mapped'], []);
         });
 
         it('обрабатывает shape:deleted → вызывает removeShape', async () => {
@@ -440,11 +596,53 @@ describe('WebSocketManager', () => {
             expect(deps.invalidateHistory).toHaveBeenCalledWith([], ['a-b']);
         });
 
+        it('connection:upserted: upsert внутри applyRemoteUpdate, затем markConnectionSaved и invalidateHistory', async () => {
+            const events: string[] = [];
+            const { deps, ws } = await setup({
+                applyRemoteUpdate: vi.fn((apply: () => void) => {
+                    events.push('apply:start');
+                    apply();
+                    events.push('apply:end');
+                }),
+                upsertConnection: vi.fn(() => {
+                    events.push('upsertConnection');
+                }),
+                markConnectionSaved: vi.fn(() => {
+                    events.push('markConnectionSaved');
+                }),
+                invalidateHistory: vi.fn(() => {
+                    events.push('invalidateHistory');
+                }),
+            });
+
+            send(ws, 'connection:upserted', { fid: 'a', tid: 'b' });
+
+            expect(events).toEqual([
+                'apply:start',
+                'upsertConnection',
+                'apply:end',
+                'markConnectionSaved',
+                'invalidateHistory',
+            ]);
+            expect(deps.invalidateHistory).toHaveBeenCalledWith([], ['a-b']);
+        });
+
         it('обрабатывает connection:deleted', async () => {
-            const { deps, ws } = await setup();
+            const events: string[] = [];
+            const { deps, ws } = await setup({
+                applyRemoteUpdate: vi.fn((apply: () => void) => {
+                    events.push('applyRemoteUpdate:start');
+                    apply();
+                    events.push('applyRemoteUpdate:end');
+                }),
+                removeConnection: vi.fn(() => {
+                    events.push('removeConnection');
+                }),
+            });
 
             send(ws, 'connection:deleted', { fid: 'a', tid: 'b' });
 
+            expect(events).toEqual(['applyRemoteUpdate:start', 'removeConnection', 'applyRemoteUpdate:end']);
             expect(deps.removeConnection).toHaveBeenCalledWith({
                 fromShapeId: 'a',
                 toShapeId: 'b',
@@ -454,6 +652,26 @@ describe('WebSocketManager', () => {
                 toShapeId: 'b',
             });
             expect(deps.invalidateHistory).toHaveBeenCalledWith([], ['a-b']);
+        });
+
+        it('не падает и не меняет соединение на невалидный JSON', async () => {
+            const { deps, ws } = await setup();
+
+            expect(() => ws.onmessage!({ data: '{invalid' } as MessageEvent)).not.toThrow();
+            expect(ws.readyState).toBe(WebSocket.OPEN);
+            expect(ws.send).not.toHaveBeenCalled();
+            expect(ws.close).not.toHaveBeenCalled();
+            expect(deps.upsertShape).not.toHaveBeenCalled();
+        });
+
+        it('игнорирует неизвестный тип сообщения', async () => {
+            const { deps, ws } = await setup();
+
+            expect(() => send(ws, 'mystery')).not.toThrow();
+            expect(ws.readyState).toBe(WebSocket.OPEN);
+            expect(ws.send).not.toHaveBeenCalled();
+            expect(ws.close).not.toHaveBeenCalled();
+            expect(deps.upsertShape).not.toHaveBeenCalled();
         });
 
         it('обрабатывает comment:added → вызывает commentBadgeIncrement', async () => {

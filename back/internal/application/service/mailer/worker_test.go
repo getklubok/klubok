@@ -49,6 +49,22 @@ func mustSendTask(t *testing.T, ch chan<- EmailTask, task EmailTask) {
 	}
 }
 
+// await receives from ch or waits for it to close and fails the test on timeout.
+func await[T any](t *testing.T, ch <-chan T, msg string) T {
+	t.Helper()
+
+	var zero T
+
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(testTimeout):
+		t.Fatal(msg)
+
+		return zero
+	}
+}
+
 // ---------------------------------------------------------------------------
 // TestWorker_NewWorker
 // ---------------------------------------------------------------------------
@@ -94,11 +110,7 @@ func TestWorker_SendsEmail(t *testing.T) {
 		Data:       map[string]any{"code": "123456", "timeString": "5 минут"},
 	})
 
-	select {
-	case <-sent:
-	case <-time.After(testTimeout):
-		t.Fatal("timed out waiting for email to be sent")
-	}
+	await(t, sent, "timed out waiting for email to be sent")
 }
 
 // ---------------------------------------------------------------------------
@@ -154,11 +166,7 @@ func TestWorker_RespectsInterval(t *testing.T) {
 	})
 
 	// Wait for the second call.
-	select {
-	case <-secondCallCh:
-	case <-time.After(testTimeout):
-		t.Fatal("timed out waiting for second email call")
-	}
+	await(t, secondCallCh, "timed out waiting for second email call")
 
 	firstTime, ok := firstCallTime.Load().(time.Time)
 	require.True(t, ok, "first call timestamp should be set")
@@ -182,11 +190,7 @@ func TestWorker_StopViaContextCancellation(t *testing.T) {
 	cancel()
 
 	// The goroutine must notice the parent context cancellation and exit.
-	select {
-	case <-worker.done:
-	case <-time.After(testTimeout):
-		t.Fatal("worker did not exit after context cancellation")
-	}
+	await(t, worker.done, "worker did not exit after context cancellation")
 
 	// The goroutine has exited: tasks pushed into the buffer must stay
 	// unconsumed and no email must be sent.
@@ -231,11 +235,7 @@ func TestWorker_StopViaStop(t *testing.T) {
 	})
 
 	// Wait for the send to complete.
-	select {
-	case <-done:
-	case <-time.After(testTimeout):
-		t.Fatal("timed out waiting for send")
-	}
+	await(t, done, "timed out waiting for send")
 
 	// Stop must block until the worker goroutine has exited.
 	worker.Stop()
@@ -281,21 +281,13 @@ func TestWorker_ChannelClosed(t *testing.T) {
 	})
 
 	// Wait for the call.
-	select {
-	case <-done:
-	case <-time.After(testTimeout):
-		t.Fatal("timed out waiting for send")
-	}
+	await(t, done, "timed out waiting for send")
 
 	// Close the channel – the worker must exit its loop on the closed channel
 	// without any explicit cancellation.
 	close(ch)
 
-	select {
-	case <-worker.done:
-	case <-time.After(testTimeout):
-		t.Fatal("worker did not exit after the channel was closed")
-	}
+	await(t, worker.done, "worker did not exit after the channel was closed")
 
 	worker.Stop() // must return immediately: the goroutine has already exited
 
@@ -356,11 +348,7 @@ func TestWorker_SendError_DoesNotCrash(t *testing.T) {
 	})
 
 	// Wait for the second call.
-	select {
-	case <-done:
-	case <-time.After(testTimeout):
-		t.Fatal("timed out waiting for second call")
-	}
+	await(t, done, "timed out waiting for second call")
 }
 
 // ---------------------------------------------------------------------------
@@ -483,11 +471,7 @@ func TestWorker_IntervalCancellation(t *testing.T) {
 
 	// Wait for the send to happen (it should happen despite the long interval
 	// because the interval is only between sends, not before the first).
-	select {
-	case <-done:
-	case <-time.After(testTimeout):
-		t.Fatal("expected first send to complete")
-	}
+	await(t, done, "expected first send to complete")
 
 	// Now stop – this must interrupt the interval wait: Stop blocks until the
 	// goroutine exits, so if the worker ignored ctx.Done() while waiting for
@@ -498,11 +482,7 @@ func TestWorker_IntervalCancellation(t *testing.T) {
 		close(stopped)
 	}()
 
-	select {
-	case <-stopped:
-	case <-time.After(testTimeout):
-		t.Fatal("Stop did not return promptly: the interval wait was not interrupted by context cancellation")
-	}
+	await(t, stopped, "Stop did not return promptly: the interval wait was not interrupted by context cancellation")
 
 	assert.Len(t, client.Calls, 1, "worker must send exactly one email")
 }

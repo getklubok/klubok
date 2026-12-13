@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -69,6 +70,7 @@ var allEnvList = []string{ //nolint:gochecknoglobals // it's ok
 	"TRACER_INSECURE",
 	"TRACER_SAMPLER_RATIO",
 	"TRACER_EXPORT_TIMEOUT",
+	"FEATURE_WS_FANOUT_ENABLED",
 	"FEATURE_FAKE_AUTO_ACCOUNTS_ENABLED",
 	"FEATURE_AUTH_EMAIL_ENABLED",
 	"FEATURE_AUTH_SSO_ENABLED",
@@ -176,6 +178,8 @@ func TestLoadConfiguration(t *testing.T) {
 				t.Setenv("TRACER_INSECURE", "false")
 				t.Setenv("TRACER_SAMPLER_RATIO", "0.01")
 				t.Setenv("TRACER_EXPORT_TIMEOUT", "600s")
+
+				t.Setenv("FEATURE_WS_FANOUT_ENABLED", "true")
 
 				t.Setenv("FEATURE_FAKE_AUTO_ACCOUNTS_ENABLED", "true")
 
@@ -299,6 +303,9 @@ func TestLoadConfiguration(t *testing.T) {
 					ExportTimeout: 600 * time.Second,
 				},
 				Feature: Feature{
+					WSFanout: WSFanout{
+						Enabled: true,
+					},
 					FakeAutoAccounts: FakeAutoAccounts{
 						Enabled: true,
 					},
@@ -449,7 +456,11 @@ func TestLoadConfiguration(t *testing.T) {
 			resetConfigEnv(t)
 			tt.setEnvFunc()
 			got, err := LoadConfiguration()
-			assert.Equal(t, tt.wantErr, err)
+			if tt.wantErr != nil {
+				require.EqualError(t, err, tt.wantErr.Error())
+			} else {
+				require.NoError(t, err)
+			}
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -609,12 +620,12 @@ func TestStorage_LoadConfiguration(t *testing.T) {
 
 			got, err := LoadConfiguration()
 			if tt.wantErr != "" {
-				assert.EqualError(t, err, tt.wantErr)
+				require.EqualError(t, err, tt.wantErr)
 
 				return
 			}
 
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, tt.want, got.Storage)
 		})
 	}
@@ -685,6 +696,38 @@ func TestImages_LoadConfiguration(t *testing.T) {
 			},
 			wantErr: "validate images: IMAGE_FULLSCREEN_MAX_SIDE_PX must be positive",
 		},
+		{
+			name: "Should fail on negative file size",
+			setEnv: func(t *testing.T) {
+				t.Helper()
+				t.Setenv("IMAGE_MAX_FILE_SIZE", "-1")
+			},
+			wantErr: "validate images: IMAGE_MAX_FILE_SIZE must be positive",
+		},
+		{
+			name: "Should fail on negative max pixels",
+			setEnv: func(t *testing.T) {
+				t.Helper()
+				t.Setenv("IMAGE_MAX_PIXELS", "-1")
+			},
+			wantErr: "validate images: IMAGE_MAX_PIXELS must be positive",
+		},
+		{
+			name: "Should fail on negative preview side",
+			setEnv: func(t *testing.T) {
+				t.Helper()
+				t.Setenv("IMAGE_PREVIEW_MAX_SIDE_PX", "-1")
+			},
+			wantErr: "validate images: IMAGE_PREVIEW_MAX_SIDE_PX must be positive",
+		},
+		{
+			name: "Should fail on negative fullscreen side",
+			setEnv: func(t *testing.T) {
+				t.Helper()
+				t.Setenv("IMAGE_FULLSCREEN_MAX_SIDE_PX", "-1")
+			},
+			wantErr: "validate images: IMAGE_FULLSCREEN_MAX_SIDE_PX must be positive",
+		},
 	}
 
 	for _, tt := range tests {
@@ -695,12 +738,12 @@ func TestImages_LoadConfiguration(t *testing.T) {
 
 			got, err := LoadConfiguration()
 			if tt.wantErr != "" {
-				assert.EqualError(t, err, tt.wantErr)
+				require.EqualError(t, err, tt.wantErr)
 
 				return
 			}
 
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, tt.want, got.Images)
 		})
 	}
@@ -752,12 +795,12 @@ func TestHTTPServer_RateLimitByIP(t *testing.T) {
 
 			got, err := LoadConfiguration()
 			if tt.wantErr != "" {
-				assert.EqualError(t, err, tt.wantErr)
+				require.EqualError(t, err, tt.wantErr)
 
 				return
 			}
 
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, tt.want, got.HTTP.RateLimitByIP)
 		})
 	}
@@ -813,12 +856,12 @@ func TestDiagram_LoadConfiguration(t *testing.T) {
 
 			got, err := LoadConfiguration()
 			if tt.wantErr != "" {
-				assert.EqualError(t, err, tt.wantErr)
+				require.EqualError(t, err, tt.wantErr)
 
 				return
 			}
 
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, tt.want, got.Diagram)
 		})
 	}
@@ -835,20 +878,7 @@ func TestAllowedEmailDomains_LoadConfiguration(t *testing.T) {
 			name: "Should load configuration with allowed email domains enabled and non-empty list",
 			setEnvFunc: func(t *testing.T) {
 				t.Helper()
-				t.Setenv("APP_BASE_URL", "https://domain.tld")
-				t.Setenv("HTTP_CORS_ALLOW_ORIGINS", "http://localhost:5173")
-				t.Setenv("COOKIE_DOMAIN", "localhost")
-				t.Setenv("POSTGRES_HOST", "localhost")
-				t.Setenv("POSTGRES_PORT", "5432")
-				t.Setenv("POSTGRES_USER", "postgres")
-				t.Setenv("POSTGRES_PASSWORD", "password")
-				t.Setenv("POSTGRES_DB", "klubok_db")
-				t.Setenv("MAILER_HOST", "localhost")
-				t.Setenv("MAILER_PORT", "25")
-				t.Setenv("MAILER_USERNAME", "username")
-				t.Setenv("MAILER_PASSWORD", "password")
-				t.Setenv("MAILER_FROM", "from@localhost.tld")
-				t.Setenv("STORAGE_LOCAL_PATH", "/tmp/klubok-storage")
+				setValidBaseEnv(t)
 				t.Setenv("FEATURE_ALLOWED_EMAIL_DOMAINS_ENABLED", "true")
 				t.Setenv("FEATURE_ALLOWED_EMAIL_DOMAINS_LIST", " example.com , Corp.Example.com , ")
 			},
@@ -885,20 +915,7 @@ func TestAllowedEmailDomains_LoadConfiguration(t *testing.T) {
 			name: "Should load configuration with allowed email domains disabled without list",
 			setEnvFunc: func(t *testing.T) {
 				t.Helper()
-				t.Setenv("APP_BASE_URL", "https://domain.tld")
-				t.Setenv("HTTP_CORS_ALLOW_ORIGINS", "http://localhost:5173")
-				t.Setenv("COOKIE_DOMAIN", "localhost")
-				t.Setenv("POSTGRES_HOST", "localhost")
-				t.Setenv("POSTGRES_PORT", "5432")
-				t.Setenv("POSTGRES_USER", "postgres")
-				t.Setenv("POSTGRES_PASSWORD", "password")
-				t.Setenv("POSTGRES_DB", "klubok_db")
-				t.Setenv("MAILER_HOST", "localhost")
-				t.Setenv("MAILER_PORT", "25")
-				t.Setenv("MAILER_USERNAME", "username")
-				t.Setenv("MAILER_PASSWORD", "password")
-				t.Setenv("MAILER_FROM", "from@localhost.tld")
-				t.Setenv("STORAGE_LOCAL_PATH", "/tmp/klubok-storage")
+				setValidBaseEnv(t)
 				t.Setenv("FEATURE_ALLOWED_EMAIL_DOMAINS_ENABLED", "false")
 			},
 			want: AllowedEmailDomains{
@@ -913,9 +930,9 @@ func TestAllowedEmailDomains_LoadConfiguration(t *testing.T) {
 			tt.setEnvFunc(t)
 			got, err := LoadConfiguration()
 			if tt.wantErr != nil {
-				assert.EqualError(t, err, tt.wantErr.Error())
+				require.EqualError(t, err, tt.wantErr.Error())
 			} else {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 				assert.Equal(t, tt.want, got.Feature.AllowedEmailDomains)
 			}
 		})
@@ -923,24 +940,6 @@ func TestAllowedEmailDomains_LoadConfiguration(t *testing.T) {
 }
 
 func TestAuth_LoadConfiguration(t *testing.T) {
-	setBaseEnv := func(t *testing.T) {
-		t.Helper()
-		t.Setenv("APP_BASE_URL", "https://domain.tld")
-		t.Setenv("HTTP_CORS_ALLOW_ORIGINS", "http://localhost:5173")
-		t.Setenv("COOKIE_DOMAIN", "localhost")
-		t.Setenv("POSTGRES_HOST", "localhost")
-		t.Setenv("POSTGRES_PORT", "5432")
-		t.Setenv("POSTGRES_USER", "postgres")
-		t.Setenv("POSTGRES_PASSWORD", "password")
-		t.Setenv("POSTGRES_DB", "klubok_db")
-		t.Setenv("MAILER_HOST", "localhost")
-		t.Setenv("MAILER_PORT", "25")
-		t.Setenv("MAILER_USERNAME", "username")
-		t.Setenv("MAILER_PASSWORD", "password")
-		t.Setenv("MAILER_FROM", "from@localhost.tld")
-		t.Setenv("STORAGE_LOCAL_PATH", "/tmp/klubok-storage")
-	}
-
 	setValidSSO := func(t *testing.T) {
 		t.Helper()
 		t.Setenv("FEATURE_AUTH_SSO_ENABLED", "true")
@@ -961,7 +960,7 @@ func TestAuth_LoadConfiguration(t *testing.T) {
 			name: "Should load defaults with only fake accounts enabled",
 			setEnvFunc: func(t *testing.T) {
 				t.Helper()
-				setBaseEnv(t)
+				setValidBaseEnv(t)
 			},
 			want:    Auth{},
 			wantErr: nil,
@@ -970,7 +969,7 @@ func TestAuth_LoadConfiguration(t *testing.T) {
 			name: "Should load with only SSO enabled",
 			setEnvFunc: func(t *testing.T) {
 				t.Helper()
-				setBaseEnv(t)
+				setValidBaseEnv(t)
 				t.Setenv("FEATURE_FAKE_AUTO_ACCOUNTS_ENABLED", "false")
 				setValidSSO(t)
 			},
@@ -989,7 +988,7 @@ func TestAuth_LoadConfiguration(t *testing.T) {
 			name: "Should load with email and SSO enabled",
 			setEnvFunc: func(t *testing.T) {
 				t.Helper()
-				setBaseEnv(t)
+				setValidBaseEnv(t)
 				t.Setenv("FEATURE_FAKE_AUTO_ACCOUNTS_ENABLED", "false")
 				t.Setenv("FEATURE_AUTH_EMAIL_ENABLED", "true")
 				setValidSSO(t)
@@ -1007,20 +1006,10 @@ func TestAuth_LoadConfiguration(t *testing.T) {
 			wantErr: nil,
 		},
 		{
-			name: "Should load with fake accounts and disabled SSO",
-			setEnvFunc: func(t *testing.T) {
-				t.Helper()
-				setBaseEnv(t)
-				t.Setenv("FEATURE_FAKE_AUTO_ACCOUNTS_ENABLED", "true")
-			},
-			want:    Auth{},
-			wantErr: nil,
-		},
-		{
 			name: "Should fail with SSO enabled without params",
 			setEnvFunc: func(t *testing.T) {
 				t.Helper()
-				setBaseEnv(t)
+				setValidBaseEnv(t)
 				t.Setenv("FEATURE_AUTH_SSO_ENABLED", "true")
 			},
 			wantErr: errors.New("validate auth sso: FEATURE_AUTH_SSO_ISSUER_URL is empty while FEATURE_AUTH_SSO_ENABLED=true"),
@@ -1029,7 +1018,7 @@ func TestAuth_LoadConfiguration(t *testing.T) {
 			name: "Should fail with SSO enabled and invalid issuer URL",
 			setEnvFunc: func(t *testing.T) {
 				t.Helper()
-				setBaseEnv(t)
+				setValidBaseEnv(t)
 				setValidSSO(t)
 				t.Setenv("FEATURE_AUTH_SSO_ISSUER_URL", "://bad-url")
 			},
@@ -1039,7 +1028,7 @@ func TestAuth_LoadConfiguration(t *testing.T) {
 			name: "Should fail with SSO enabled and non-http issuer scheme",
 			setEnvFunc: func(t *testing.T) {
 				t.Helper()
-				setBaseEnv(t)
+				setValidBaseEnv(t)
 				setValidSSO(t)
 				t.Setenv("FEATURE_AUTH_SSO_ISSUER_URL", "ftp://sso.domain.tld")
 			},
@@ -1049,7 +1038,7 @@ func TestAuth_LoadConfiguration(t *testing.T) {
 			name: "Should fail with SSO enabled without client id",
 			setEnvFunc: func(t *testing.T) {
 				t.Helper()
-				setBaseEnv(t)
+				setValidBaseEnv(t)
 				setValidSSO(t)
 				t.Setenv("FEATURE_AUTH_SSO_CLIENT_ID", "")
 			},
@@ -1059,7 +1048,7 @@ func TestAuth_LoadConfiguration(t *testing.T) {
 			name: "Should fail with SSO enabled without client secret",
 			setEnvFunc: func(t *testing.T) {
 				t.Helper()
-				setBaseEnv(t)
+				setValidBaseEnv(t)
 				setValidSSO(t)
 				t.Setenv("FEATURE_AUTH_SSO_CLIENT_SECRET", "")
 			},
@@ -1069,27 +1058,37 @@ func TestAuth_LoadConfiguration(t *testing.T) {
 			name: "Should fail with SSO enabled without redirect URL",
 			setEnvFunc: func(t *testing.T) {
 				t.Helper()
-				setBaseEnv(t)
+				setValidBaseEnv(t)
 				setValidSSO(t)
 				t.Setenv("FEATURE_AUTH_SSO_REDIRECT_URL", "")
 			},
 			wantErr: errors.New("validate auth sso: FEATURE_AUTH_SSO_REDIRECT_URL is empty while FEATURE_AUTH_SSO_ENABLED=true"),
 		},
 		{
-			name: "Should load with only fake accounts enabled",
+			name: "Should fail with SSO enabled and non-http redirect scheme",
 			setEnvFunc: func(t *testing.T) {
 				t.Helper()
-				setBaseEnv(t)
-				t.Setenv("FEATURE_AUTH_EMAIL_ENABLED", "false")
-				t.Setenv("FEATURE_FAKE_AUTO_ACCOUNTS_ENABLED", "true")
+				setValidBaseEnv(t)
+				setValidSSO(t)
+				t.Setenv("FEATURE_AUTH_SSO_REDIRECT_URL", "ftp://domain.tld/auth/sso/callback")
 			},
-			want: Auth{},
+			wantErr: errors.New(`validate auth sso: invalid FEATURE_AUTH_SSO_REDIRECT_URL: scheme must be http or https, got "ftp"`),
+		},
+		{
+			name: "Should fail with SSO enabled and empty redirect host",
+			setEnvFunc: func(t *testing.T) {
+				t.Helper()
+				setValidBaseEnv(t)
+				setValidSSO(t)
+				t.Setenv("FEATURE_AUTH_SSO_REDIRECT_URL", "https://")
+			},
+			wantErr: errors.New("validate auth sso: invalid FEATURE_AUTH_SSO_REDIRECT_URL: host is empty"),
 		},
 		{
 			name: "Should fail with fake accounts and SSO enabled",
 			setEnvFunc: func(t *testing.T) {
 				t.Helper()
-				setBaseEnv(t)
+				setValidBaseEnv(t)
 				t.Setenv("FEATURE_FAKE_AUTO_ACCOUNTS_ENABLED", "true")
 				setValidSSO(t)
 			},
@@ -1099,7 +1098,7 @@ func TestAuth_LoadConfiguration(t *testing.T) {
 			name: "Should fail with email, SSO and fake accounts disabled",
 			setEnvFunc: func(t *testing.T) {
 				t.Helper()
-				setBaseEnv(t)
+				setValidBaseEnv(t)
 				t.Setenv("FEATURE_AUTH_EMAIL_ENABLED", "false")
 				t.Setenv("FEATURE_FAKE_AUTO_ACCOUNTS_ENABLED", "false")
 			},
@@ -1114,14 +1113,14 @@ func TestAuth_LoadConfiguration(t *testing.T) {
 			tt.setEnvFunc(t)
 			got, err := LoadConfiguration()
 			if tt.wantErrContain != "" {
-				assert.Error(t, err)
+				require.Error(t, err)
 				assert.Contains(t, err.Error(), tt.wantErrContain)
 				return
 			}
 			if tt.wantErr != nil {
-				assert.EqualError(t, err, tt.wantErr.Error())
+				require.EqualError(t, err, tt.wantErr.Error())
 			} else {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 				assert.Equal(t, tt.want, got.Feature.Auth)
 			}
 		})
@@ -1174,6 +1173,39 @@ func TestMailer_LoadConfiguration(t *testing.T) {
 			wantErr: errors.New("validate mailer: MAILER_PORT is empty while FEATURE_AUTH_EMAIL_ENABLED=true"),
 		},
 		{
+			name:         "Should require mailer username when email auth enabled",
+			emailEnabled: "true",
+			setEnvFunc: func(t *testing.T) {
+				t.Helper()
+				t.Setenv("MAILER_HOST", "localhost")
+				t.Setenv("MAILER_PORT", "25")
+			},
+			wantErr: errors.New("validate mailer: MAILER_USERNAME is empty while FEATURE_AUTH_EMAIL_ENABLED=true"),
+		},
+		{
+			name:         "Should require mailer password when email auth enabled",
+			emailEnabled: "true",
+			setEnvFunc: func(t *testing.T) {
+				t.Helper()
+				t.Setenv("MAILER_HOST", "localhost")
+				t.Setenv("MAILER_PORT", "25")
+				t.Setenv("MAILER_USERNAME", "username")
+			},
+			wantErr: errors.New("validate mailer: MAILER_PASSWORD is empty while FEATURE_AUTH_EMAIL_ENABLED=true"),
+		},
+		{
+			name:         "Should require mailer from when email auth enabled",
+			emailEnabled: "true",
+			setEnvFunc: func(t *testing.T) {
+				t.Helper()
+				t.Setenv("MAILER_HOST", "localhost")
+				t.Setenv("MAILER_PORT", "25")
+				t.Setenv("MAILER_USERNAME", "username")
+				t.Setenv("MAILER_PASSWORD", "password")
+			},
+			wantErr: errors.New("validate mailer: MAILER_FROM is empty while FEATURE_AUTH_EMAIL_ENABLED=true"),
+		},
+		{
 			name:         "Should load with mailer settings when email auth enabled",
 			emailEnabled: "true",
 			setEnvFunc:   setValidMailerEnv,
@@ -1205,9 +1237,9 @@ func TestMailer_LoadConfiguration(t *testing.T) {
 
 			_, err := LoadConfiguration()
 			if tt.wantErr != nil {
-				assert.EqualError(t, err, tt.wantErr.Error())
+				require.EqualError(t, err, tt.wantErr.Error())
 			} else {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 			}
 		})
 	}
@@ -1309,7 +1341,11 @@ func TestCaptcha_Validate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := tt.srvFunc(t)
 			err := srv.validate()
-			assert.Equal(t, tt.wantErr, err)
+			if tt.wantErr != nil {
+				require.EqualError(t, err, tt.wantErr.Error())
+			} else {
+				require.NoError(t, err)
+			}
 		})
 	}
 }
@@ -1358,7 +1394,11 @@ func TestDevLogin_Validate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := tt.srvFunc(t)
 			err := srv.validate()
-			assert.Equal(t, tt.wantErr, err)
+			if tt.wantErr != nil {
+				require.EqualError(t, err, tt.wantErr.Error())
+			} else {
+				require.NoError(t, err)
+			}
 		})
 	}
 }
@@ -1418,7 +1458,11 @@ func TestAllowedEmailDomains_Validate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := tt.srvFunc(t)
 			err := srv.validate()
-			assert.Equal(t, tt.wantErr, err)
+			if tt.wantErr != nil {
+				require.EqualError(t, err, tt.wantErr.Error())
+			} else {
+				require.NoError(t, err)
+			}
 		})
 	}
 }
@@ -1525,29 +1569,16 @@ func TestIPMasking_Validate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := tt.srvFunc(t)
 			err := srv.validate()
-			assert.Equal(t, tt.wantErr, err)
+			if tt.wantErr != nil {
+				require.EqualError(t, err, tt.wantErr.Error())
+			} else {
+				require.NoError(t, err)
+			}
 		})
 	}
 }
 
 func TestLoadConfiguration_SSOLoginRedirectURL(t *testing.T) {
-	setBaseEnv := func(t *testing.T) {
-		t.Helper()
-		t.Setenv("HTTP_CORS_ALLOW_ORIGINS", "http://localhost:5173")
-		t.Setenv("COOKIE_DOMAIN", "localhost")
-		t.Setenv("POSTGRES_HOST", "localhost")
-		t.Setenv("POSTGRES_PORT", "5432")
-		t.Setenv("POSTGRES_USER", "postgres")
-		t.Setenv("POSTGRES_PASSWORD", "password")
-		t.Setenv("POSTGRES_DB", "klubok_db")
-		t.Setenv("MAILER_HOST", "localhost")
-		t.Setenv("MAILER_PORT", "25")
-		t.Setenv("MAILER_USERNAME", "username")
-		t.Setenv("MAILER_PASSWORD", "password")
-		t.Setenv("MAILER_FROM", "from@localhost.tld")
-		t.Setenv("STORAGE_LOCAL_PATH", "/tmp/klubok-storage")
-	}
-
 	setValidSSO := func(t *testing.T) {
 		t.Helper()
 		t.Setenv("FEATURE_FAKE_AUTO_ACCOUNTS_ENABLED", "false")
@@ -1595,22 +1626,28 @@ func TestLoadConfiguration_SSOLoginRedirectURL(t *testing.T) {
 			enableSSO:  false,
 			wantURL:    "ftp://localhost:5173",
 		},
+		{
+			name:       "SSO disabled accepts scheme-only URL",
+			appBaseURL: "https://",
+			enableSSO:  false,
+			wantURL:    "https:/", // регресс: TrimSuffix снимает один слэш, ошибки нет
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			resetConfigEnv(t)
-			setBaseEnv(t)
+			setValidBaseEnv(t)
 			t.Setenv("APP_BASE_URL", tt.appBaseURL)
 			if tt.enableSSO {
 				setValidSSO(t)
 			}
 			got, err := LoadConfiguration()
 			if tt.wantErrPart != "" {
-				assert.Error(t, err)
+				require.Error(t, err)
 				assert.Contains(t, err.Error(), tt.wantErrPart)
 				return
 			}
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, tt.wantURL, got.AppBaseURL)
 		})
 	}
@@ -1619,7 +1656,6 @@ func TestLoadConfiguration_SSOLoginRedirectURL(t *testing.T) {
 // setValidBaseEnv задаёт минимальный набор обязательных переменных для LoadConfiguration.
 func setValidBaseEnv(t *testing.T) {
 	t.Helper()
-
 	t.Setenv("APP_BASE_URL", "https://domain.tld")
 	t.Setenv("HTTP_CORS_ALLOW_ORIGINS", "http://localhost:5173")
 	t.Setenv("COOKIE_DOMAIN", "localhost")

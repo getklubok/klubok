@@ -86,10 +86,10 @@ func (h *Shape) ShapeUpsert(
 
 	shape, err := diagramShapeToDomain(req.Shape)
 	if err != nil {
-		log.Error("Convert shape to domain",
+		log.Warn("Convert shape to domain",
 			zap.Error(err),
 		)
-		return &oas.ShapeUpsertInternalServerError{}, nil
+		return &oas.ShapeUpsertBadRequest{Message: oas.NewOptString(err.Error())}, nil
 	}
 
 	if err := validateShape(shape); err != nil {
@@ -170,15 +170,12 @@ func (h *Shape) ShapeBatchUpsert(
 		}
 	}
 
-	shapes := diagramShapesToDomain(req.Shapes)
-
-	for _, shape := range shapes {
-		if err := validateShape(shape); err != nil {
-			log.Warn("Invalid shape",
-				zap.Error(err),
-			)
-			return &oas.ShapeBatchUpsertBadRequest{}, nil
-		}
+	shapes, err := diagramShapesToDomain(req.Shapes)
+	if err != nil {
+		log.Warn("Convert shapes to domain",
+			zap.Error(err),
+		)
+		return &oas.ShapeBatchUpsertBadRequest{Message: oas.NewOptString(err.Error())}, nil
 	}
 
 	err = h.diagramService.ShapeBatchUpsert(ctx, claims.UserID, diagramID, shapes)

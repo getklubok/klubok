@@ -81,7 +81,7 @@ function connKey(conn: { fromShapeId: string; toShapeId: string }): string {
 
 type StateSnapshot = {
     shapes: Map<string, ShapeElement>;
-    connections: Map<string, ConnectionElement>;
+    connections: Map<string, Map<string, ConnectionElement>>; // fromShapeId -> toShapeId -> связь
 };
 
 export class HistoryManager {
@@ -232,9 +232,14 @@ export class HistoryManager {
             shapeMap.set(shape.id, cloneShape(shape));
         }
 
-        const connectionMap = new Map<string, ConnectionElement>();
+        const connectionMap = new Map<string, Map<string, ConnectionElement>>();
         for (const conn of this.deps.getConnections()) {
-            connectionMap.set(connKey(conn), { ...conn });
+            let byTo = connectionMap.get(conn.fromShapeId);
+            if (!byTo) {
+                byTo = new Map();
+                connectionMap.set(conn.fromShapeId, byTo);
+            }
+            byTo.set(conn.toShapeId, { ...conn });
         }
 
         return { shapes: shapeMap, connections: connectionMap };
@@ -282,20 +287,7 @@ export class HistoryManager {
             afterShapes.push({ id, shape: curr ?? null });
         }
 
-        const beforeConnections: ConnectionSnapshot[] = [];
-        const afterConnections: ConnectionSnapshot[] = [];
-
-        const connIds = new Set<string>([...before.connections.keys(), ...after.connections.keys()]);
-        for (const key of connIds) {
-            const prev = before.connections.get(key);
-            const curr = after.connections.get(key);
-
-            if (prev && curr) continue; // связи неизменяемы: есть только add/remove
-
-            const [fromShapeId, toShapeId] = key.split('-');
-            beforeConnections.push({ fromShapeId, toShapeId, conn: prev ?? null });
-            afterConnections.push({ fromShapeId, toShapeId, conn: curr ?? null });
-        }
+        const { beforeConnections, afterConnections } = this.diffConnections(before, after);
 
         if (beforeShapes.length === 0 && beforeConnections.length === 0) return null;
 
@@ -304,6 +296,33 @@ export class HistoryManager {
             before: { shapes: beforeShapes, connections: beforeConnections },
             after: { shapes: afterShapes, connections: afterConnections },
         };
+    }
+
+    private diffConnections(
+        before: StateSnapshot,
+        after: StateSnapshot,
+    ): { beforeConnections: ConnectionSnapshot[]; afterConnections: ConnectionSnapshot[] } {
+        const beforeConnections: ConnectionSnapshot[] = [];
+        const afterConnections: ConnectionSnapshot[] = [];
+
+        const fromIds = new Set<string>([...before.connections.keys(), ...after.connections.keys()]);
+        for (const fromShapeId of fromIds) {
+            const beforeByTo = before.connections.get(fromShapeId);
+            const afterByTo = after.connections.get(fromShapeId);
+            const toIds = new Set<string>([...(beforeByTo?.keys() ?? []), ...(afterByTo?.keys() ?? [])]);
+
+            for (const toShapeId of toIds) {
+                const prev = beforeByTo?.get(toShapeId);
+                const curr = afterByTo?.get(toShapeId);
+
+                if (prev && curr) continue; // связи неизменяемы: есть только add/remove
+
+                beforeConnections.push({ fromShapeId, toShapeId, conn: prev ?? null });
+                afterConnections.push({ fromShapeId, toShapeId, conn: curr ?? null });
+            }
+        }
+
+        return { beforeConnections, afterConnections };
     }
 
     private applySide(entry: HistoryEntry, side: 'before' | 'after'): void {

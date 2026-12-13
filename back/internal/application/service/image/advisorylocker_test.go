@@ -115,17 +115,19 @@ func TestAdvisoryLocker_NilReceiverRunsFnDirectly(t *testing.T) {
 
 // fakeAdvisoryConn — подмена соединения пула: фиксирует порядок операций с локом.
 type fakeAdvisoryConn struct {
-	mu         sync.Mutex
-	events     []string // последовательность попыток: "lock" / "fn" / "unlock"
-	lockErr    error    // ошибка на SELECT pg_advisory_lock
-	unlockErr  error    // ошибка на SELECT pg_advisory_unlock
-	lockArgs   []any
-	unlockArgs []any
-	released   bool
-	closed     bool
+	mu                sync.Mutex
+	events            []string // последовательность попыток: "lock" / "fn" / "unlock"
+	lockErr           error    // ошибка на SELECT pg_advisory_lock
+	unlockErr         error    // ошибка на SELECT pg_advisory_unlock
+	lockArgs          []any
+	unlockArgs        []any
+	lockCtxCanceled   bool // ctx был отменён уже на lock? Тогда отмена в fn ничего не доказывает
+	unlockCtxCanceled bool // ctx был отменён на unlock: лок нельзя снимать отменённым ctx
+	released          bool
+	closed            bool
 }
 
-func (f *fakeAdvisoryConn) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+func (f *fakeAdvisoryConn) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -133,6 +135,7 @@ func (f *fakeAdvisoryConn) Exec(_ context.Context, sql string, args ...any) (pgc
 	case strings.Contains(sql, "pg_advisory_lock("):
 		f.events = append(f.events, "lock")
 		f.lockArgs = args
+		f.lockCtxCanceled = ctx.Err() != nil
 		if f.lockErr != nil {
 			return pgconn.CommandTag{}, f.lockErr
 		}
@@ -140,6 +143,7 @@ func (f *fakeAdvisoryConn) Exec(_ context.Context, sql string, args ...any) (pgc
 	case strings.Contains(sql, "pg_advisory_unlock("):
 		f.events = append(f.events, "unlock")
 		f.unlockArgs = args
+		f.unlockCtxCanceled = ctx.Err() != nil
 		if f.unlockErr != nil {
 			return pgconn.CommandTag{}, f.unlockErr
 		}
@@ -197,6 +201,7 @@ type withLockCase struct {
 	lockErr     error
 	unlockErr   error
 	fnErr       error
+	cancelInFn  bool
 	wantErr     error
 	wantEvents  []string
 	wantRelease bool
@@ -237,6 +242,12 @@ func assertWithLockOutcome(
 	}
 	if len(conn.unlockArgs) > 0 {
 		assert.Equal(t, conn.lockArgs, conn.unlockArgs)
+	}
+
+	// Отмена ctx внутри fn не отменяет разлочку: соединение с локом нельзя вернуть в пул.
+	if c.cancelInFn {
+		assert.False(t, conn.lockCtxCanceled, "lock must run on a live context")
+		assert.False(t, conn.unlockCtxCanceled, "unlock must run on a non-cancelled context")
 	}
 }
 
@@ -289,6 +300,12 @@ func TestAdvisoryLocker_WithLock(t *testing.T) {
 			wantRelease: true,
 			wantClosed:  true,
 		},
+		{
+			name:        "Cancelled ctx inside fn still unlocks on live context",
+			cancelInFn:  true,
+			wantEvents:  []string{"lock", "fn", "unlock"},
+			wantRelease: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -306,18 +323,29 @@ func TestAdvisoryLocker_WithLock(t *testing.T) {
 				},
 			}
 
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+
 			var received Querier
 			fnRan := false
 
-			err := locker.withLock(context.Background(), hash, defaultQuerier, func(q Querier) error {
+			err := locker.withLock(ctx, hash, defaultQuerier, func(q Querier) error {
 				conn.record("fn")
 				received = q
 				fnRan = true
+
+				if tt.cancelInFn {
+					cancel()
+				}
 
 				return tt.fnErr
 			})
 
 			assertWithLockOutcome(t, tt, hash, conn, defaultQuerier, received, fnRan, err)
+
+			if tt.cancelInFn {
+				require.ErrorIs(t, ctx.Err(), context.Canceled)
+			}
 		})
 	}
 }

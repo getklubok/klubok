@@ -458,10 +458,18 @@ func (h *Diagram) DiagramImport(ctx context.Context, req *oas.DiagramImportReque
 		}
 	}
 
+	shapes, err := diagramShapesToDomain(req.Shapes)
+	if err != nil {
+		log.Warn("Convert shapes to domain",
+			zap.Error(err),
+		)
+		return &oas.DiagramImportBadRequest{Message: oas.NewOptString(err.Error())}, nil
+	}
+
 	d, err := h.diagramService.Import(ctx, claims.UserID, domain.DiagramInfo{
 		Title:       title,
 		Permission:  domain.DiagramCollaboratorPermissionOwner,
-		Shapes:      diagramShapesToDomain(req.Shapes),
+		Shapes:      shapes,
 		Connections: diagramConnectionsToDomain(req.Connections),
 	})
 	if err != nil {

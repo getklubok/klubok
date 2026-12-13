@@ -1,15 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { darkenColor, lightenColor, resolveColor } from './color';
 
-const HEX_RE = /^#[0-9A-F]{6}$/;
-
 describe('darkenColor', () => {
-    it('должен возвращать валидный hex цвет (7 символов, верхний регистр)', () => {
-        const result = darkenColor('#FF0000');
-        expect(result).toMatch(HEX_RE);
-        expect(result).toHaveLength(7);
-    });
-
     it('должен инвертировать светло-серый в тёмно-серый', () => {
         // #808080 → L=50 → 100-50=50; s=0 → без насыщенности
         expect(darkenColor('#808080')).toBe('#7F7F7F');
@@ -39,16 +31,28 @@ describe('darkenColor', () => {
         // обрезал символы и принимал его как валидный цвет
         expect(darkenColor('#12gggg')).toBe('#12gggg');
     });
+
+    it.each<{ name: string; input: string; expected: string }>([
+        { name: '#RGB', input: '#F00', expected: '#EC1313' },
+        { name: 'trim пробелов', input: '  #808080  ', expected: '#7F7F7F' },
+        { name: 'без #', input: '808080', expected: '#7F7F7F' },
+        { name: '#RGB в нижнем регистре', input: '#0f0', expected: '#13EC13' },
+    ])('parseHex: $name', ({ input, expected }) => {
+        expect(darkenColor(input)).toBe(expected);
+    });
+
+    it.each<{ input: string; expected: string }>([
+        { input: '#0000FF', expected: '#1313EC' },
+        { input: '#8000FF', expected: '#8013EC' },
+        { input: '#00FFFF', expected: '#13ECEC' },
+        { input: '#FF0080', expected: '#EC1380' },
+    ])('граничные ветки max === bn / gn < bn: $input → $expected', ({ input, expected }) => {
+        expect(darkenColor(input)).toBe(expected);
+    });
 });
 
 describe('lightenColor', () => {
-    it('должен возвращать валидный hex цвет', () => {
-        const result = lightenColor('#FF0000');
-        expect(result).toMatch(HEX_RE);
-    });
-
-    it('должен гасить насыщенность сильнее чем darkenColor', () => {
-        // Насыщенность гасится на 10 пунктов (а не на 15), поэтому результат светлее
+    it('должен гасить насыщенность на 10 пунктов, слабее чем darkenColor', () => {
         expect(lightenColor('#00FF00')).toBe('#0DF20D');
     });
 
@@ -63,6 +67,15 @@ describe('lightenColor', () => {
     it('должен возвращать transparent без изменений', () => {
         expect(lightenColor('transparent')).toBe('transparent');
     });
+
+    it.each<{ input: string; expected: string }>([
+        { input: '#0000FF', expected: '#0D0DF2' },
+        { input: '#8000FF', expected: '#800DF2' },
+        { input: '#00FFFF', expected: '#0DF2F2' },
+        { input: '#FF0080', expected: '#F20D80' },
+    ])('граничные ветки max === bn / gn < bn: $input → $expected', ({ input, expected }) => {
+        expect(lightenColor(input)).toBe(expected);
+    });
 });
 
 describe('resolveColor', () => {
@@ -72,28 +85,34 @@ describe('resolveColor', () => {
     });
 
     it('в тёмной теме для fill использует darkenColor', () => {
-        expect(resolveColor('#000000', true, 'fill')).toBe(darkenColor('#000000'));
+        expect(resolveColor('#00FF00', true, 'fill')).toBe('#13EC13');
     });
 
     it('в тёмной теме для stroke использует lightenColor', () => {
-        expect(resolveColor('#000000', true, 'stroke')).toBe(lightenColor('#000000'));
+        expect(resolveColor('#00FF00', true, 'stroke')).toBe('#0DF20D');
     });
 
     it('fill и stroke в тёмной теме конвертируются по-разному', () => {
         // Для насыщенного цвета разница между darken (S-15) и lighten (S-10) видна
-        const fill = resolveColor('#00FF00', true, 'fill');
-        const stroke = resolveColor('#00FF00', true, 'stroke');
-        expect(fill).not.toBe(stroke);
-        expect(fill).toMatch(HEX_RE);
-        expect(stroke).toMatch(HEX_RE);
+        expect(resolveColor('#00FF00', true, 'fill')).toBe('#13EC13');
+        expect(resolveColor('#00FF00', true, 'stroke')).toBe('#0DF20D');
     });
 
     it('по умолчанию роль — fill', () => {
-        expect(resolveColor('#000000', true)).toBe(darkenColor('#000000'));
+        expect(resolveColor('#00FF00', true)).toBe('#13EC13');
     });
 
     it('transparent остаётся transparent в тёмной теме', () => {
         expect(resolveColor('transparent', true, 'fill')).toBe('transparent');
         expect(resolveColor('transparent', true, 'stroke')).toBe('transparent');
+    });
+
+    it.each<{ input: string; fill: string; stroke: string }>([
+        { input: '#0000FF', fill: '#1313EC', stroke: '#0D0DF2' },
+        { input: '#8000FF', fill: '#8013EC', stroke: '#800DF2' },
+        { input: '#00FFFF', fill: '#13ECEC', stroke: '#0DF2F2' },
+    ])('синие/голубые оттенки ($input) конвертируются по ролям', ({ input, fill, stroke }) => {
+        expect(resolveColor(input, true, 'fill')).toBe(fill);
+        expect(resolveColor(input, true, 'stroke')).toBe(stroke);
     });
 });

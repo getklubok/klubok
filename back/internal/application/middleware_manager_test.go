@@ -66,6 +66,30 @@ func TestSetupAPIMiddlewaresRequestContext(t *testing.T) {
 	}
 }
 
+func TestSetupAPIMiddlewaresRateLimitByIP(t *testing.T) {
+	manager := NewMiddlewareManager(&Configuration{HTTP: HTTPServer{RateLimitByIP: 2}}, passthroughMiddleware, nil)
+	handler := manager.SetupAPIMiddlewares(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	request := func(ip string) int {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/health", nil)
+		req.Header.Set("X-Real-IP", ip)
+
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+
+		return rec.Code
+	}
+
+	assert.Equal(t, []int{http.StatusOK, http.StatusOK, http.StatusTooManyRequests}, []int{
+		request("203.0.113.7"),
+		request("203.0.113.7"),
+		request("203.0.113.7"),
+	})
+	assert.Equal(t, http.StatusOK, request("203.0.113.8"), "другой IP имеет свой лимит")
+}
+
 func TestKeyByClientIP(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -83,6 +107,21 @@ func TestKeyByClientIP(t *testing.T) {
 			name:       "без X-Real-IP берётся RemoteAddr",
 			remoteAddr: "192.0.2.1:1234",
 			want:       "192.0.2.1",
+		},
+		{
+			name:       "RemoteAddr без порта",
+			remoteAddr: "192.0.2.1",
+			want:       "192.0.2.1",
+		},
+		{
+			name:       "невалидный RemoteAddr",
+			remoteAddr: "not-an-ip",
+			want:       "not-an-ip",
+		},
+		{
+			name:       "пустой RemoteAddr",
+			remoteAddr: "",
+			want:       "",
 		},
 		{
 			name:       "True-Client-IP и X-Forwarded-For не используются",

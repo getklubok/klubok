@@ -18,10 +18,12 @@ import (
 	"klubok/internal/integrationtest"
 )
 
+const testTimeout = 30 * time.Second
+
 // Контейнер с БД поднимается один раз на пакет и используется всеми тестами.
 var (
 	testDB  *integrationtest.Postgres
-	testCtx = context.Background()
+	testCtx context.Context
 )
 
 func TestMain(m *testing.M) {
@@ -46,7 +48,12 @@ func TestMain(m *testing.M) {
 func setup(t *testing.T) *UseCase {
 	t.Helper()
 
+	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
+	testCtx = ctx
+
 	t.Cleanup(func() {
+		defer cancel()
+
 		if err := testDB.TruncateAll(testCtx); err != nil {
 			t.Errorf("truncate tables: %v", err)
 		}
@@ -94,8 +101,6 @@ func createDiagram(t *testing.T, uc *UseCase, userID, title string) string {
 }
 
 func TestIntegration_UserCreate(t *testing.T) {
-	uc := setup(t)
-
 	tests := []struct {
 		name string
 		run  func(t *testing.T)
@@ -103,6 +108,8 @@ func TestIntegration_UserCreate(t *testing.T) {
 		{
 			name: "creates user and privacy log in one transaction",
 			run: func(t *testing.T) {
+				uc := setup(t)
+
 				params := sqlc.UserCreateParams{
 					ID:       domain.NewID(),
 					Email:    "user-create@example.com",
@@ -145,6 +152,8 @@ func TestIntegration_UserCreate(t *testing.T) {
 		{
 			name: "duplicate email rolls back the whole transaction",
 			run: func(t *testing.T) {
+				uc := setup(t)
+
 				first := sqlc.UserCreateParams{
 					ID:       domain.NewID(),
 					Email:    "user-dup@example.com",
@@ -190,6 +199,8 @@ func TestIntegration_UserCreate(t *testing.T) {
 		{
 			name: "duplicate username rolls back the whole transaction",
 			run: func(t *testing.T) {
+				uc := setup(t)
+
 				first := sqlc.UserCreateParams{
 					ID:       domain.NewID(),
 					Email:    "user-username-dup@example.com",
@@ -241,8 +252,6 @@ func TestIntegration_UserCreate(t *testing.T) {
 }
 
 func TestIntegration_UserCreateWithSSO(t *testing.T) {
-	uc := setup(t)
-
 	tests := []struct {
 		name string
 		run  func(t *testing.T)
@@ -250,6 +259,8 @@ func TestIntegration_UserCreateWithSSO(t *testing.T) {
 		{
 			name: "creates user, privacy log and sso identity in one transaction",
 			run: func(t *testing.T) {
+				uc := setup(t)
+
 				params := sqlc.UserCreateParams{
 					ID:       domain.NewID(),
 					Email:    "sso-create@example.com",
@@ -306,6 +317,8 @@ func TestIntegration_UserCreateWithSSO(t *testing.T) {
 		{
 			name: "duplicate sso identity rolls back the whole transaction",
 			run: func(t *testing.T) {
+				uc := setup(t)
+
 				identity := sqlc.UserSSOIdentityCreateParams{
 					ID:     domain.NewID(),
 					Issuer: "https://accounts.example.com",
@@ -413,11 +426,6 @@ func TestIntegration_DiagramCreate(t *testing.T) {
 }
 
 func TestIntegration_DiagramShapeBatchUpsert(t *testing.T) {
-	uc := setup(t)
-
-	user := createUser(t, uc, "shape-upsert@example.com")
-
-	// Каждый субтест работает со своей диаграммой: шейпы копятся по diagram_id.
 	tests := []struct {
 		name string
 		run  func(t *testing.T)
@@ -425,6 +433,9 @@ func TestIntegration_DiagramShapeBatchUpsert(t *testing.T) {
 		{
 			name: "inserts several shapes",
 			run: func(t *testing.T) {
+				uc := setup(t)
+				user := createUser(t, uc, "shape-upsert@example.com")
+
 				diagramID := createDiagram(t, uc, user.ID, "shapes-insert")
 
 				shape1 := domain.DiagramShape{
@@ -468,6 +479,9 @@ func TestIntegration_DiagramShapeBatchUpsert(t *testing.T) {
 		{
 			name: "conflict updates shape data and keeps single row",
 			run: func(t *testing.T) {
+				uc := setup(t)
+				user := createUser(t, uc, "shape-upsert@example.com")
+
 				diagramID := createDiagram(t, uc, user.ID, "shapes-update")
 
 				shape := domain.DiagramShape{
@@ -507,6 +521,9 @@ func TestIntegration_DiagramShapeBatchUpsert(t *testing.T) {
 		{
 			name: "empty batch does nothing",
 			run: func(t *testing.T) {
+				uc := setup(t)
+				user := createUser(t, uc, "shape-upsert@example.com")
+
 				diagramID := createDiagram(t, uc, user.ID, "shapes-empty")
 
 				err := uc.DiagramShapeBatchUpsert(testCtx, diagramID, nil)
@@ -524,6 +541,9 @@ func TestIntegration_DiagramShapeBatchUpsert(t *testing.T) {
 		{
 			name: "mixed batch updates existing and inserts new shapes",
 			run: func(t *testing.T) {
+				uc := setup(t)
+				user := createUser(t, uc, "shape-upsert@example.com")
+
 				diagramID := createDiagram(t, uc, user.ID, "shapes-mixed")
 
 				existing := domain.DiagramShape{
@@ -577,6 +597,9 @@ func TestIntegration_DiagramShapeBatchUpsert(t *testing.T) {
 		{
 			name: "shape id from another diagram is rejected",
 			run: func(t *testing.T) {
+				uc := setup(t)
+				user := createUser(t, uc, "shape-upsert@example.com")
+
 				diagramA := createDiagram(t, uc, user.ID, "shapes-foreign-a")
 				diagramB := createDiagram(t, uc, user.ID, "shapes-foreign-b")
 
@@ -1165,13 +1188,6 @@ func TestIntegration_DiagramDeleteWithImages(t *testing.T) {
 }
 
 func TestIntegration_DiagramShapeDeleteWithImage(t *testing.T) {
-	uc := setup(t)
-
-	user := createUser(t, uc, "shape-delete@example.com")
-	diagramID := createDiagram(t, uc, user.ID, "shape delete")
-
-	queries := sqlc.New(testDB.Pool())
-
 	tests := []struct {
 		name string
 		run  func(t *testing.T)
@@ -1179,6 +1195,11 @@ func TestIntegration_DiagramShapeDeleteWithImage(t *testing.T) {
 		{
 			name: "image shape removal returns blob and deletes image row",
 			run: func(t *testing.T) {
+				uc := setup(t)
+				user := createUser(t, uc, "shape-delete@example.com")
+				diagramID := createDiagram(t, uc, user.ID, "shape delete")
+				queries := sqlc.New(testDB.Pool())
+
 				imageID := domain.NewID()
 				shapeHash := "3333333333333333333333333333333333333333333333333333333333333333"
 
@@ -1230,6 +1251,10 @@ func TestIntegration_DiagramShapeDeleteWithImage(t *testing.T) {
 		{
 			name: "regular shape removal returns no blobs",
 			run: func(t *testing.T) {
+				uc := setup(t)
+				user := createUser(t, uc, "shape-delete@example.com")
+				diagramID := createDiagram(t, uc, user.ID, "shape delete")
+
 				shapeID := domain.NewID()
 
 				err := uc.DiagramShapeBatchUpsert(testCtx, diagramID, []domain.DiagramShape{{
@@ -1256,6 +1281,10 @@ func TestIntegration_DiagramShapeDeleteWithImage(t *testing.T) {
 		{
 			name: "missing shape is a no-op",
 			run: func(t *testing.T) {
+				uc := setup(t)
+				user := createUser(t, uc, "shape-delete@example.com")
+				diagramID := createDiagram(t, uc, user.ID, "shape delete")
+
 				keepID := domain.ShapeID(domain.NewID())
 				err := uc.DiagramShapeBatchUpsert(testCtx, diagramID, []domain.DiagramShape{{
 					ID:     keepID,

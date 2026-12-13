@@ -6,6 +6,10 @@ export function getBoundingBox(objects: FabricObject[]): {
     width: number;
     height: number;
 } {
+    if (objects.length === 0) {
+        return { left: 0, top: 0, width: 0, height: 0 };
+    }
+
     let minX = Infinity,
         minY = Infinity,
         maxX = -Infinity,

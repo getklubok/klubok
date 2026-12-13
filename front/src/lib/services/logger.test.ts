@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-vi.mock('../stores', () => ({}));
-
 describe('logger', () => {
     let consoleLog: ReturnType<typeof vi.spyOn>;
     let consoleError: ReturnType<typeof vi.spyOn>;
@@ -16,86 +14,74 @@ describe('logger', () => {
     });
 
     afterEach(() => {
-        consoleLog.mockRestore();
-        consoleError.mockRestore();
-        consoleInfo.mockRestore();
-        consoleWarn.mockRestore();
+        vi.restoreAllMocks();
+        vi.unstubAllEnvs();
+        vi.unstubAllGlobals();
         vi.resetModules();
     });
 
-    it('logger.log вызывает console.log', async () => {
-        import.meta.env.DEV = true;
+    it.each<{
+        dev: boolean;
+        method: 'log' | 'error' | 'info' | 'warn';
+        getSpy: () => ReturnType<typeof vi.spyOn>;
+    }>([
+        { dev: true, method: 'log', getSpy: () => consoleLog },
+        { dev: false, method: 'log', getSpy: () => consoleLog },
+        { dev: true, method: 'error', getSpy: () => consoleError },
+        { dev: true, method: 'info', getSpy: () => consoleInfo },
+        { dev: true, method: 'warn', getSpy: () => consoleWarn },
+    ])('DEV=$dev: $method пишет в console только при DEV=true', async ({ dev, method, getSpy }) => {
+        vi.stubEnv('DEV', dev);
         const logger = (await import('./logger')).default;
-        logger.log('test');
+        logger[method]('test');
 
-        expect(consoleLog).toHaveBeenCalledTimes(1);
-        expect(consoleLog).toHaveBeenCalledWith(expect.stringMatching(/\[.*\]/), 'test');
+        if (dev) {
+            expect(getSpy()).toHaveBeenCalledWith(expect.stringMatching(/^\[logger\.test\.ts(:[\w.]+)?\]$/), 'test');
+        } else {
+            expect(getSpy()).not.toHaveBeenCalled();
+        }
     });
 
-    it('logger.log не вызывает console.log когда DEV=false', async () => {
-        import.meta.env.DEV = false;
+    it.each<{
+        method: 'mustLog' | 'mustError' | 'mustInfo' | 'mustWarn';
+        getSpy: () => ReturnType<typeof vi.spyOn>;
+    }>([
+        { method: 'mustLog', getSpy: () => consoleLog },
+        { method: 'mustError', getSpy: () => consoleError },
+        { method: 'mustInfo', getSpy: () => consoleInfo },
+        { method: 'mustWarn', getSpy: () => consoleWarn },
+    ])('$method вызывает свой console-метод с локацией даже при DEV=false', async ({ method, getSpy }) => {
+        vi.stubEnv('DEV', false);
         const logger = (await import('./logger')).default;
-        logger.log('test');
+        logger[method]('msg', { extra: 1 });
 
-        expect(consoleLog).not.toHaveBeenCalled();
+        expect(getSpy()).toHaveBeenCalledWith(expect.stringMatching(/^\[logger\.test\.ts(:[\w.]+)?\]$/), 'msg', {
+            extra: 1,
+        });
     });
 
-    it('logger.error вызывает console.error', async () => {
-        import.meta.env.DEV = true;
+    it('форматирует локацию из кадра стека как [файл:функция] и переживает пустой stack', async () => {
+        vi.stubEnv('DEV', false);
+        const stack = [
+            'Error',
+            '    at getCallerLocation (http://localhost/src/lib/services/logger.ts:5:10)',
+            '    at handleSave (http://localhost/src/lib/services/logger.test.ts:42:9)',
+        ].join('\n');
+        vi.stubGlobal('Error', function () {
+            return { stack };
+        } as unknown as ErrorConstructor);
         const logger = (await import('./logger')).default;
-        logger.error('error');
+        logger.mustLog('msg');
 
-        expect(consoleError).toHaveBeenCalledTimes(1);
-        expect(consoleError).toHaveBeenCalledWith(expect.stringMatching(/\[.*\]/), 'error');
-    });
+        expect(consoleLog).toHaveBeenCalledWith('[logger.test.ts:handleSave]', 'msg');
 
-    it('logger.error не вызывает console.error когда DEV=false', async () => {
-        import.meta.env.DEV = false;
-        const logger = (await import('./logger')).default;
-        logger.error('error');
+        vi.resetModules();
+        vi.stubGlobal('Error', function () {
+            return { stack: '' };
+        } as unknown as ErrorConstructor);
+        const emptyLogger = (await import('./logger')).default;
+        emptyLogger.mustLog('fallback');
 
-        expect(consoleError).not.toHaveBeenCalled();
-    });
-
-    it('logger.info вызывает console.info', async () => {
-        import.meta.env.DEV = true;
-        const logger = (await import('./logger')).default;
-        logger.info('info');
-
-        expect(consoleInfo).toHaveBeenCalledTimes(1);
-        expect(consoleInfo).toHaveBeenCalledWith(expect.stringMatching(/\[.*\]/), 'info');
-    });
-
-    it('logger.info не вызывает console.info когда DEV=false', async () => {
-        import.meta.env.DEV = false;
-        const logger = (await import('./logger')).default;
-        logger.info('info');
-
-        expect(consoleInfo).not.toHaveBeenCalled();
-    });
-
-    it('logger.warn вызывает console.warn', async () => {
-        import.meta.env.DEV = true;
-        const logger = (await import('./logger')).default;
-        logger.warn('warn');
-
-        expect(consoleWarn).toHaveBeenCalledTimes(1);
-        expect(consoleWarn).toHaveBeenCalledWith(expect.stringMatching(/\[.*\]/), 'warn');
-    });
-
-    it('logger.warn не вызывает console.warn когда DEV=false', async () => {
-        import.meta.env.DEV = false;
-        const logger = (await import('./logger')).default;
-        logger.warn('warn');
-
-        expect(consoleWarn).not.toHaveBeenCalled();
-    });
-
-    it('передаёт несколько аргументов', async () => {
-        import.meta.env.DEV = true;
-        const logger = (await import('./logger')).default;
-        logger.log('a', { b: 1 }, [1, 2, 3]);
-
-        expect(consoleLog).toHaveBeenCalledWith(expect.stringMatching(/\[.*\]/), 'a', { b: 1 }, [1, 2, 3]);
+        expect(consoleLog).toHaveBeenLastCalledWith('', 'fallback');
     });
 });

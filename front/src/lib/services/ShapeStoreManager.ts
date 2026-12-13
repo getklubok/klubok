@@ -43,7 +43,9 @@ export class ShapeStoreManager {
     }
 
     public remove(group: FabricGroup) {
-        this.deps.updateShapes((s) => s.filter((el) => el.fabricGroup?.name !== group.name));
+        // Имя сравниваем только у именованных групп: иначе пустое/undefined имя
+        // группы 1 совпало бы с без имён у чужих fabricGroup и удалило их.
+        this.deps.updateShapes((s) => s.filter((el) => !el.fabricGroup?.name || el.fabricGroup.name !== group.name));
     }
 
     public getMaxOrderKey(): string | null {

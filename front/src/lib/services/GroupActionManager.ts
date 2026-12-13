@@ -47,34 +47,36 @@ export class GroupActionManager {
     }
 
     public startEditing(obj: FabricGroup) {
-        if (!isShapeGroup(obj)) return;
+        if (!this.deps.isShapeGroup(obj)) return;
 
         this.deps.startEditing(obj);
     }
 
     public showComments(obj: FabricGroup) {
-        if (!isShapeGroup(obj)) return;
+        if (!this.deps.isShapeGroup(obj)) return;
 
         commentsSelectedGroup.set(obj);
         commentsShow.set(true);
     }
 
     public async cloneObject(original: FabricGroup) {
-        if (!isShapeGroup(original)) return;
+        if (!this.deps.isShapeGroup(original)) return;
 
-        const confirmed = await confirm({
+        const confirmed = await this.deps.confirm({
             message: `Клонировать объект?`,
         });
         if (!confirmed) return;
 
         const originalShape = this.deps.getShapeById(original.name || '');
         if (originalShape) {
-            const canvas = original.canvas as FabricCanvas;
+            const canvas = original.canvas as FabricCanvas | undefined;
+            // Объект мог быть уже снят с canvas (сброс/удаление), а ссылка на фигуру в store осталась.
+            if (!canvas) return;
 
-            const userObjects = canvas.getObjects().filter((o) => isShapeGroup(o));
-            const afterObj = userObjects[userObjects.length - 1] as FabricGroup;
-            const before = afterObj.order || null;
-            const newOrder = calculateOrderKey(before, null);
+            const userObjects = canvas.getObjects().filter((o) => this.deps.isShapeGroup(o as FabricGroup));
+            const afterObj = userObjects[userObjects.length - 1] as FabricGroup | undefined;
+            const before = afterObj?.order ?? null;
+            const newOrder = this.deps.calculateOrderKey(before, null);
 
             const clonedShape = {
                 ...originalShape,
@@ -103,7 +105,9 @@ export class GroupActionManager {
     }
 
     public async deleteObject(obj: FabricGroup) {
-        const confirmed = await confirm({
+        if (!this.deps.isShapeGroup(obj)) return;
+
+        const confirmed = await this.deps.confirm({
             message: `Вы уверены, что хотите удалить объект?`,
         });
         if (!confirmed) return;

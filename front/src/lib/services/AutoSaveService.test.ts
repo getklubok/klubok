@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { Group as FabricGroup, Rect as FabricRect } from 'fabric/es';
 import { AutoSaveService, type AutoSaveDependencies } from './AutoSaveService';
-import type { ShapeElement, ConnectionElement, Connection } from '../stores';
+import type { ShapeElement, ConnectionElement, Connection, SyncStatus } from '../stores';
+import { shapes as shapesStore, connections as connectionsStore, diagramPermission, syncStatus } from '../stores';
+import { api } from '../Api';
 
 function makeShape(overrides: Partial<ShapeElement> = {}): ShapeElement {
     return {
@@ -94,6 +97,21 @@ describe('AutoSaveService', () => {
             expect(ops).toEqual([{ type: 'shapeUpsert', shape: updated }]);
         });
 
+        it('сериализует shape целиком вместе с реальным fabricGroup', () => {
+            const fabricGroup = new FabricGroup([new FabricRect({ width: 100, height: 100 })], {
+                name: 's1',
+                order: 'a0',
+            });
+            const shape = makeShape({ id: 's1', fabricGroup });
+            const service = new AutoSaveService(makeDeps());
+            service.setInitialState([], []);
+
+            const ops = service.generateOperations([shape], []);
+
+            expect(ops).toEqual([{ type: 'shapeUpsert', shape }]);
+            expect((ops[0] as { shape: ShapeElement }).shape.fabricGroup).toBe(fabricGroup);
+        });
+
         it('не генерирует shapeUpsert для неизменённого shape', () => {
             const service = new AutoSaveService(makeDeps());
             const shape = makeShape({ id: 's1' });
@@ -184,24 +202,30 @@ describe('AutoSaveService', () => {
             expect(deps.updateSyncStatus).not.toHaveBeenCalled();
         });
 
-        it('устанавливает статус saving и запускает таймер', async () => {
-            const deps = makeDeps();
-            const service = new AutoSaveService(deps);
-            service.setDiagramId('d1');
+        it.each<SyncStatus>(['idle', 'saved', 'saving'])(
+            'устанавливает статус saving из %s и запускает таймер',
+            async (initialStatus) => {
+                let status: SyncStatus = initialStatus;
+                const deps = makeDeps({
+                    updateSyncStatus: (fn) => {
+                        status = fn(status);
+                    },
+                });
+                const service = new AutoSaveService(deps);
+                service.setDiagramId('d1');
 
-            service.triggerAutoSave();
+                service.triggerAutoSave();
+                expect(status).toBe('saving');
 
-            // updateSyncStatus получает функцию, переводящую статус в saving
-            const updateSyncStatus = deps.updateSyncStatus as ReturnType<typeof vi.fn>;
-            expect(updateSyncStatus).toHaveBeenCalledWith(expect.any(Function));
-            const statusFn = updateSyncStatus.mock.calls[0][0];
-            expect(statusFn('idle')).toBe('saving');
-            expect(statusFn('saving')).toBe('saving');
+                // Повторный триггер, когда уже saving, оставляет статус saving
+                service.triggerAutoSave();
+                expect(status).toBe('saving');
 
-            // Таймер действительно запущен — по истечении debounce выполняется performSave
-            await vi.advanceTimersByTimeAsync(2000);
-            expect(deps.setSyncStatus).toHaveBeenCalledWith('saved');
-        });
+                // Таймер действительно запущен — по истечении debounce выполняется performSave
+                await vi.advanceTimersByTimeAsync(2000);
+                expect(deps.setSyncStatus).toHaveBeenCalledWith('saved');
+            },
+        );
 
         it('сбрасывает предыдущий таймер при повторном вызове', async () => {
             const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -303,6 +327,82 @@ describe('AutoSaveService', () => {
             expect(deps.connectionDelete).toHaveBeenCalledWith('d1', 'x', 'y');
         });
 
+        it('не вызывает API если нет изменений после успешного сохранения', async () => {
+            const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
+            const shape = makeShape({ id: 's1' });
+            const deps = makeDeps({
+                getShapes: () => [shape],
+                getConnections: () => [],
+            });
+            const service = new AutoSaveService(deps);
+            service.setDiagramId('d1');
+            service.setInitialState([], []);
+
+            service.triggerAutoSave();
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(deps.shapeBatchUpsert).toHaveBeenCalledTimes(1);
+            expect(deps.setSyncStatus).toHaveBeenCalledWith('saved');
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(deps.setSyncStatus).toHaveBeenCalledWith('idle');
+
+            vi.mocked(deps.setSyncStatus).mockClear();
+            service.triggerAutoSave();
+            await vi.advanceTimersByTimeAsync(2000);
+
+            expect(deps.shapeBatchUpsert).toHaveBeenCalledTimes(1);
+            expect(deps.setSyncStatus).toHaveBeenCalledWith('saved');
+            expect(deps.setSyncStatus).not.toHaveBeenCalledWith('idle');
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(deps.setSyncStatus).toHaveBeenCalledWith('idle');
+            consoleLog.mockRestore();
+        });
+
+        it('удаляет несколько shapes и connections по одной с задержкой requestDelay', async () => {
+            const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
+            const deps = makeDeps({
+                getShapes: () => [],
+                getConnections: () => [],
+            });
+            const service = new AutoSaveService(deps);
+            service.setDiagramId('d1');
+            service.setInitialState(
+                [makeShape({ id: 'a' }), makeShape({ id: 'b' })],
+                [
+                    { fromShapeId: 'a', toShapeId: 'b' },
+                    { fromShapeId: 'b', toShapeId: 'a' },
+                ],
+            );
+
+            service.triggerAutoSave();
+            await vi.advanceTimersByTimeAsync(2000);
+
+            expect(deps.shapeDelete).toHaveBeenCalledTimes(1);
+            expect(deps.shapeDelete).toHaveBeenLastCalledWith('d1', 'a');
+            expect(deps.connectionDelete).not.toHaveBeenCalled();
+
+            await vi.advanceTimersByTimeAsync(100);
+            expect(deps.shapeDelete).toHaveBeenCalledTimes(2);
+            expect(deps.shapeDelete).toHaveBeenLastCalledWith('d1', 'b');
+            expect(deps.connectionDelete).not.toHaveBeenCalled();
+
+            await vi.advanceTimersByTimeAsync(100);
+            expect(deps.connectionDelete).toHaveBeenCalledTimes(1);
+            expect(deps.connectionDelete).toHaveBeenLastCalledWith('d1', 'a', 'b');
+            expect(deps.setSyncStatus).not.toHaveBeenCalledWith('saved');
+
+            await vi.advanceTimersByTimeAsync(100);
+            expect(deps.connectionDelete).toHaveBeenCalledTimes(2);
+            expect(deps.connectionDelete).toHaveBeenLastCalledWith('d1', 'b', 'a');
+            expect(deps.setSyncStatus).not.toHaveBeenCalledWith('saved');
+
+            await vi.advanceTimersByTimeAsync(100);
+            expect(deps.setSyncStatus).toHaveBeenCalledWith('saved');
+
+            await vi.advanceTimersByTimeAsync(2000);
+            expect(deps.setSyncStatus).toHaveBeenCalledWith('idle');
+            consoleLog.mockRestore();
+        });
+
         it('не вызывает API если нет изменений', async () => {
             const shape = makeShape({ id: 's1' });
             const deps = makeDeps({
@@ -319,6 +419,11 @@ describe('AutoSaveService', () => {
             expect(deps.shapeBatchUpsert).not.toHaveBeenCalled();
             expect(deps.connectionBatchUpsert).not.toHaveBeenCalled();
             expect(deps.setSyncStatus).toHaveBeenCalledWith('saved');
+
+            await vi.advanceTimersByTimeAsync(1999);
+            expect(deps.setSyncStatus).not.toHaveBeenCalledWith('idle');
+            await vi.advanceTimersByTimeAsync(1);
+            expect(deps.setSyncStatus).toHaveBeenCalledWith('idle');
         });
 
         it('устанавливает статус error при ошибке API', async () => {
@@ -333,9 +438,15 @@ describe('AutoSaveService', () => {
             service.setInitialState([], []);
 
             service.triggerAutoSave();
-            await vi.runAllTimersAsync();
+            await vi.advanceTimersByTimeAsync(2000);
 
             expect(deps.setSyncStatus).toHaveBeenCalledWith('error');
+            expect(deps.setSyncStatus).not.toHaveBeenCalledWith('saved');
+
+            await vi.advanceTimersByTimeAsync(4999);
+            expect(deps.setSyncStatus).not.toHaveBeenCalledWith('idle');
+            await vi.advanceTimersByTimeAsync(1);
+            expect(deps.setSyncStatus).toHaveBeenCalledWith('idle');
             consoleError.mockRestore();
         });
 
@@ -437,6 +548,49 @@ describe('AutoSaveService', () => {
             consoleLog.mockRestore();
         });
 
+        it('при исключении внутри apply глубина remoteDepth всё равно сбрасывается', async () => {
+            const deps = makeDeps({
+                getShapes: () => [makeShape({ id: 's1' })],
+                getConnections: () => [],
+            });
+            const service = new AutoSaveService(deps);
+            service.setDiagramId('d1');
+            service.setInitialState([], []);
+
+            expect(() =>
+                service.applyRemoteUpdate(() => {
+                    service.triggerAutoSave();
+                    throw new Error('apply failed');
+                }),
+            ).toThrow('apply failed');
+            expect(deps.updateSyncStatus).not.toHaveBeenCalled();
+
+            service.triggerAutoSave();
+            expect(deps.updateSyncStatus).toHaveBeenCalledTimes(1);
+        });
+
+        it('вложенные applyRemoteUpdate игнорируют триггеры до выхода из внешнего', () => {
+            const deps = makeDeps();
+            const service = new AutoSaveService(deps);
+            service.setDiagramId('d1');
+
+            const result = service.applyRemoteUpdate(() => {
+                service.triggerAutoSave();
+                const inner = service.applyRemoteUpdate(() => {
+                    service.triggerAutoSave();
+                    return 'inner';
+                });
+                service.triggerAutoSave();
+                return inner;
+            });
+
+            expect(result).toBe('inner');
+            expect(deps.updateSyncStatus).not.toHaveBeenCalled();
+
+            service.triggerAutoSave();
+            expect(deps.updateSyncStatus).toHaveBeenCalledTimes(1);
+        });
+
         it('не сохраняет шейп, полученный по WS (markShapeSaved)', async () => {
             const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
             const shapeA = makeShape({ id: 'a', text: 'A' });
@@ -469,6 +623,58 @@ describe('AutoSaveService', () => {
                 shapes: [expect.objectContaining({ id: 'a' })],
             });
             consoleLog.mockRestore();
+        });
+
+        it('markShapeSaved с реальным Fabric в fabricGroup не сохраняет эхо WS, но сохраняет локальную правку', () => {
+            const fabricGroup = new FabricGroup([new FabricRect({ width: 100, height: 100 })], {
+                name: 'b',
+                left: 0,
+                top: 0,
+            });
+            const shapeA = makeShape({ id: 'a', text: 'A' });
+            const shapeB = makeShape({ id: 'b', fabricGroup });
+            let store = [shapeA, shapeB];
+            const deps = makeDeps({ getShapes: () => store });
+            const service = new AutoSaveService(deps);
+            service.setInitialState([shapeA, shapeB], []);
+
+            // WS-событие передвинуло b на другом клиенте; в сторе у шейпа есть fabricGroup
+            const remoteB = makeShape({ id: 'b', left: 50, top: 0, fabricGroup });
+            service.applyRemoteUpdate(() => {
+                store = [shapeA, remoteB];
+            });
+            service.markShapeSaved('b');
+
+            expect(service.generateOperations(store, [])).toEqual([]);
+
+            // Локальная правка после WS-обновления должна попасть в дифф
+            const localB = makeShape({ id: 'b', left: 70, top: 0, fabricGroup });
+            store = [shapeA, localB];
+            expect(service.generateOperations(store, [])).toEqual([{ type: 'shapeUpsert', shape: localB }]);
+        });
+
+        it('markShapeSaved добавляет шейп, которого ещё нет в сохранённой базе', () => {
+            const shape = makeShape({ id: 'new' });
+            const deps = makeDeps({ getShapes: () => [shape] });
+            const service = new AutoSaveService(deps);
+            service.setInitialState([], []);
+
+            service.markShapeSaved('new');
+
+            expect(service.generateOperations([shape], [])).toEqual([]);
+        });
+
+        it('повторный markConnectionSaved не добавляет дубль связи', () => {
+            const service = new AutoSaveService(makeDeps());
+            service.setInitialState([], []);
+            const conn: ConnectionElement = { fromShapeId: 'a', toShapeId: 'b' };
+
+            service.markConnectionSaved(conn);
+            service.markConnectionSaved(conn);
+
+            expect(service.generateOperations([], [])).toEqual([
+                { type: 'connectionDelete', fromShapeId: 'a', toShapeId: 'b' },
+            ]);
         });
 
         it('не удаляет шейп и его связи, удалённые по WS (markShapeDeleted)', async () => {
@@ -581,6 +787,104 @@ describe('AutoSaveService', () => {
 
             const ops = service.generateOperations([shape], []);
             expect(ops).toEqual([]);
+        });
+    });
+    describe('guard-ветки', () => {
+        it('markShapeSaved ничего не делает для отсутствующего shape', () => {
+            const deps = makeDeps({ getShapes: () => [] });
+            const service = new AutoSaveService(deps);
+            service.setInitialState([], []);
+
+            expect(() => service.markShapeSaved('missing')).not.toThrow();
+            expect(service.generateOperations([], [])).toEqual([]);
+        });
+
+        it('performSave выходит без diagramId, если diagramId сбросили до таймера', async () => {
+            const deps = makeDeps({ getShapes: () => [makeShape()] });
+            const service = new AutoSaveService(deps);
+            service.setDiagramId('d1');
+            service.setInitialState([], []);
+            service.triggerAutoSave();
+            service.setDiagramId('');
+
+            await vi.advanceTimersByTimeAsync(2000);
+
+            expect(deps.shapeBatchUpsert).not.toHaveBeenCalled();
+            expect(deps.setSyncStatus).not.toHaveBeenCalledWith('saved');
+        });
+
+        it('performSave выходит без прав, если права пропали до таймера', async () => {
+            let allowed = true;
+            const deps = makeDeps({
+                getShapes: () => [makeShape()],
+                hasPermission: () => allowed,
+            });
+            const service = new AutoSaveService(deps);
+            service.setDiagramId('d1');
+            service.setInitialState([], []);
+            service.triggerAutoSave();
+            allowed = false;
+
+            await vi.advanceTimersByTimeAsync(2000);
+
+            expect(deps.shapeBatchUpsert).not.toHaveBeenCalled();
+            expect(deps.setSyncStatus).not.toHaveBeenCalledWith('saved');
+        });
+    });
+
+    describe('defaultDeps', () => {
+        it('smoke: читает сторы, маппит и вызывает API диаграмм', async () => {
+            vi.clearAllMocks();
+            const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
+            const methods = {
+                shapeUpsert: vi.spyOn(api.diagramService, 'shapeUpsert').mockResolvedValue({} as never),
+                shapeBatchUpsert: vi.spyOn(api.diagramService, 'shapeBatchUpsert').mockResolvedValue({} as never),
+                shapeDelete: vi.spyOn(api.diagramService, 'shapeDelete').mockResolvedValue({} as never),
+                connectionUpsert: vi.spyOn(api.diagramService, 'connectionUpsert').mockResolvedValue({} as never),
+                connectionBatchUpsert: vi
+                    .spyOn(api.diagramService, 'connectionBatchUpsert')
+                    .mockResolvedValue({} as never),
+                connectionDelete: vi.spyOn(api.diagramService, 'connectionDelete').mockResolvedValue({} as never),
+            };
+            shapesStore.set([makeShape({ id: 's1' })]);
+            connectionsStore.set([
+                {
+                    fromElement: { name: 's1' } as unknown as Connection['fromElement'],
+                    toElement: { name: 's2' } as unknown as Connection['toElement'],
+                    connectionObject: {} as Connection['connectionObject'],
+                },
+            ]);
+            diagramPermission.set('OWNER');
+            syncStatus.set('idle');
+            const service = new AutoSaveService();
+            service.setDiagramId('d1');
+            service.setInitialState([], []);
+
+            service.triggerAutoSave();
+            await vi.runAllTimersAsync();
+
+            expect(methods.shapeBatchUpsert).toHaveBeenCalledWith('d1', {
+                shapes: [expect.objectContaining({ id: 's1' })],
+            });
+            expect(methods.connectionBatchUpsert).toHaveBeenCalledWith('d1', {
+                connections: [{ fid: 's1', tid: 's2' }],
+            });
+
+            shapesStore.set([]);
+            connectionsStore.set([]);
+            service.triggerAutoSave();
+            await vi.runAllTimersAsync();
+
+            expect(methods.shapeDelete).toHaveBeenCalledWith('d1', 's1');
+            expect(methods.connectionDelete).toHaveBeenCalledWith('d1', 's1', 's2');
+
+            const deps = (service as unknown as { deps: AutoSaveDependencies }).deps;
+            await deps.shapeUpsert('d1', { shape: {} as never });
+            await deps.connectionUpsert('d1', { connection: {} as never });
+            expect(methods.shapeUpsert).toHaveBeenCalled();
+            expect(methods.connectionUpsert).toHaveBeenCalled();
+            expect(syncStatus).toBeDefined();
+            consoleLog.mockRestore();
         });
     });
 });

@@ -22,6 +22,8 @@ type fakeStorage struct {
 
 	deleteErrs  map[string][]error
 	deleteCalls []string
+	// deleteCh, если задан, получает ключ каждого удалённого объекта.
+	deleteCh chan string
 }
 
 func newFakeStorage() *fakeStorage {
@@ -73,6 +75,9 @@ func (s *fakeStorage) Delete(_ context.Context, key string) error {
 	defer s.mu.Unlock()
 
 	s.deleteCalls = append(s.deleteCalls, key)
+	if s.deleteCh != nil {
+		s.deleteCh <- key
+	}
 
 	if errs := s.deleteErrs[key]; len(errs) > 0 {
 		s.deleteErrs[key] = errs[1:]

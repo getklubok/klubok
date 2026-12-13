@@ -203,6 +203,10 @@ func TestMiddleware_EmptyMetrics(t *testing.T) {
 		m    *Metrics
 	}{
 		{
+			name: "Nil metrics returns next unchanged",
+			m:    nil,
+		},
+		{
 			name: "All nil fields does not panic",
 			m:    &Metrics{log: zap.NewNop()},
 		},
@@ -220,6 +224,25 @@ func TestMiddleware_EmptyMetrics(t *testing.T) {
 			assert.NotPanics(t, func() {
 				handler.ServeHTTP(rec, req)
 			})
+			assert.Equal(t, http.StatusOK, rec.Code, "request must reach next")
 		})
 	}
+}
+
+// FuzzCleanPath проверяет, что после очистки в метке path не остаётся ни одной
+// 26-символьной ULID-серии, иначе число серий метрик растёт с каждой диаграммой.
+func FuzzCleanPath(f *testing.F) {
+	for _, seed := range []string{
+		"/api/users/01ARZ3NDEKTSV4RRFFQ69G5FAV",
+		"/api/users/01ARZ3NDEKTSV4RRFFQ69G5FAV/posts/01BX5ZZKBKACTAV9WEVGEMMVRZ",
+		"/embed/50dd8e4c4f0f8f8f9c1f5e8d7c6b5a4938271605f4e3d2c1b0a9988776655443",
+		"/api/items/ABC123",
+		"",
+	} {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, path string) {
+		assert.NotRegexp(t, ulidRegex, cleanPath(path))
+	})
 }

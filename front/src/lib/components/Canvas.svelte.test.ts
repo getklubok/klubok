@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { flushSync, mount, tick, unmount } from 'svelte';
 
 const {
@@ -125,6 +125,20 @@ vi.mock('./ImageViewer.svelte', () => ({ default: vi.fn() }));
 import Canvas from './Canvas.svelte';
 import { connections, cursors, drawingMode, shapes } from '../stores';
 
+const mounted: { component: ReturnType<typeof mount>; target: HTMLElement }[] = [];
+
+afterEach(() => {
+    for (const { component, target } of mounted.splice(0)) {
+        unmount(component);
+        target.remove();
+    }
+    document.body.innerHTML = '';
+    shapes.set([]);
+    connections.set([]);
+    cursors.set([]);
+    drawingMode.set('select');
+});
+
 describe('Canvas.svelte', () => {
     it('снимает подписки на сторы при уничтожении', async () => {
         const target = document.createElement('div');
@@ -134,6 +148,7 @@ describe('Canvas.svelte', () => {
             target,
             props: { currentDiagramId: 'd1', diagramInfo: null },
         });
+        mounted.push({ component, target });
         flushSync();
         await tick();
 
@@ -142,6 +157,8 @@ describe('Canvas.svelte', () => {
         const cursorCalls = mockCanvasManager.upsertCursors.mock.calls.length;
 
         unmount(component);
+        mounted.splice(0, 1);
+        target.remove();
         flushSync();
 
         // После уничтожения компонента изменения сторов не должны доходить до его обработчиков
@@ -154,7 +171,5 @@ describe('Canvas.svelte', () => {
         expect(mockAutoSaveService.triggerAutoSave).toHaveBeenCalledTimes(autoSaveCalls);
         expect(mockCanvasManager.setCurrentDrawingMode).toHaveBeenCalledTimes(modeCalls);
         expect(mockCanvasManager.upsertCursors).toHaveBeenCalledTimes(cursorCalls);
-
-        target.remove();
     });
 });

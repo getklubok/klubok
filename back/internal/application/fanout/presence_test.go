@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"klubok/internal/domain"
 )
@@ -37,16 +38,16 @@ func TestPresenceTracker_MergeAcrossPeers(t *testing.T) {
 	}}})
 
 	users := tk.diagramUsers(diagramID)
-	requireUsernames := map[domain.UserID]string{}
+	usernames := map[domain.UserID]string{}
 	for _, u := range users {
-		requireUsernames[u.ID] = u.Username
+		usernames[u.ID] = u.Username
 	}
 
 	// Дедуп по userID; username дубля не проверяем — порядок обхода реплик недетерминирован.
 	assert.Len(t, users, 3)
-	assert.Equal(t, "alice", requireUsernames["user-1"])
-	assert.Equal(t, "carol", requireUsernames["user-3"])
-	assert.Contains(t, []string{"bob", "bob-duplicate"}, requireUsernames["user-2"])
+	assert.Equal(t, "alice", usernames["user-1"])
+	assert.Equal(t, "carol", usernames["user-3"])
+	assert.Contains(t, []string{"bob", "bob-duplicate"}, usernames["user-2"])
 
 	assert.Equal(t, 4, tk.connections(diagramID))
 
@@ -77,6 +78,20 @@ func TestPresenceTracker_SetCursor(t *testing.T) {
 	cursors := tk.cursorPositions(diagramID)
 	assert.Len(t, cursors, 1)
 	assert.InDelta(t, 10, cursors[0].X, 0.001)
+}
+
+func TestPresenceTracker_CursorPositionsDedup(t *testing.T) {
+	const diagramID = domain.DiagramID("d1")
+
+	tk := newPresenceTracker(time.Now)
+
+	// Один и тот же пользователь на двух репликах — курсор один.
+	tk.setCursor("peer-1", diagramID, domain.WebSocketCursorPosition{UserID: "user-1", Username: "alice", X: 1, Y: 1})
+	tk.setCursor("peer-2", diagramID, domain.WebSocketCursorPosition{UserID: "user-1", Username: "alice", X: 2, Y: 2})
+
+	cursors := tk.cursorPositions(diagramID)
+	require.Len(t, cursors, 1)
+	assert.Equal(t, domain.UserID("user-1"), cursors[0].UserID)
 }
 
 func TestPresenceTracker_RemoveCursor(t *testing.T) {

@@ -3,15 +3,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ImporterManager } from './ImporterManager';
 import type { DiagramJson, ShapeJson } from '../types';
 
-const { mockUlid, mockApi, mockMapShapeJsonToApi, mockMapConnectionToApi, mockLogger, mockAlert } = vi.hoisted(() => ({
+const { mockUlid, mockApi, mockLogger, mockAlert } = vi.hoisted(() => ({
     mockUlid: vi.fn(),
     mockApi: {
         diagramService: {
             diagramImport: vi.fn(),
         },
     },
-    mockMapShapeJsonToApi: vi.fn(),
-    mockMapConnectionToApi: vi.fn(),
     mockLogger: {
         mustError: vi.fn(),
     },
@@ -24,11 +22,6 @@ vi.mock('ulid', () => ({
 
 vi.mock('../Api', () => ({
     api: mockApi,
-}));
-
-vi.mock('./mapper', () => ({
-    mapShapeJsonToApi: mockMapShapeJsonToApi,
-    mapConnectionToApi: mockMapConnectionToApi,
 }));
 
 vi.mock('./logger', () => ({
@@ -109,22 +102,6 @@ describe('ImporterManager', () => {
         (window as unknown as { location: { hash: string } }).location = { hash: '' } as Location;
 
         mockUlid.mockReturnValue('new-id-1');
-        mockMapShapeJsonToApi.mockImplementation((id, shape) => ({
-            id,
-            tp: 'S',
-            l: shape.left,
-            t: shape.top,
-            w: shape.width,
-            h: shape.height,
-            fc: shape.fill,
-            sc: shape.stroke,
-            txt: shape.text,
-            o: shape.order,
-        }));
-        mockMapConnectionToApi.mockImplementation((conn) => ({
-            fid: conn.fromShapeId,
-            tid: conn.toShapeId,
-        }));
     });
 
     afterEach(() => {
@@ -136,6 +113,7 @@ describe('ImporterManager', () => {
             const diagramData = makeValidDiagramJson();
             const file = makeFile(JSON.stringify(diagramData));
 
+            mockUlid.mockReturnValueOnce('ulid-1').mockReturnValueOnce('ulid-2');
             mockApi.diagramService.diagramImport.mockResolvedValue({
                 diagram: { id: 'diag-1' },
             });
@@ -144,8 +122,39 @@ describe('ImporterManager', () => {
 
             expect(mockApi.diagramService.diagramImport).toHaveBeenCalledWith({
                 title: 'Test Diagram',
-                shapes: expect.any(Array),
-                connections: expect.any(Array),
+                shapes: [
+                    {
+                        id: 'ulid-1',
+                        tp: 'S',
+                        l: 0,
+                        t: 0,
+                        sx: 1,
+                        sy: 1,
+                        w: 100,
+                        h: 100,
+                        fc: '#fff',
+                        sc: '#000',
+                        txt: '',
+                        ta: 'center',
+                        o: '',
+                    },
+                    {
+                        id: 'ulid-2',
+                        tp: 'E',
+                        l: 200,
+                        t: 0,
+                        sx: 1,
+                        sy: 1,
+                        w: 80,
+                        h: 80,
+                        fc: '#000',
+                        sc: '#fff',
+                        txt: 'Hello',
+                        ta: 'center',
+                        o: '1',
+                    },
+                ],
+                connections: [{ fid: 'ulid-1', tid: 'ulid-2' }],
             });
             expect(window.location.hash).toBe('/diagrams/diag-1');
         });
@@ -198,6 +207,20 @@ describe('ImporterManager', () => {
             await expect(manager.fromFile(file)).rejects.toThrow();
             expect(mockLogger.mustError).toHaveBeenCalled();
         });
+
+        it('отклоняет промис при ошибке чтения файла', async () => {
+            const readSpy = vi.spyOn(FileReader.prototype, 'readAsText').mockImplementation(function (
+                this: FileReader,
+            ) {
+                this.onerror?.(new ProgressEvent('error') as ProgressEvent<FileReader>);
+            });
+
+            try {
+                await expect(manager.fromFile(makeFile('{}'))).rejects.toThrow('Failed to read file');
+            } finally {
+                readSpy.mockRestore();
+            }
+        });
     });
 
     describe('importData', () => {
@@ -215,8 +238,8 @@ describe('ImporterManager', () => {
             await manager.fromFile(file);
 
             expect(mockUlid).toHaveBeenCalledTimes(2);
-            expect(mockMapShapeJsonToApi).toHaveBeenCalledWith('ulid-1', expect.any(Object));
-            expect(mockMapShapeJsonToApi).toHaveBeenCalledWith('ulid-2', expect.any(Object));
+            const request = mockApi.diagramService.diagramImport.mock.calls[0][0];
+            expect(request.shapes.map((shape: { id: string }) => shape.id)).toEqual(['ulid-1', 'ulid-2']);
         });
 
         it('маппит соединения с использованием ID map', async () => {
@@ -233,10 +256,11 @@ describe('ImporterManager', () => {
 
             await manager.fromFile(file);
 
-            expect(mockMapConnectionToApi).toHaveBeenCalledWith({
-                fromShapeId: 'new-10',
-                toShapeId: 'new-20',
-            });
+            expect(mockApi.diagramService.diagramImport).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    connections: [{ fid: 'new-10', tid: 'new-20' }],
+                }),
+            );
         });
 
         it('пропускает соединения с отсутствующими ID в карте', async () => {
@@ -252,7 +276,11 @@ describe('ImporterManager', () => {
 
             await manager.fromFile(file);
 
-            expect(mockMapConnectionToApi).not.toHaveBeenCalled();
+            expect(mockApi.diagramService.diagramImport).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    connections: [],
+                }),
+            );
         });
 
         it('работает без фигур', async () => {
@@ -265,8 +293,6 @@ describe('ImporterManager', () => {
 
             await manager.fromFile(file);
 
-            expect(mockMapShapeJsonToApi).not.toHaveBeenCalled();
-            expect(mockMapConnectionToApi).not.toHaveBeenCalled();
             expect(mockApi.diagramService.diagramImport).toHaveBeenCalledWith({
                 title: 'Test Diagram',
                 shapes: [],
@@ -284,8 +310,42 @@ describe('ImporterManager', () => {
 
             await manager.fromFile(file);
 
-            expect(mockMapConnectionToApi).not.toHaveBeenCalled();
-            expect(mockApi.diagramService.diagramImport).toHaveBeenCalled();
+            expect(mockApi.diagramService.diagramImport).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    connections: [],
+                }),
+            );
+        });
+
+        it.each<{ name: string; data: DiagramJson }>([
+            {
+                name: 'отсутствуют shapes и connections',
+                data: (() => {
+                    const data = makeValidDiagramJson();
+                    delete (data as Partial<DiagramJson>).shapes;
+                    delete (data as Partial<DiagramJson>).connections;
+                    return data;
+                })(),
+            },
+            {
+                name: 'shapes и connections — не массивы',
+                data: makeValidDiagramJson({
+                    shapes: {} as unknown as ShapeJson[],
+                    connections: 'bad' as unknown as [number, number][],
+                }),
+            },
+        ])('$name — импортирует с пустыми массивами', async ({ data }) => {
+            mockApi.diagramService.diagramImport.mockResolvedValue({
+                diagram: { id: 'diag-1' },
+            });
+
+            await manager.fromFile(makeFile(JSON.stringify(data)));
+
+            expect(mockApi.diagramService.diagramImport).toHaveBeenCalledWith({
+                title: 'Test Diagram',
+                shapes: [],
+                connections: [],
+            });
         });
 
         it('показывает alert при ошибке API', async () => {
@@ -320,14 +380,19 @@ describe('ImporterManager', () => {
             });
         });
 
-        it('не меняет hash при ошибке API', async () => {
+        it('при ошибке API резолвится, показывает alert и не меняет hash', async () => {
             const diagramData = makeValidDiagramJson();
             const file = makeFile(JSON.stringify(diagramData));
 
             mockApi.diagramService.diagramImport.mockRejectedValue(new Error('error'));
 
-            await manager.fromFile(file);
+            await expect(manager.fromFile(file)).resolves.toBeUndefined();
 
+            expect(mockAlert).toHaveBeenCalledWith({
+                title: 'Ошибка импортирования диаграммы',
+                message: 'error',
+                type: 'error',
+            });
             expect(window.location.hash).toBe('');
         });
     });

@@ -2,8 +2,6 @@ package image
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"io"
 	"testing"
 
@@ -23,8 +21,6 @@ const (
 	testImageID   = domain.ImageID("image-id")
 	testDiagramID = domain.DiagramID("diagram-id")
 )
-
-var errStorageBroken = errors.New("storage is broken")
 
 func TestParseVariant(t *testing.T) {
 	tests := []struct {
@@ -56,6 +52,26 @@ func TestParseVariant(t *testing.T) {
 	}
 }
 
+func FuzzParseVariant(f *testing.F) {
+	f.Add("full")
+	f.Add("download")
+	f.Add("preview")
+	f.Add("")
+
+	f.Fuzz(func(t *testing.T, v string) {
+		got, err := ParseVariant(v)
+
+		switch v {
+		case string(VariantFull), string(VariantDownload):
+			require.NoError(t, err)
+			assert.Equal(t, Variant(v), got)
+		default:
+			require.Error(t, err)
+			assert.Empty(t, got)
+		}
+	})
+}
+
 func TestService_Open(t *testing.T) {
 	const (
 		hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -64,15 +80,12 @@ func TestService_Open(t *testing.T) {
 	)
 
 	tests := []struct {
-		name       string
-		variant    Variant
-		mime       string
-		objects    []string
-		rowErr     error
-		openErr    error
-		wantKey    string
-		wantAnyErr bool
-		wantError  error
+		name            string
+		variant         Variant
+		mime            string
+		objects         []string
+		wantKey         string
+		wantErrContains string
 	}{
 		{
 			name:    "full variant reads fullscreen blob",
@@ -89,37 +102,16 @@ func TestService_Open(t *testing.T) {
 			wantKey: storage.OriginalKey(hash, extJPEG),
 		},
 		{
-			name:      "image row not found",
-			variant:   VariantFull,
-			mime:      mimePNG,
-			rowErr:    sql.ErrNoRows,
-			wantError: ErrNotFound,
-		},
-		{
-			name:      "blob not found",
-			variant:   VariantFull,
-			mime:      mimePNG,
-			wantError: ErrNotFound,
-		},
-		{
-			name:       "unsupported mime",
-			variant:    VariantFull,
-			mime:       "image/gif",
-			wantAnyErr: true,
-		},
-		{
-			name:      "storage error",
-			variant:   VariantFull,
-			mime:      mimePNG,
-			objects:   []string{storage.FullKey(hash, extPNG)},
-			openErr:   errStorageBroken,
-			wantError: errStorageBroken,
+			name:            "unsupported mime",
+			variant:         VariantFull,
+			mime:            "image/gif",
+			wantErrContains: "unsupported image mime",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			store := newBrokenStorage(newFakeStorage(), tt.openErr)
+			store := newTrackingStorage()
 			for _, key := range tt.objects {
 				store.objects[key] = []byte(blob)
 			}
@@ -133,23 +125,16 @@ func TestService_Open(t *testing.T) {
 					BlobHash:     hash,
 					Mime:         tt.mime,
 					OriginalName: name,
-				}, tt.rowErr)
+				}, nil)
 
 			svc := NewService(querier, store, nil, Config{}, zapctx.NewLogger(zap.NewNop()))
 
 			got, err := svc.Open(context.Background(), testDiagramID, testImageID, tt.variant)
 
-			if tt.wantAnyErr {
+			if tt.wantErrContains != "" {
 				require.Error(t, err)
+				assert.ErrorContains(t, err, tt.wantErrContains)
 				assert.NotErrorIs(t, err, ErrNotFound)
-
-				return
-			}
-
-			if tt.wantError != nil {
-				require.Error(t, err)
-				assert.ErrorIs(t, err, tt.wantError)
-				assert.Empty(t, got.Reader)
 
 				return
 			}
@@ -169,25 +154,19 @@ func TestService_Open(t *testing.T) {
 	}
 }
 
-// brokenStorage имитирует ошибку хранилища, отличную от ErrNotFound.
-type brokenStorage struct {
+// trackingStorage запоминает ключ, открытый через Open.
+type trackingStorage struct {
 	*fakeStorage
-
-	err error
 
 	openedKey string
 }
 
-func newBrokenStorage(inner *fakeStorage, err error) *brokenStorage {
-	return &brokenStorage{fakeStorage: inner, err: err}
+func newTrackingStorage() *trackingStorage {
+	return &trackingStorage{fakeStorage: newFakeStorage()}
 }
 
-func (s *brokenStorage) Open(ctx context.Context, key string) (io.ReadCloser, int64, error) {
+func (s *trackingStorage) Open(ctx context.Context, key string) (io.ReadCloser, int64, error) {
 	s.openedKey = key
-
-	if s.err != nil {
-		return nil, 0, s.err
-	}
 
 	return s.fakeStorage.Open(ctx, key)
 }

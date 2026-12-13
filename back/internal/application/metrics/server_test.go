@@ -1,11 +1,12 @@
 package metrics
 
 import (
-	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,19 +39,30 @@ func TestServer_Stop(t *testing.T) {
 	}
 }
 
-// freePort занимает свободный порт и сразу освобождает его.
-func freePort(t *testing.T) int {
+// freeListener открывает слушатель на свободном порту и оставляет его открытым:
+// порт остаётся занят этим тестом до Stop сервера, гонки за порт нет.
+func freeListener(t *testing.T) net.Listener {
 	t.Helper()
 
 	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	addr, ok := l.Addr().(*net.TCPAddr)
-	require.True(t, ok, "listener address must be a TCP address")
-	port := addr.Port
-	require.NoError(t, l.Close())
+	return l
+}
 
-	return port
+// readyListener сигнализирует, что http.Server.Serve дошёл до Accept.
+type readyListener struct {
+	net.Listener
+
+	once  sync.Once
+	ready chan struct{}
+}
+
+func (l *readyListener) Accept() (net.Conn, error) {
+	l.once.Do(func() { close(l.ready) })
+
+	//nolint:wrapcheck // прозрачная обёртка: http.Server проверяет net.Error напрямую
+	return l.Listener.Accept()
 }
 
 // TestServer_StartStop проверяет полный жизненный цикл сервера метрик:
@@ -59,56 +71,59 @@ func freePort(t *testing.T) int {
 func TestServer_StartStop(t *testing.T) {
 	ctx := t.Context()
 	m := New(zap.NewNop(), func() int { return 42 }, nil, nil)
-	port := freePort(t)
+	l := &readyListener{
+		Listener: freeListener(t),
+		ready:    make(chan struct{}),
+	}
+	addr, ok := l.Addr().(*net.TCPAddr)
+	require.True(t, ok, "listener address must be a TCP address")
+	port := addr.Port
 
 	s := NewServer(ServerConfig{
 		Metrics: m,
 		HTTP: ServerConfigHTTP{
-			Port:              port,
+			Listener:          l,
 			ReadHeaderTimeout: time.Second,
 		},
 	}, zap.NewNop())
 
-	metricsURL := fmt.Sprintf("http://127.0.0.1:%d/metrics", port)
-
 	// Сервер поднялся и отдаёт gauge из замыкания с почтовым каналом.
-	require.Eventually(t, func() bool {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, metricsURL, nil)
-		if err != nil {
-			return false
-		}
+	select {
+	case <-l.ready:
+	case <-time.After(2 * time.Second):
+		t.Fatal("metrics server did not start serving")
+	}
 
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			return false
-		}
-		defer resp.Body.Close()
+	reqCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
 
-		if resp.StatusCode != http.StatusOK {
-			return false
-		}
+	metricsURL := fmt.Sprintf("http://127.0.0.1:%d/metrics", port)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, metricsURL, nil)
+	require.NoError(t, err)
 
-		body, err := io.ReadAll(resp.Body)
-		if err != nil {
-			return false
-		}
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
 
-		return bytes.Contains(body, []byte("klubok_email_channel_size"))
-	}, 2*time.Second, 20*time.Millisecond, "metrics server must serve /metrics with our metrics")
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Contains(t, string(body), "klubok_email_channel_size")
 
 	s.Stop()
 
 	// После Stop новые соединения не принимаются.
-	dialer := &net.Dialer{Timeout: 200 * time.Millisecond}
-	require.Eventually(t, func() bool {
-		conn, err := dialer.DialContext(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", port))
-		if err != nil {
-			return true
-		}
+	conn, err := (&net.Dialer{Timeout: 200 * time.Millisecond}).DialContext(
+		ctx,
+		"tcp",
+		fmt.Sprintf("127.0.0.1:%d", port),
+	)
+	if err == nil {
 		_ = conn.Close()
+	}
 
-		return false
-	}, 2*time.Second, 20*time.Millisecond, "metrics server must stop accepting connections")
+	require.Error(t, err, "metrics server must stop accepting connections")
 
 	// Повторный Stop — безопасный no-op.
 	assert.NotPanics(t, s.Stop)

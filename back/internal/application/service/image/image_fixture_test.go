@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/base64"
 	"image"
-	"image/gif"
 	"image/jpeg"
 	"image/png"
 	"strings"
@@ -23,15 +22,6 @@ func encodeJPEG(t *testing.T, width, height int) []byte {
 	t.Helper()
 
 	return encodeImage(t, width, height, "jpeg")
-}
-
-func encodeGIF(t *testing.T, width, height int) []byte {
-	t.Helper()
-
-	var buf bytes.Buffer
-	require.NoError(t, gif.Encode(&buf, testImage(width, height), nil))
-
-	return buf.Bytes()
 }
 
 func encodeImage(t *testing.T, width, height int, format string) []byte {

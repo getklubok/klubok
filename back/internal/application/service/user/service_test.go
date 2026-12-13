@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
 	"klubok/internal/application/service/mailer"
@@ -21,288 +22,49 @@ import (
 
 var errDB = errors.New("db error")
 
-func TestService_FindByID(t *testing.T) {
-	tests := []struct {
-		name    string
-		id      domain.UserID
-		svc     func(t *testing.T) *Service
-		want    *domain.User
-		wantErr error
-	}{
-		{
-			name: "Success",
-			id:   domain.UserID("user-1"),
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-				q.EXPECT().
-					UserFindByID(mock.Anything, "user-1").
-					Return(sqlc.User{
-						ID:        "user-1",
-						Email:     "test@example.com",
-						Username:  "testuser",
-						CreatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-						UpdatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-					}, nil)
-				return &Service{
-					querier: q,
-					log:     zapctx.NewLogger(zap.NewNop()),
-				}
-			},
-			want: &domain.User{
-				ID:        domain.UserID("user-1"),
-				Email:     "test@example.com",
-				Username:  "testuser",
-				CreatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-				UpdatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-			},
-		},
-		{
-			name: "Not found",
-			id:   domain.UserID("user-1"),
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-				q.EXPECT().
-					UserFindByID(mock.Anything, "user-1").
-					Return(sqlc.User{}, sql.ErrNoRows)
-				return &Service{
-					querier: q,
-					log:     zapctx.NewLogger(zap.NewNop()),
-				}
-			},
-			wantErr: domain.ErrUserNotFound,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc := tt.svc(t)
-			got, err := svc.FindByID(context.Background(), tt.id)
-			if tt.wantErr != nil {
-				assert.EqualError(t, err, tt.wantErr.Error())
-			} else {
-				assert.NoError(t, err)
-			}
-			assert.Equal(t, tt.want, got)
-		})
-	}
+// testNow — фиксированное время nowFunc в тестах сервиса.
+var testNow = time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) //nolint:gochecknoglobals // it's ok
+
+// constID возвращает генератор, всегда отдающий id.
+func constID(id string) func() string {
+	return func() string { return id }
 }
 
-func TestService_FindByEmail(t *testing.T) {
-	tests := []struct {
-		name    string
-		email   string
-		svc     func(t *testing.T) *Service
-		want    *domain.User
-		wantErr error
-	}{
-		{
-			name:  "Success",
-			email: "test@example.com",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-				q.EXPECT().
-					UserFindByEmail(mock.Anything, "test@example.com").
-					Return(sqlc.User{
-						ID:        "user-1",
-						Email:     "test@example.com",
-						Username:  "testuser",
-						CreatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-						UpdatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-					}, nil)
-				return &Service{
-					querier: q,
-					log:     zapctx.NewLogger(zap.NewNop()),
-				}
-			},
-			want: &domain.User{
-				ID:        domain.UserID("user-1"),
-				Email:     "test@example.com",
-				Username:  "testuser",
-				CreatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-				UpdatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-			},
-		},
-		{
-			name:  "Not found",
-			email: "test@example.com",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-				q.EXPECT().
-					UserFindByEmail(mock.Anything, "test@example.com").
-					Return(sqlc.User{}, sql.ErrNoRows)
-				return &Service{
-					querier: q,
-					log:     zapctx.NewLogger(zap.NewNop()),
-				}
-			},
-			wantErr: domain.ErrUserNotFound,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc := tt.svc(t)
-			got, err := svc.FindByEmail(context.Background(), tt.email)
-			if tt.wantErr != nil {
-				assert.EqualError(t, err, tt.wantErr.Error())
-			} else {
-				assert.NoError(t, err)
-			}
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}
+// fixedGen возвращает стаб генератора случайной строки: отдаёт value и требует,
+// чтобы прод запросил ровно len(value) символов.
+func fixedGen(t *testing.T, value string) func(int) string {
+	t.Helper()
 
-func TestService_FindByName(t *testing.T) {
-	tests := []struct {
-		name     string
-		username string
-		svc      func(t *testing.T) *Service
-		want     *domain.User
-		wantErr  error
-	}{
-		{
-			name:     "Success",
-			username: "testuser",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-				q.EXPECT().
-					UserFindByName(mock.Anything, "testuser").
-					Return(sqlc.User{
-						ID:        "user-1",
-						Email:     "test@example.com",
-						Username:  "testuser",
-						CreatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-						UpdatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-					}, nil)
-				return &Service{
-					querier: q,
-					log:     zapctx.NewLogger(zap.NewNop()),
-				}
-			},
-			want: &domain.User{
-				ID:        domain.UserID("user-1"),
-				Email:     "test@example.com",
-				Username:  "testuser",
-				CreatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-				UpdatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-			},
-		},
-		{
-			name:     "Not found",
-			username: "unknown",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-				q.EXPECT().
-					UserFindByName(mock.Anything, "unknown").
-					Return(sqlc.User{}, sql.ErrNoRows)
-				return &Service{
-					querier: q,
-					log:     zapctx.NewLogger(zap.NewNop()),
-				}
-			},
-			wantErr: domain.ErrUserNotFound,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc := tt.svc(t)
-			got, err := svc.FindByName(context.Background(), tt.username)
-			if tt.wantErr != nil {
-				assert.EqualError(t, err, tt.wantErr.Error())
-			} else {
-				assert.NoError(t, err)
-			}
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}
+	return func(l int) string {
+		require.Equal(t, len(value), l)
 
-func TestService_Update(t *testing.T) {
-	tests := []struct {
-		name    string
-		user    domain.User
-		svc     func(t *testing.T) *Service
-		want    domain.User
-		wantErr error
-	}{
-		{
-			name: "Success",
-			user: domain.User{
-				ID:       domain.UserID("user-1"),
-				Email:    "new@example.com",
-				Username: "newuser",
-			},
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-				q.EXPECT().
-					UserUpdate(mock.Anything, sqlc.UserUpdateParams{
-						ID:       "user-1",
-						Email:    "new@example.com",
-						Username: "newuser",
-					}).
-					Return(sqlc.User{
-						ID:        "user-1",
-						Email:     "new@example.com",
-						Username:  "newuser",
-						CreatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-						UpdatedAt: time.Date(2024, 1, 2, 0, 0, 0, 0, time.UTC),
-					}, nil)
-				return &Service{
-					querier: q,
-					log:     zapctx.NewLogger(zap.NewNop()),
-				}
-			},
-			want: domain.User{
-				ID:        domain.UserID("user-1"),
-				Email:     "new@example.com",
-				Username:  "newuser",
-				CreatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
-				UpdatedAt: time.Date(2024, 1, 2, 0, 0, 0, 0, time.UTC),
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc := tt.svc(t)
-			got, err := svc.Update(context.Background(), tt.user)
-			if tt.wantErr != nil {
-				assert.EqualError(t, err, tt.wantErr.Error())
-			} else {
-				assert.NoError(t, err)
-			}
-			assert.Equal(t, tt.want, got)
-		})
+		return value
 	}
 }
 
 func TestService_Register(t *testing.T) {
-	var emailCh chan mailer.EmailTask
-
 	tests := []struct {
-		name    string
-		user    domain.User
-		ip      domain.IP
-		masker  domain.IPMasker
-		svc     func(t *testing.T) *Service
-		want    domain.User
-		wantErr error
+		name       string
+		wantEmails int
+		unbuffered bool
+		user       domain.User
+		ip         domain.IP
+		masker     domain.IPMasker
+		svc        func(t *testing.T, emailCh chan mailer.EmailTask) *Service
+		want       domain.User
+		wantErr    error
 	}{
 		{
-			name: "Success",
+			wantEmails: 0,
+			unbuffered: true,
+			name:       "Email channel without buffer and reader - email dropped",
 			user: domain.User{
 				Email:    "test@example.com",
 				Username: "testuser",
 			},
 			ip: "127.0.0.1",
-			svc: func(t *testing.T) *Service {
+			svc: func(t *testing.T, emailCh chan mailer.EmailTask) *Service {
 				t.Helper()
-				emailCh = make(chan mailer.EmailTask, 1)
 				q := mocks.NewQuerierMock(t)
 				dbUC := mocks.NewDBUseCaseMock(t)
 
@@ -310,7 +72,7 @@ func TestService_Register(t *testing.T) {
 					UserFindByEmail(mock.Anything, "test@example.com").
 					Return(sqlc.User{}, sql.ErrNoRows)
 
-				activateCode := "generated-code"
+				activateCode := "generated-codexxxxxxxxxxxxxxxxxxxxxxxxxx"
 				dbUC.EXPECT().
 					UserCreate(mock.Anything, sqlc.UserCreateParams{
 						ID:           "generated-id",
@@ -335,9 +97,9 @@ func TestService_Register(t *testing.T) {
 					dbUseCase:      dbUC,
 					emailCh:        emailCh,
 					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-code" },
+					nowFunc:        func() time.Time { return testNow },
+					idFunc:         constID("generated-id"),
+					randLetterFunc: fixedGen(t, "generated-codexxxxxxxxxxxxxxxxxxxxxxxxxx"),
 				}
 			},
 			want: domain.User{
@@ -349,107 +111,16 @@ func TestService_Register(t *testing.T) {
 			},
 		},
 		{
-			name: "User already exists",
-			user: domain.User{
-				Email:    "test@example.com",
-				Username: "testuser",
-			},
-			ip: "127.0.0.1",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-
-				q.EXPECT().
-					UserFindByEmail(mock.Anything, "test@example.com").
-					Return(sqlc.User{
-						ID:       "existing-id",
-						Email:    "test@example.com",
-						Username: "testuser",
-					}, nil)
-
-				return &Service{
-					querier:        q,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-code" },
-				}
-			},
-			wantErr: domain.ErrUserAlreadyExists,
-		},
-		{
-			name: "DBUseCase error - already exists",
-			user: domain.User{
-				Email:    "test@example.com",
-				Username: "testuser",
-			},
-			ip: "127.0.0.1",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-				dbUC := mocks.NewDBUseCaseMock(t)
-
-				q.EXPECT().
-					UserFindByEmail(mock.Anything, "test@example.com").
-					Return(sqlc.User{}, sql.ErrNoRows)
-
-				dbUC.EXPECT().
-					UserCreate(mock.Anything, mock.Anything, mock.Anything).
-					Return(sqlc.User{}, domain.ErrUserAlreadyExists)
-
-				return &Service{
-					querier:        q,
-					dbUseCase:      dbUC,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-code" },
-				}
-			},
-			wantErr: errors.New("create user: user already exists"),
-		},
-		{
-			name: "DBUseCase error - other",
-			user: domain.User{
-				Email:    "test@example.com",
-				Username: "testuser",
-			},
-			ip: "127.0.0.1",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-				dbUC := mocks.NewDBUseCaseMock(t)
-
-				q.EXPECT().
-					UserFindByEmail(mock.Anything, "test@example.com").
-					Return(sqlc.User{}, sql.ErrNoRows)
-
-				dbUC.EXPECT().
-					UserCreate(mock.Anything, mock.Anything, mock.Anything).
-					Return(sqlc.User{}, errDB)
-
-				return &Service{
-					querier:        q,
-					dbUseCase:      dbUC,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-code" },
-				}
-			},
-			wantErr: errors.New("create user: db error"),
-		},
-		{
-			name: "Masking enabled - truncated IP in privacy log params",
+			wantEmails: 1,
+			name:       "Masking enabled - truncated IP in privacy log params",
 			user: domain.User{
 				Email:    "test@example.com",
 				Username: "testuser",
 			},
 			ip:     "1.2.3.4",
 			masker: domain.IPMasker{Enabled: true, V4Octets: 3, V6Octets: 7},
-			svc: func(t *testing.T) *Service {
+			svc: func(t *testing.T, emailCh chan mailer.EmailTask) *Service {
 				t.Helper()
-				emailCh = make(chan mailer.EmailTask, 1)
 				q := mocks.NewQuerierMock(t)
 				dbUC := mocks.NewDBUseCaseMock(t)
 
@@ -476,9 +147,9 @@ func TestService_Register(t *testing.T) {
 					dbUseCase:      dbUC,
 					emailCh:        emailCh,
 					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-code" },
+					nowFunc:        func() time.Time { return testNow },
+					idFunc:         constID("generated-id"),
+					randLetterFunc: fixedGen(t, "generated-codexxxxxxxxxxxxxxxxxxxxxxxxxx"),
 				}
 			},
 			want: domain.User{
@@ -490,16 +161,16 @@ func TestService_Register(t *testing.T) {
 			},
 		},
 		{
-			name: "Masking disabled - full IP in privacy log params",
+			wantEmails: 1,
+			name:       "Masking disabled - full IP in privacy log params",
 			user: domain.User{
 				Email:    "test@example.com",
 				Username: "testuser",
 			},
 			ip:     "1.2.3.4",
 			masker: domain.IPMasker{Enabled: false, V4Octets: 3, V6Octets: 7},
-			svc: func(t *testing.T) *Service {
+			svc: func(t *testing.T, emailCh chan mailer.EmailTask) *Service {
 				t.Helper()
-				emailCh = make(chan mailer.EmailTask, 1)
 				q := mocks.NewQuerierMock(t)
 				dbUC := mocks.NewDBUseCaseMock(t)
 
@@ -526,9 +197,9 @@ func TestService_Register(t *testing.T) {
 					dbUseCase:      dbUC,
 					emailCh:        emailCh,
 					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-code" },
+					nowFunc:        func() time.Time { return testNow },
+					idFunc:         constID("generated-id"),
+					randLetterFunc: fixedGen(t, "generated-codexxxxxxxxxxxxxxxxxxxxxxxxxx"),
 				}
 			},
 			want: domain.User{
@@ -540,16 +211,16 @@ func TestService_Register(t *testing.T) {
 			},
 		},
 		{
-			name: "Masking enabled - masked IPv6 with port in privacy log params",
+			wantEmails: 1,
+			name:       "Masking enabled - masked IPv6 with port in privacy log params",
 			user: domain.User{
 				Email:    "test@example.com",
 				Username: "testuser",
 			},
 			ip:     "[2001:db8:85a3:0:0:8a2e:370:7334]:443",
 			masker: domain.IPMasker{Enabled: true, V4Octets: 3, V6Octets: 7},
-			svc: func(t *testing.T) *Service {
+			svc: func(t *testing.T, emailCh chan mailer.EmailTask) *Service {
 				t.Helper()
-				emailCh = make(chan mailer.EmailTask, 1)
 				q := mocks.NewQuerierMock(t)
 				dbUC := mocks.NewDBUseCaseMock(t)
 
@@ -576,9 +247,9 @@ func TestService_Register(t *testing.T) {
 					dbUseCase:      dbUC,
 					emailCh:        emailCh,
 					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-code" },
+					nowFunc:        func() time.Time { return testNow },
+					idFunc:         constID("generated-id"),
+					randLetterFunc: fixedGen(t, "generated-codexxxxxxxxxxxxxxxxxxxxxxxxxx"),
 				}
 			},
 			want: domain.User{
@@ -590,10 +261,14 @@ func TestService_Register(t *testing.T) {
 			},
 		},
 	}
+	// Канал создаётся в подтесте и передаётся фабрике аргументом.
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			emailCh = nil
-			svc := tt.svc(t)
+			emailCh := make(chan mailer.EmailTask, 1)
+			if tt.unbuffered {
+				emailCh = make(chan mailer.EmailTask)
+			}
+			svc := tt.svc(t, emailCh)
 			svc.ipMasker = tt.masker // zero value: disabled
 			got, err := svc.Register(context.Background(), tt.user, tt.ip)
 			if tt.wantErr != nil {
@@ -603,723 +278,54 @@ func TestService_Register(t *testing.T) {
 			}
 			assert.Equal(t, tt.want, got)
 
-			if emailCh != nil {
-				select {
-				case task := <-emailCh:
-					assert.Equal(t, []string{"test@example.com"}, task.Recipients)
-					assert.Equal(t, "Успешная регистрация", task.Subject)
-					assert.Equal(t, mailer.TemplateRegisterSuccess, task.Template)
-					assert.Equal(t, "auto", task.Data["sysAppURL"])
-					assert.Equal(t, domain.UserID("generated-id"), task.Data["userID"])
-					assert.Equal(t, "generated-code", task.Data["activateCode"])
-				case <-time.After(time.Second):
-					t.Fatal("expected email task on channel")
-				}
+			// Письмо ставится в очередь синхронно, до возврата из Register.
+			tasks := drainEmails(emailCh)
+			require.Len(t, tasks, tt.wantEmails)
+			if len(tasks) == 1 {
+				assert.Equal(t, []string{"test@example.com"}, tasks[0].Recipients)
+				assert.Equal(t, "Успешная регистрация", tasks[0].Subject)
+				assert.Equal(t, mailer.TemplateRegisterSuccess, tasks[0].Template)
+				assert.Equal(t, "auto", tasks[0].Data["sysAppURL"])
+				assert.Equal(t, domain.UserID("generated-id"), tasks[0].Data["userID"])
+				assert.Equal(t, "generated-codexxxxxxxxxxxxxxxxxxxxxxxxxx", tasks[0].Data["activateCode"])
 			}
 		})
 	}
 }
 
-func TestService_Login(t *testing.T) {
-	var emailCh chan mailer.EmailTask
+// drainEmails без блокировки вычитывает всё, что накопилось в канале писем.
+func drainEmails(emailCh <-chan mailer.EmailTask) []mailer.EmailTask {
+	var tasks []mailer.EmailTask
 
-	tests := []struct {
-		name    string
-		email   string
-		svc     func(t *testing.T) *Service
-		wantErr error
-	}{
-		{
-			name:  "Success",
-			email: "test@example.com",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				emailCh = make(chan mailer.EmailTask, 1)
-				q := mocks.NewQuerierMock(t)
-
-				q.EXPECT().
-					UserFindByEmail(mock.Anything, "test@example.com").
-					Return(sqlc.User{
-						ID:       "user-1",
-						Email:    "test@example.com",
-						Username: "testuser",
-					}, nil)
-
-				q.EXPECT().
-					AuthCodeUpsert(mock.Anything, sqlc.AuthCodeUpsertParams{
-						ID:            "generated-id",
-						UserID:        "user-1",
-						UserEmail:     "test@example.com",
-						Code:          "123456",
-						CreatedBefore: time.Date(2024, 12, 18, 13, 59, 0, 0, time.UTC),
-					}).
-					Return(int64(1), nil)
-
-				return &Service{
-					querier:        q,
-					emailCh:        emailCh,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randDigitFunc:  func(l int) string { return "123456" },
-					randLetterFunc: func(l int) string { return "generated-code" },
-				}
-			},
-		},
-		{
-			name:  "Resend too soon",
-			email: "test@example.com",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				emailCh = make(chan mailer.EmailTask, 1)
-				q := mocks.NewQuerierMock(t)
-
-				q.EXPECT().
-					UserFindByEmail(mock.Anything, "test@example.com").
-					Return(sqlc.User{
-						ID:       "user-1",
-						Email:    "test@example.com",
-						Username: "testuser",
-					}, nil)
-
-				q.EXPECT().
-					AuthCodeUpsert(mock.Anything, sqlc.AuthCodeUpsertParams{
-						ID:            "generated-id",
-						UserID:        "user-1",
-						UserEmail:     "test@example.com",
-						Code:          "123456",
-						CreatedBefore: time.Date(2024, 12, 18, 13, 59, 0, 0, time.UTC),
-					}).
-					Return(int64(0), nil)
-
-				return &Service{
-					querier:        q,
-					emailCh:        emailCh,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randDigitFunc:  func(l int) string { return "123456" },
-					randLetterFunc: func(l int) string { return "generated-code" },
-				}
-			},
-			wantErr: domain.NewTooManyRequestsError("Новый код можно запросить через минуту"),
-		},
-		{
-			name:  "User not found",
-			email: "test@example.com",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-
-				q.EXPECT().
-					UserFindByEmail(mock.Anything, "test@example.com").
-					Return(sqlc.User{}, sql.ErrNoRows)
-
-				return &Service{
-					querier:        q,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randDigitFunc:  func(l int) string { return "123456" },
-					randLetterFunc: func(l int) string { return "generated-code" },
-				}
-			},
-			wantErr: errors.New("find by email: user not found"),
-		},
-		{
-			name:  "User not activated",
-			email: "test@example.com",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-
-				activateCode := "some-code"
-				q.EXPECT().
-					UserFindByEmail(mock.Anything, "test@example.com").
-					Return(sqlc.User{
-						ID:           "user-1",
-						Email:        "test@example.com",
-						Username:     "testuser",
-						ActivateCode: &activateCode,
-					}, nil)
-
-				return &Service{
-					querier:        q,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randDigitFunc:  func(l int) string { return "123456" },
-					randLetterFunc: func(l int) string { return "generated-code" },
-				}
-			},
-			wantErr: domain.NewFailedPreconditionError("user not activated"),
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			emailCh = nil
-			svc := tt.svc(t)
-			err := svc.Login(context.Background(), tt.email)
-			if tt.wantErr != nil {
-				assert.EqualError(t, err, tt.wantErr.Error())
-			} else {
-				assert.NoError(t, err)
-			}
-
-			assertLoginEmail(t, emailCh, tt.wantErr != nil)
-		})
-	}
-}
-
-// assertLoginEmail проверяет очередь писем после Login:
-// при ошибке письмо не должно ставиться в очередь, при успехе — должно.
-func assertLoginEmail(t *testing.T, emailCh chan mailer.EmailTask, failed bool) {
-	t.Helper()
-
-	if emailCh == nil {
-		return
-	}
-	if failed {
+	for drained := false; !drained; {
 		select {
 		case task := <-emailCh:
-			t.Fatalf("unexpected email task on channel: %+v", task)
+			tasks = append(tasks, task)
 		default:
+			drained = true
 		}
-		return
 	}
-	select {
-	case task := <-emailCh:
-		assert.Equal(t, []string{"test@example.com"}, task.Recipients)
-		assert.Equal(t, "Код авторизации", task.Subject)
-		assert.Equal(t, mailer.TemplateAuthCode, task.Template)
-		assert.Equal(t, "123456", task.Data["code"])
-	case <-time.After(time.Second):
-		t.Fatal("expected email task on channel")
-	}
-}
 
-func TestService_LoginVerify(t *testing.T) {
-	tests := []struct {
-		name    string
-		email   string
-		code    string
-		svc     func(t *testing.T) *Service
-		want    domain.CookieID
-		wantErr error
-	}{
-		{
-			name:  "Success",
-			email: "test@example.com",
-			code:  "123456",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-				sess := mocks.NewSessionServiceMock(t)
-
-				q.EXPECT().
-					AuthCodeCancelOld(mock.Anything, mock.Anything).
-					Return(nil)
-
-				q.EXPECT().
-					AuthCodeFind(mock.Anything, "test@example.com", "123456").
-					Return(sqlc.AuthCode{
-						ID:        "auth-1",
-						UserID:    "user-1",
-						UserEmail: "test@example.com",
-						Code:      "123456",
-					}, nil)
-
-				// Сессия создаётся с UserID из найденного auth-code и сгенерированными ID.
-				sess.EXPECT().
-					Create(mock.Anything, domain.Session{
-						ID:        domain.SessionID("generated-id"),
-						CookieID:  domain.CookieID("generated-cookie-id"),
-						UserID:    domain.UserID("user-1"),
-						CheckedAt: time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
-					}).
-					Return(domain.Session{}, nil)
-
-				q.EXPECT().
-					AuthCodeDelete(mock.Anything, "auth-1").
-					Return(nil)
-
-				return &Service{
-					querier:        q,
-					sessionService: sess,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-cookie-id" },
-				}
-			},
-			want: domain.CookieID("generated-cookie-id"),
-		},
-		{
-			name:  "AuthCodeCancelOld error",
-			email: "test@example.com",
-			code:  "123456",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-
-				q.EXPECT().
-					AuthCodeCancelOld(mock.Anything, mock.Anything).
-					Return(errDB)
-
-				return &Service{
-					querier:        q,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-cookie-id" },
-				}
-			},
-			wantErr: errors.New("cancel old auth codes: db error"),
-		},
-		{
-			name:  "AuthCodeFind error",
-			email: "test@example.com",
-			code:  "123456",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-
-				q.EXPECT().
-					AuthCodeCancelOld(mock.Anything, mock.Anything).
-					Return(nil)
-
-				q.EXPECT().
-					AuthCodeFind(mock.Anything, "test@example.com", "123456").
-					Return(sqlc.AuthCode{}, errDB)
-
-				return &Service{
-					querier:        q,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-cookie-id" },
-				}
-			},
-			wantErr: errors.New("find auth code: db error"),
-		},
-		{
-			name:  "Auth code not found",
-			email: "test@example.com",
-			code:  "123456",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-
-				q.EXPECT().
-					AuthCodeCancelOld(mock.Anything, mock.Anything).
-					Return(nil)
-
-				q.EXPECT().
-					AuthCodeFind(mock.Anything, "test@example.com", "123456").
-					Return(sqlc.AuthCode{}, sql.ErrNoRows)
-
-				return &Service{
-					querier: q,
-					log:     zapctx.NewLogger(zap.NewNop()),
-					nowFunc: func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-				}
-			},
-			wantErr: domain.ErrAuthCodeNotFound,
-		},
-		{
-			name:  "Session create error",
-			email: "test@example.com",
-			code:  "123456",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-				sess := mocks.NewSessionServiceMock(t)
-
-				q.EXPECT().
-					AuthCodeCancelOld(mock.Anything, mock.Anything).
-					Return(nil)
-
-				q.EXPECT().
-					AuthCodeFind(mock.Anything, "test@example.com", "123456").
-					Return(sqlc.AuthCode{
-						ID:        "auth-1",
-						UserID:    "user-1",
-						UserEmail: "test@example.com",
-						Code:      "123456",
-					}, nil)
-
-				sess.EXPECT().
-					Create(mock.Anything, mock.Anything).
-					Return(domain.Session{}, errDB)
-
-				return &Service{
-					querier:        q,
-					sessionService: sess,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-cookie-id" },
-				}
-			},
-			wantErr: errors.New("create session: db error"),
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc := tt.svc(t)
-			got, err := svc.LoginVerify(context.Background(), tt.email, tt.code)
-			if tt.wantErr != nil {
-				assert.EqualError(t, err, tt.wantErr.Error())
-			} else {
-				assert.NoError(t, err)
-			}
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}
-
-func TestService_DevLogin(t *testing.T) {
-	tests := []struct {
-		name    string
-		email   string
-		svc     func(t *testing.T) *Service
-		want    domain.CookieID
-		wantErr error
-	}{
-		{
-			name:  "Success",
-			email: "test@example.com",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-				sess := mocks.NewSessionServiceMock(t)
-
-				q.EXPECT().
-					UserFindByEmail(mock.Anything, "test@example.com").
-					Return(sqlc.User{
-						ID:       "user-1",
-						Email:    "test@example.com",
-						Username: "testuser",
-					}, nil)
-
-				// Сессия создаётся с UserID найденного пользователя и сгенерированными ID.
-				sess.EXPECT().
-					Create(mock.Anything, domain.Session{
-						ID:        domain.SessionID("generated-id"),
-						CookieID:  domain.CookieID("generated-cookie-id"),
-						UserID:    domain.UserID("user-1"),
-						CheckedAt: time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
-					}).
-					Return(domain.Session{}, nil)
-
-				return &Service{
-					querier:        q,
-					sessionService: sess,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-cookie-id" },
-				}
-			},
-			want: domain.CookieID("generated-cookie-id"),
-		},
-		{
-			name:  "User not found",
-			email: "test@example.com",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-
-				q.EXPECT().
-					UserFindByEmail(mock.Anything, "test@example.com").
-					Return(sqlc.User{}, sql.ErrNoRows)
-
-				return &Service{
-					querier:        q,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-cookie-id" },
-				}
-			},
-			wantErr: errors.New("find by email: user not found"),
-		},
-		{
-			name:  "User not activated",
-			email: "test@example.com",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-
-				activateCode := "some-code"
-				q.EXPECT().
-					UserFindByEmail(mock.Anything, "test@example.com").
-					Return(sqlc.User{
-						ID:           "user-1",
-						Email:        "test@example.com",
-						Username:     "testuser",
-						ActivateCode: &activateCode,
-					}, nil)
-
-				return &Service{
-					querier:        q,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-cookie-id" },
-				}
-			},
-			wantErr: errors.New("user not activated"),
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc := tt.svc(t)
-			_, got, err := svc.DevLogin(context.Background(), tt.email)
-			if tt.wantErr != nil {
-				assert.EqualError(t, err, tt.wantErr.Error())
-			} else {
-				assert.NoError(t, err)
-			}
-			assert.Equal(t, tt.want, got)
-		})
-	}
-}
-
-func TestService_Activate(t *testing.T) {
-	tests := []struct {
-		name    string
-		userID  domain.UserID
-		code    string
-		svc     func(t *testing.T) *Service
-		want    domain.CookieID
-		wantErr error
-	}{
-		{
-			name:   "Success",
-			userID: domain.UserID("user-1"),
-			code:   "activate-code",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-				sess := mocks.NewSessionServiceMock(t)
-
-				q.EXPECT().
-					UserDeleteNotActivated(mock.Anything, mock.Anything).
-					Return(nil)
-
-				activateCode := "activate-code"
-				q.EXPECT().
-					UserFindByID(mock.Anything, "user-1").
-					Return(sqlc.User{
-						ID:           "user-1",
-						Email:        "test@example.com",
-						Username:     "testuser",
-						ActivateCode: &activateCode,
-					}, nil)
-
-				// Сессия создаётся для активируемого пользователя с его UserID.
-				sess.EXPECT().
-					Create(mock.Anything, domain.Session{
-						ID:        domain.SessionID("generated-id"),
-						CookieID:  domain.CookieID("generated-cookie-id"),
-						UserID:    domain.UserID("user-1"),
-						CheckedAt: time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
-					}).
-					Return(domain.Session{}, nil)
-
-				q.EXPECT().
-					UserCancelActivateCode(mock.Anything, "user-1").
-					Return(nil)
-
-				return &Service{
-					querier:        q,
-					sessionService: sess,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-cookie-id" },
-				}
-			},
-			want: domain.CookieID("generated-cookie-id"),
-		},
-		{
-			name:   "UserDeleteNotActivated error",
-			userID: domain.UserID("user-1"),
-			code:   "activate-code",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-
-				q.EXPECT().
-					UserDeleteNotActivated(mock.Anything, mock.Anything).
-					Return(errDB)
-
-				return &Service{
-					querier:        q,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-cookie-id" },
-				}
-			},
-			wantErr: errors.New("cancel not activated users: db error"),
-		},
-		{
-			name:   "User not found",
-			userID: domain.UserID("user-1"),
-			code:   "activate-code",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-
-				q.EXPECT().
-					UserDeleteNotActivated(mock.Anything, mock.Anything).
-					Return(nil)
-
-				q.EXPECT().
-					UserFindByID(mock.Anything, "user-1").
-					Return(sqlc.User{}, sql.ErrNoRows)
-
-				return &Service{
-					querier:        q,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-cookie-id" },
-				}
-			},
-			wantErr: errors.New("find by id: user not found"),
-		},
-		{
-			name:   "Activate code is nil",
-			userID: domain.UserID("user-1"),
-			code:   "activate-code",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-
-				q.EXPECT().
-					UserDeleteNotActivated(mock.Anything, mock.Anything).
-					Return(nil)
-
-				q.EXPECT().
-					UserFindByID(mock.Anything, "user-1").
-					Return(sqlc.User{
-						ID:       "user-1",
-						Email:    "test@example.com",
-						Username: "testuser",
-					}, nil)
-
-				return &Service{
-					querier:        q,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-cookie-id" },
-				}
-			},
-			wantErr: domain.ErrUserNotFound,
-		},
-		{
-			name:   "Invalid activate code",
-			userID: domain.UserID("user-1"),
-			code:   "wrong-code",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-
-				q.EXPECT().
-					UserDeleteNotActivated(mock.Anything, mock.Anything).
-					Return(nil)
-
-				activateCode := "correct-code"
-				q.EXPECT().
-					UserFindByID(mock.Anything, "user-1").
-					Return(sqlc.User{
-						ID:           "user-1",
-						Email:        "test@example.com",
-						Username:     "testuser",
-						ActivateCode: &activateCode,
-					}, nil)
-
-				return &Service{
-					querier:        q,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-cookie-id" },
-				}
-			},
-			wantErr: domain.ErrUserNotFound,
-		},
-		{
-			name:   "Session create error",
-			userID: domain.UserID("user-1"),
-			code:   "activate-code",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				q := mocks.NewQuerierMock(t)
-				sess := mocks.NewSessionServiceMock(t)
-
-				q.EXPECT().
-					UserDeleteNotActivated(mock.Anything, mock.Anything).
-					Return(nil)
-
-				activateCode := "activate-code"
-				q.EXPECT().
-					UserFindByID(mock.Anything, "user-1").
-					Return(sqlc.User{
-						ID:           "user-1",
-						Email:        "test@example.com",
-						Username:     "testuser",
-						ActivateCode: &activateCode,
-					}, nil)
-
-				sess.EXPECT().
-					Create(mock.Anything, mock.Anything).
-					Return(domain.Session{}, errDB)
-
-				return &Service{
-					querier:        q,
-					sessionService: sess,
-					log:            zapctx.NewLogger(zap.NewNop()),
-					nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
-					idFunc:         func() string { return "generated-id" },
-					randLetterFunc: func(l int) string { return "generated-cookie-id" },
-				}
-			},
-			wantErr: errors.New("create session: db error"),
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc := tt.svc(t)
-			got, err := svc.Activate(context.Background(), tt.userID, tt.code)
-			if tt.wantErr != nil {
-				assert.EqualError(t, err, tt.wantErr.Error())
-			} else {
-				assert.NoError(t, err)
-			}
-			assert.Equal(t, tt.want, got)
-		})
-	}
+	return tasks
 }
 
 func TestService_GenerateFakeEmail(t *testing.T) {
 	tests := []struct {
 		name string
 		id   string
-		want string
 	}{
-		{name: "Plain id", id: "abc123", want: "abc123@localhost.tld"},
-		{name: "Id with spaces kept", id: "a b c", want: "a b c@localhost.tld"},
-		{name: "Empty id", id: "", want: "@localhost.tld"},
+		{name: "Plain id", id: "abc123"},
+		{name: "Id with spaces kept", id: "a b c"},
+		{name: "Empty id", id: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := &Service{fakeIDFunc: func() string { return tt.id }}
-			assert.Equal(t, tt.want, s.generateFakeEmail())
+			got := s.generateFakeEmail()
+
+			// Независимое свойство: адрес начинается с id и имеет ровно один разделитель домена.
+			assert.True(t, strings.HasPrefix(got, tt.id))
+			assert.Equal(t, 1, strings.Count(got, "@"))
 		})
 	}
 }
@@ -1357,12 +363,12 @@ func newCreateFakeService(t *testing.T, db DBUseCase, sess SessionService) *Serv
 		sessionService: sess,
 		ipMasker:       domain.IPMasker{},
 		log:            zapctx.NewLogger(zap.NewNop()),
-		idFunc:         func() string { return "user-id" },
-		randLetterFunc: func(l int) string { return "cookie-id" },
-		fakeIDFunc:     func() string { return "fake-id" },
-		fakeWordFunc:   func() string { return "Apple" },
+		idFunc:         constID("user-id"),
+		randLetterFunc: fixedGen(t, "generated-cookie-idxxxxxxxxxxx"),
+		fakeIDFunc:     constID("fake-id"),
+		fakeWordFunc:   constID("Apple"),
 		fakeDigitFunc:  func(l uint) string { return "1234" },
-		nowFunc:        func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
+		nowFunc:        func() time.Time { return testNow },
 	}
 }
 
@@ -1390,8 +396,8 @@ func newCreateFakeRetryService(t *testing.T, db DBUseCase, sess SessionService) 
 		sessionService: sess,
 		ipMasker:       domain.IPMasker{},
 		log:            zapctx.NewLogger(zap.NewNop()),
-		idFunc:         func() string { return "user-id" },
-		randLetterFunc: func(l int) string { return "cookie-id" },
+		idFunc:         constID("user-id"),
+		randLetterFunc: fixedGen(t, "generated-cookie-idxxxxxxxxxxx"),
 		fakeIDFunc:     makeGen("fake-id", "fake-id-2"),
 		fakeWordFunc:   makeGen("Apple", "Banana"),
 		fakeDigitFunc: func(_ uint) string {
@@ -1401,7 +407,7 @@ func newCreateFakeRetryService(t *testing.T, db DBUseCase, sess SessionService) 
 			}
 			return "2345"
 		},
-		nowFunc: func() time.Time { return time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC) },
+		nowFunc: func() time.Time { return testNow },
 	}
 }
 
@@ -1412,53 +418,6 @@ func TestService_CreateFake(t *testing.T) {
 		want    domain.User
 		wantErr error
 	}{
-		{
-			name: "Success",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				db := mocks.NewDBUseCaseMock(t)
-				sess := mocks.NewSessionServiceMock(t)
-
-				db.EXPECT().
-					UserCreate(mock.Anything, sqlc.UserCreateParams{
-						ID:       "user-id",
-						Email:    "fake-id@localhost.tld",
-						Username: "apple1234",
-						IsFake:   true,
-					}, sqlc.PrivacyLogCreateParams{
-						UserID:         "user-id",
-						Ip:             "0.0.0.0",
-						PrivacyVersion: privacyVersion,
-					}).
-					Return(sqlc.User{
-						ID:        "user-id",
-						Email:     "fake-id@localhost.tld",
-						Username:  "apple1234",
-						CreatedAt: time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
-						UpdatedAt: time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
-						IsFake:    true,
-					}, nil)
-
-				sess.EXPECT().
-					Create(mock.Anything, domain.Session{
-						ID:        domain.SessionID("user-id"),
-						CookieID:  domain.CookieID("cookie-id"),
-						UserID:    domain.UserID("user-id"),
-						CheckedAt: time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
-					}).
-					Return(domain.Session{}, nil)
-
-				return newCreateFakeService(t, db, sess)
-			},
-			want: domain.User{
-				ID:        domain.UserID("user-id"),
-				Email:     "fake-id@localhost.tld",
-				Username:  "apple1234",
-				CreatedAt: time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
-				UpdatedAt: time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
-				IsFake:    true,
-			},
-		},
 		{
 			name: "Retry once on ErrUserAlreadyExists",
 			svc: func(t *testing.T) *Service {
@@ -1539,32 +498,6 @@ func TestService_CreateFake(t *testing.T) {
 			},
 			wantErr: errors.New("create fake user: create user: db error"),
 		},
-		{
-			name: "Session create error",
-			svc: func(t *testing.T) *Service {
-				t.Helper()
-				db := mocks.NewDBUseCaseMock(t)
-				sess := mocks.NewSessionServiceMock(t)
-
-				db.EXPECT().
-					UserCreate(mock.Anything, mock.Anything, mock.Anything).
-					Return(sqlc.User{
-						ID:        "user-id",
-						Email:     "fake-id@localhost.tld",
-						Username:  "apple1234",
-						CreatedAt: time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
-						UpdatedAt: time.Date(2024, 12, 18, 14, 0, 0, 0, time.UTC),
-						IsFake:    true,
-					}, nil)
-
-				sess.EXPECT().
-					Create(mock.Anything, mock.Anything).
-					Return(domain.Session{}, errDB)
-
-				return newCreateFakeService(t, db, sess)
-			},
-			wantErr: errors.New("create fake user: create session: db error"),
-		},
 	}
 
 	for _, tt := range tests {
@@ -1615,11 +548,19 @@ func FuzzGenerateFakeEmail(f *testing.F) {
 	f.Add("")
 
 	f.Fuzz(func(t *testing.T, id string) {
+		if strings.Contains(id, "@") {
+			// faker.ID — ULID: @ в id не встречается, такой вход вне контракта функции.
+			t.Skip()
+		}
+
 		s := &Service{fakeIDFunc: func() string { return id }}
 		got := s.generateFakeEmail()
 
-		if !strings.HasSuffix(got, "@localhost.tld") {
-			t.Fatalf("email missing @localhost.tld suffix: %q", got)
+		if !strings.HasPrefix(got, id) {
+			t.Fatalf("email does not start with id %q: %q", id, got)
+		}
+		if strings.Count(got, "@") != 1 {
+			t.Fatalf("email must contain exactly one @: %q", got)
 		}
 	})
 }

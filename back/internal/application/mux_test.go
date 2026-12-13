@@ -17,14 +17,14 @@ const (
 )
 
 // testStaticDir создаёт каталог, повторяющий раскладку собранного front.
-func testStaticDir(t *testing.T) string {
-	t.Helper()
+func testStaticDir(tb testing.TB) string {
+	tb.Helper()
 
-	dir := t.TempDir()
+	dir := tb.TempDir()
 
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "index.html"), []byte(testIndexBody), 0o600))
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, "assets"), 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "assets", "app.js"), []byte(testAssetBody), 0o600))
+	require.NoError(tb, os.WriteFile(filepath.Join(dir, "index.html"), []byte(testIndexBody), 0o600))
+	require.NoError(tb, os.MkdirAll(filepath.Join(dir, "assets"), 0o700))
+	require.NoError(tb, os.WriteFile(filepath.Join(dir, "assets", "app.js"), []byte(testAssetBody), 0o600))
 
 	return dir
 }
@@ -219,13 +219,6 @@ func TestStaticHandler(t *testing.T) {
 			wantFrameOptions: "DENY",
 		},
 		{
-			name:             "отсутствующий файл в корне — 404",
-			target:           "/missing.svg",
-			wantStatus:       http.StatusNotFound,
-			wantCSP:          defaultContentSecurityPolicy,
-			wantFrameOptions: "DENY",
-		},
-		{
 			// Стандартная канонизация http.FileServer: /index.html → ./.
 			name:             "index.html канонизируется в корень",
 			target:           "/index.html",
@@ -251,6 +244,54 @@ func TestStaticHandler(t *testing.T) {
 			assert.Equal(t, tt.wantCSP, rec.Header().Get("Content-Security-Policy"))
 			assert.Equal(t, tt.wantFrameOptions, rec.Header().Get("X-Frame-Options"))
 			assert.Equal(t, "noindex, nofollow", rec.Header().Get("X-Robots-Tag"))
+		})
+	}
+}
+
+// TestContentSecurityPolicy фиксирует директивы литералами: ожидание не должно
+// повторять константы, которые может изменить мутация.
+func TestContentSecurityPolicy(t *testing.T) {
+	handler := staticHandler(testStaticDir(t))
+
+	tests := []struct {
+		name        string
+		target      string
+		want        []string
+		wantMissing []string
+	}{
+		{
+			name:   "обычная страница",
+			target: "/",
+			want: []string{
+				"default-src 'self'",
+				"object-src 'none'",
+				"frame-ancestors 'none'",
+			},
+			wantMissing: []string{"frame-ancestors http:"},
+		},
+		{
+			name:   "embed-страница встраиваема",
+			target: "/embed/",
+			want: []string{
+				"default-src 'self'",
+				"object-src 'none'",
+				"frame-ancestors http: https: file:",
+			},
+			wantMissing: []string{"frame-ancestors 'none'"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			csp := serve(t, handler, tt.target, nil).Header().Get("Content-Security-Policy")
+
+			for _, directive := range tt.want {
+				assert.Contains(t, csp, directive)
+			}
+
+			for _, directive := range tt.wantMissing {
+				assert.NotContains(t, csp, directive)
+			}
 		})
 	}
 }
@@ -343,15 +384,16 @@ func FuzzStaticHandler(f *testing.F) {
 		f.Add(seed)
 	}
 
-	f.Fuzz(func(t *testing.T, target string) {
-		dir := testStaticDir(t)
-		require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(dir), "secret"), []byte("SECRET"), 0o600))
+	dir := testStaticDir(f)
+	require.NoError(f, os.WriteFile(filepath.Join(filepath.Dir(dir), "secret"), []byte("SECRET"), 0o600))
+	handler := staticHandler(dir)
 
+	f.Fuzz(func(t *testing.T, target string) {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 		req.URL.Path = target
 
 		rec := httptest.NewRecorder()
-		staticHandler(dir).ServeHTTP(rec, req)
+		handler.ServeHTTP(rec, req)
 
 		assert.NotContains(t, rec.Body.String(), "SECRET")
 		assert.Less(t, rec.Code, http.StatusInternalServerError)

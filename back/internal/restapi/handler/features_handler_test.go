@@ -87,6 +87,7 @@ func TestFeatures_Features(t *testing.T) {
 	}
 }
 
+// Регресс: фичи снимаются при сборке хендлера, изменения env после старта не влияют.
 func TestFeatures_Features_StableUntilRestart(t *testing.T) {
 	h := NewFeatures(true, "site-key", true, false, true)
 

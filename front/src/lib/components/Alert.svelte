@@ -13,10 +13,15 @@
 
     onMount(() => {
         // Слушаем кастомные события для показа алертов
-        window.addEventListener('show-alert', ((event: Event) => {
+        const handler = ((event: Event) => {
             const detail = (event as CustomEvent).detail;
             showAlert(detail);
-        }) as EventListener);
+        }) as EventListener;
+        window.addEventListener('show-alert', handler);
+
+        return () => {
+            window.removeEventListener('show-alert', handler);
+        };
     });
 
     export function showAlert(options: AlertOptions | string) {

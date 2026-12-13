@@ -204,16 +204,16 @@ export class WebSocketManager {
             this.attemptCount++;
 
             // Вычисляем задержку с экспоненциальным откатом
-            let delay = Math.min(
+            const baseDelay = Math.min(
                 this.initialDelay * Math.pow(this.backoffFactor, this.attemptCount - 1),
                 this.maxDelay,
             );
 
-            // Добавляем случайность от -20% до +20%
-            delay = Math.round(delay * (0.8 + Math.random() * 0.4));
+            // Добавляем случайность от -20% до +20%, не превышая maxDelay
+            const delay = Math.min(this.maxDelay, Math.round(baseDelay * (0.8 + Math.random() * 0.4)));
 
             logger.info(
-                `Reconnecting to diagram ${diagramID} with attempt ${this.attemptCount} in ${Math.round(delay / 1000)}s`,
+                `${this.logPrefix} Reconnecting to diagram ${diagramID} with attempt ${this.attemptCount} in ${Math.round(delay / 1000)}s`,
             );
             setTimeout(() => {
                 this.dial(diagramID);
@@ -223,7 +223,13 @@ export class WebSocketManager {
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private wsOnMessage = (ev: MessageEvent<any>, diagramID: string) => {
-        const msg = JSON.parse(ev.data) as Message;
+        let msg: Message;
+        try {
+            msg = JSON.parse(ev.data) as Message;
+        } catch (error) {
+            logger.error(`${this.logPrefix} Failed to parse message`, error);
+            return;
+        }
 
         if (msg.diagramId !== diagramID) {
             return;

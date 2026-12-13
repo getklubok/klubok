@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+
+vi.mock('./logger', () => ({
+    default: { log: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
+}));
+
 import { getCaptchaToken } from './SmartCaptcha';
 
 const smartCaptchaScriptURL = 'https://smartcaptcha.cloud.yandex.ru/captcha.js';
 
 const flushPromises = async () => {
-    await new Promise<void>((resolve) => {
-        setTimeout(resolve, 0);
-    });
+    await Promise.resolve();
 };
 
 describe('SmartCaptcha Service', () => {
@@ -86,10 +89,12 @@ describe('SmartCaptcha Service', () => {
 
     describe('renderSmartCaptcha', () => {
         let renderSmartCaptcha: typeof import('./SmartCaptcha').renderSmartCaptcha;
+        let logger: { error: ReturnType<typeof vi.fn> };
 
         beforeEach(async () => {
             vi.resetModules();
             ({ renderSmartCaptcha } = await import('./SmartCaptcha'));
+            logger = (await import('./logger')).default as unknown as { error: ReturnType<typeof vi.fn> };
 
             document.head
                 .querySelectorAll(`script[src="${smartCaptchaScriptURL}"]`)
@@ -135,6 +140,46 @@ describe('SmartCaptcha Service', () => {
             await flushPromises();
 
             expect(render).not.toHaveBeenCalled();
+        });
+
+        it('должен логировать ошибку отрисовки если render бросил исключение', async () => {
+            const render = vi.fn(() => {
+                throw new Error('render failed');
+            });
+            window.smartCaptcha = { render };
+
+            renderSmartCaptcha('test-captcha-container', { sitekey: 'site-key', hl: 'ru' });
+            await flushPromises();
+
+            expect(render).toHaveBeenCalledWith('test-captcha-container', { sitekey: 'site-key', hl: 'ru' });
+            expect(logger.error).toHaveBeenCalledWith('Ошибка отрисовки SmartCaptcha:', expect.any(Error));
+        });
+
+        it('должен удалить скрипт, залогировать ошибку и позволить повторить загрузку', async () => {
+            renderSmartCaptcha('test-captcha-container', { sitekey: 'site-key', hl: 'ru' });
+
+            const script = document.head.querySelector<HTMLScriptElement>(`script[src="${smartCaptchaScriptURL}"]`);
+            expect(script).not.toBeNull();
+
+            script!.dispatchEvent(new Event('error'));
+            await flushPromises();
+
+            expect(document.head.querySelector(`script[src="${smartCaptchaScriptURL}"]`)).toBeNull();
+            expect(logger.error).toHaveBeenCalledWith('Ошибка загрузки SmartCaptcha:', expect.any(Error));
+
+            // Promise загрузки сброшен — повторный вызов создаёт новый скрипт
+            renderSmartCaptcha('test-captcha-container', { sitekey: 'site-key', hl: 'ru' });
+            const retryScript = document.head.querySelector<HTMLScriptElement>(
+                `script[src="${smartCaptchaScriptURL}"]`,
+            );
+            expect(retryScript).not.toBeNull();
+
+            const render = vi.fn();
+            window.smartCaptcha = { render };
+            retryScript!.dispatchEvent(new Event('load'));
+            await flushPromises();
+
+            expect(render).toHaveBeenCalledWith('test-captcha-container', { sitekey: 'site-key', hl: 'ru' });
         });
     });
 });

@@ -6,15 +6,17 @@ describe('calculateOrderKey', () => {
         name: string;
         before: string | null;
         after: string | null;
+        expected?: string;
     }>([
-        { name: 'пустой список', before: null, after: null },
+        { name: 'пустой список', before: null, after: null, expected: 'a0' },
         { name: 'в начало списка', before: null, after: 'a0' },
         { name: 'в конец списка', before: 'a0', after: null },
         { name: 'между соседями', before: 'a0', after: 'a1' },
-    ])('$name: ключ строго между соседями', ({ before, after }) => {
+    ])('$name: ключ строго между соседями', ({ before, after, expected }) => {
         const key = calculateOrderKey(before, after);
 
         expect(typeof key).toBe('string');
+        if (expected !== undefined) expect(key).toBe(expected);
         if (before !== null) expect(key > before).toBe(true);
         if (after !== null) expect(key < after).toBe(true);
     });

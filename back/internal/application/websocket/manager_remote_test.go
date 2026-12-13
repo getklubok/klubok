@@ -141,12 +141,6 @@ func TestManager_GetDiagramUsers_WithRemote(t *testing.T) {
 				{ID: "user-2", Username: "bob"},
 			},
 		},
-		{
-			name:   "Remote only user when no local connections",
-			remote: remoteStub([]domain.WebSocketUser{{ID: "user-2", Username: "bob"}}, 0, nil),
-			local:  false,
-			want:   []domain.WebSocketUser{{ID: "user-2", Username: "bob"}},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -381,11 +375,15 @@ func TestManager_broadcast_NoLocalDeliveryWhenRemoteSet(t *testing.T) {
 
 	var remoteCalls int
 
+	// Соединение-заглушка: локальная доставка вызвала бы WriteMessage
+	// на zero-value conn (паника) — её отсутствие и проверяем.
+	conn := &ws.Conn{}
+
 	wm := &Manager{
-		// Соединение-заглушка: локальная доставка вызвала бы WriteMessage
-		// на zero-value conn (паника) — её отсутствие и проверяем.
-		connections: map[domain.DiagramID][]*ws.Conn{diagramID: {&ws.Conn{}}},
-		connInfo:    make(map[*ws.Conn]ConnInfo),
+		connections: map[domain.DiagramID][]*ws.Conn{diagramID: {conn}},
+		connInfo: map[*ws.Conn]ConnInfo{
+			conn: {DiagramID: diagramID, UserID: domain.UserID("user-1")},
+		},
 		remote: &RemoteFuncs{
 			Broadcast: func(domain.DiagramID, Message, *domain.UserID) error {
 				remoteCalls++

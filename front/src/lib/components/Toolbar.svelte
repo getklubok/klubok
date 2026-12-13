@@ -34,11 +34,7 @@
     }
     const { permission }: Props = $props();
 
-    // Реактивная переменная для текущего режима
-    let currentMode: string = $state('select');
-    drawingMode.subscribe((value) => {
-        currentMode = value;
-    });
+    const currentMode = $derived($drawingMode);
 
     // Функция для установки режима рисования
     function setDrawingMode(mode: DrawingMode) {

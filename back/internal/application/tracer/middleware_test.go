@@ -7,10 +7,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	semconv "go.opentelemetry.io/otel/semconv/v1.30.0"
 
 	"klubok/internal/domain"
 )
@@ -51,6 +54,69 @@ func TestCleanPath(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.want, cleanPath(tt.path))
+		})
+	}
+}
+
+func TestMiddleware_ExcludedPaths(t *testing.T) {
+	tests := []struct {
+		name      string
+		excluded  []string
+		path      string
+		wantSpans int
+	}{
+		{name: "excluded path is not traced", excluded: []string{"/health"}, path: "/health", wantSpans: 0},
+		{name: "other path is traced", excluded: []string{"/health"}, path: "/api/diagrams", wantSpans: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := setupTestProvider(t)
+
+			called := false
+			handler := Middleware("test/http", domain.IPMasker{}, tt.excluded...)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				called = true
+				w.WriteHeader(http.StatusOK)
+			}))
+
+			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, tt.path, nil)
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+
+			assert.True(t, called, "request must reach next")
+			assert.Len(t, recorder.Ended(), tt.wantSpans)
+		})
+	}
+}
+
+func TestMiddleware_Status(t *testing.T) {
+	tests := []struct {
+		name       string
+		status     int
+		wantStatus codes.Code
+	}{
+		{name: "2xx is not an error", status: http.StatusOK, wantStatus: codes.Unset},
+		{name: "4xx is not an error", status: http.StatusNotFound, wantStatus: codes.Unset},
+		{name: "5xx is an error", status: http.StatusInternalServerError, wantStatus: codes.Error},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := setupTestProvider(t)
+
+			handler := Middleware("test/http", domain.IPMasker{})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+			}))
+
+			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/any", nil)
+			handler.ServeHTTP(httptest.NewRecorder(), req)
+
+			spans := recorder.Ended()
+			require.Len(t, spans, 1)
+			assert.Equal(t, tt.wantStatus, spans[0].Status().Code)
+
+			status, ok := findAttr(spans[0].Attributes(), semconv.HTTPResponseStatusCodeKey)
+			require.True(t, ok)
+			assert.Equal(t, int64(tt.status), status.AsInt64())
 		})
 	}
 }
@@ -98,4 +164,22 @@ func TestMiddleware_ClientAddressMasking(t *testing.T) {
 			assert.Equal(t, tt.want, got.AsString())
 		})
 	}
+}
+
+// FuzzCleanPath проверяет, что после очистки в имени span'а не остаётся
+// ни одной 26-символьной ULID-серии, иначе число операций в трейсере растёт.
+func FuzzCleanPath(f *testing.F) {
+	for _, seed := range []string{
+		"/api/diagrams/01ARZ3NDEKTSV4RRFFQ69G5FAV",
+		"/api/users/01ARZ3NDEKTSV4RRFFQ69G5FAV/posts/01BX5ZZKBKACTAV9WEVGEMMVRZ",
+		"/embed/abc123",
+		"/assets/app.js",
+		"",
+	} {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, path string) {
+		assert.NotRegexp(t, ulidRegex, cleanPath(path))
+	})
 }

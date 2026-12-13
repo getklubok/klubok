@@ -87,6 +87,36 @@ func TestEmailDomainAllowed(t *testing.T) {
 			allowedSuffixes: []string{"other.com", "example.com"},
 			want:            true,
 		},
+		{
+			name:            "Domain with trailing dot does not match",
+			email:           "john@example.com.",
+			allowedSuffixes: []string{"example.com"},
+			want:            false,
+		},
+		{
+			name:            "Suffix with spaces is trimmed",
+			email:           "john@example.com",
+			allowedSuffixes: []string{" example.com "},
+			want:            true,
+		},
+		{
+			name:            "At sign in local part uses last at sign",
+			email:           "john@doe@example.com",
+			allowedSuffixes: []string{"example.com"},
+			want:            true,
+		},
+		{
+			name:            "Suffix with leading dot is not a domain",
+			email:           "john@example.com",
+			allowedSuffixes: []string{".example.com"},
+			want:            false,
+		},
+		{
+			name:            "Empty list item is skipped",
+			email:           "john@example.com",
+			allowedSuffixes: []string{"", "example.com"},
+			want:            true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

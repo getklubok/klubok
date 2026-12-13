@@ -11,637 +11,175 @@ import type { ShapeElement, ConnectionElement } from '../stores';
 import type { DiagramShape, DiagramConnection } from '../ApiSpec';
 import type { ShapeJson } from '../types';
 
-describe('mapShapeToApi', () => {
-    it('должен маппить square в S', () => {
-        const shape: ShapeElement = {
-            id: '01ABC',
-            type: 'square',
-            left: 10,
-            top: 20,
-            width: 100,
-            height: 100,
-            fill: '#FF0000',
-            stroke: '#000000',
-            strokeWidth: 1,
-            scaleX: 1,
-            scaleY: 1,
-            text: 'hello',
-            textAlign: 'center',
-            order: '',
-        };
+const baseShape: ShapeElement = {
+    id: '01ABC',
+    type: 'square',
+    left: 10,
+    top: 20,
+    width: 100,
+    height: 60,
+    fill: '#FF0000',
+    stroke: '#000000',
+    strokeWidth: 2,
+    scaleX: 1.5,
+    scaleY: 0.5,
+    text: 'hello',
+    textAlign: 'center',
+    order: 'a1',
+};
 
-        const result = mapShapeToApi(shape);
-        expect(result).toEqual({
+const baseApi: DiagramShape = {
+    id: '01ABC',
+    tp: 'S',
+    l: 10,
+    t: 20,
+    w: 100,
+    h: 60,
+    sx: 1.5,
+    sy: 0.5,
+    fc: '#FF0000',
+    sc: '#000000',
+    txt: 'hello',
+    ta: 'center',
+    o: 'a1',
+};
+
+describe('mapper', () => {
+    it.each<{ type: string; tp: 'S' | 'E' | 'D' | 'B' | 'T' | 'I' }>([
+        { type: 'square', tp: 'S' },
+        { type: 'ellipse', tp: 'E' },
+        { type: 'diamond', tp: 'D' },
+        { type: 'box', tp: 'B' },
+        { type: 'text', tp: 'T' },
+        { type: 'image', tp: 'I' },
+    ])('mapTypeToApi: $type → $tp и mapShapeToApi/FromApi используют маппинг', ({ type, tp }) => {
+        expect(mapTypeToApi(type)).toBe(tp);
+
+        const shape = { ...baseShape, type, textAlign: undefined } as ShapeElement;
+        const api = mapShapeToApi(shape);
+        expect(api).toMatchObject({
             id: '01ABC',
-            tp: 'S',
+            tp,
             l: 10,
             t: 20,
             w: 100,
-            h: 100,
-            sx: 1,
-            sy: 1,
+            h: 60,
+            sx: 1.5,
+            sy: 0.5,
             fc: '#FF0000',
             sc: '#000000',
-            txt: 'hello',
+            txt: type === 'image' ? 'i' : 'hello',
             ta: 'center',
-            o: '',
+            o: 'a1',
         });
-    });
+        if (type === 'image') expect(api.txt).toBe('i');
+        if (type !== 'image') expect(api).not.toHaveProperty('img');
 
-    it('должен маппить ellipse в E', () => {
-        const shape: ShapeElement = {
-            id: '02DEF',
-            type: 'ellipse',
-            left: 30,
-            top: 40,
-            width: 100,
-            height: 100,
-            fill: '#00FF00',
-            stroke: '#111111',
-            strokeWidth: 1,
-            scaleX: 2,
-            scaleY: 2,
-            rx: 50,
-            ry: 50,
-            text: 'world',
-            textAlign: 'center',
-            order: '',
-        };
-
-        const result = mapShapeToApi(shape);
-        expect(result).toEqual({
-            id: '02DEF',
-            tp: 'E',
-            l: 30,
-            t: 40,
-            w: 100,
-            h: 100,
-            sx: 2,
-            sy: 2,
-            fc: '#00FF00',
-            sc: '#111111',
-            txt: 'world',
-            ta: 'center',
-            o: '',
-        });
-    });
-
-    it('должен маппить diamond в D', () => {
-        const shape: ShapeElement = {
-            id: '03GHI',
-            type: 'diamond',
-            left: 50,
-            top: 60,
-            width: 100,
-            height: 100,
-            fill: '#0000FF',
-            stroke: '#222222',
-            strokeWidth: 1,
-            scaleX: 1.5,
-            scaleY: 1.5,
-            text: 'test',
-            textAlign: 'center',
-            order: '',
-        };
-
-        const result = mapShapeToApi(shape);
-        expect(result).toEqual({
-            id: '03GHI',
-            tp: 'D',
-            l: 50,
-            t: 60,
-            w: 100,
-            h: 100,
-            sx: 1.5,
-            sy: 1.5,
-            fc: '#0000FF',
-            sc: '#222222',
-            txt: 'test',
-            ta: 'center',
-            o: '',
-        });
-    });
-
-    it('должен маппить text в T', () => {
-        const shape: ShapeElement = {
-            id: '05TXT',
-            type: 'text',
-            left: 70,
-            top: 80,
-            width: 100,
-            height: 100,
-            fill: 'transparent',
-            stroke: 'transparent',
-            strokeWidth: 1,
-            scaleX: 1,
-            scaleY: 1,
-            text: 'Текст',
-            textAlign: 'center',
-            order: '',
-        };
-
-        const result = mapShapeToApi(shape);
-        expect(result).toEqual({
-            id: '05TXT',
-            tp: 'T',
-            l: 70,
-            t: 80,
-            w: 100,
-            h: 100,
-            sx: 1,
-            sy: 1,
-            fc: 'transparent',
-            sc: 'transparent',
-            txt: 'Текст',
-            ta: 'center',
-            o: '',
-        });
-    });
-    it('должен маппить image в I и отправлять только img', () => {
-        const shape: ShapeElement = {
-            id: '06IMG',
-            type: 'image',
+        const mapped = mapShapeFromApi({ ...api, ta: undefined });
+        expect(mapped).toMatchObject({
+            id: '01ABC',
+            type,
             left: 10,
             top: 20,
-            width: 320,
-            height: 180,
-            fill: '#ffffff',
-            stroke: '#c0392b',
+            width: 100,
+            height: 60,
+            fill: '#FF0000',
+            stroke: '#000000',
             strokeWidth: 1,
-            scaleX: 1,
-            scaleY: 1,
-            text: 'i',
-            order: '',
+            scaleX: 1.5,
+            scaleY: 0.5,
+            text: type === 'image' ? 'i' : 'hello',
+            textAlign: 'center',
+            order: 'a1',
+        });
+        if (type === 'ellipse') expect(mapped).toMatchObject({ rx: 50, ry: 30 });
+        if (type === 'image') expect(mapped).toMatchObject({ img: '' });
+        else expect(mapped).not.toHaveProperty('img');
+    });
+
+    it('mapShapeToApi: image отправляет только img без preview и подставляет текст', () => {
+        const shape: ShapeElement = {
+            ...baseShape,
+            type: 'image',
+            text: '',
             img: '01IMAGE',
             pv: 'data:image/jpeg;base64,AAAA',
         };
 
         const result = mapShapeToApi(shape);
-        expect(result).toEqual({
-            id: '06IMG',
-            tp: 'I',
-            l: 10,
-            t: 20,
-            w: 320,
-            h: 180,
-            sx: 1,
-            sy: 1,
-            fc: '#ffffff',
-            sc: '#c0392b',
-            txt: 'i',
-            ta: 'center',
-            o: '',
-            img: '01IMAGE',
-        });
+
+        expect(result).toMatchObject({ tp: 'I', txt: 'i', img: '01IMAGE' });
         expect(result.pv).toBeUndefined();
     });
 
-    it('должен подставлять непустой текст для image даже при пустом text', () => {
-        const shape: ShapeElement = {
-            id: '06IMG',
-            type: 'image',
-            left: 0,
-            top: 0,
-            width: 320,
-            height: 180,
-            fill: '#ffffff',
-            stroke: '#c0392b',
-            strokeWidth: 1,
-            scaleX: 1,
-            scaleY: 1,
-            text: '',
-            order: '',
-            img: '01IMAGE',
-        };
+    it('mapShapeToApi/FromApi/Json: textAlign right сохраняется, неизвестный тип бросает ошибку', () => {
+        const shape = { ...baseShape, textAlign: 'right' as const };
+        expect(mapShapeToApi(shape).ta).toBe('right');
+        expect(mapShapeFromApi({ ...baseApi, ta: 'right' }).textAlign).toBe('right');
+        expect(
+            mapShapeJsonToApi('new-id', { ...(baseShape as unknown as ShapeJson), id: 1, textAlign: 'right' }).ta,
+        ).toBe('right');
 
-        expect(mapShapeToApi(shape).txt).toBe('i');
-    });
-
-    it('должен выбрасывать ошибку для неизвестного типа', () => {
-        const shape = {
-            id: '04XYZ',
-            type: 'unknown',
-            left: 0,
-            top: 0,
-            width: 100,
-            height: 100,
-            fill: '#000000',
-            stroke: '#000000',
-            strokeWidth: 1,
-            scaleX: 1,
-            scaleY: 1,
-            text: '',
-        } as unknown as ShapeElement;
-
-        expect(() => mapShapeToApi(shape)).toThrow('Unknown shape type');
-    });
-});
-
-describe('mapShapeFromApi', () => {
-    it('должен маппить S в square', () => {
-        const shape: DiagramShape = {
-            id: '01ABC',
-            tp: 'S',
-            l: 10,
-            t: 20,
-            w: 100,
-            h: 100,
-            sx: 1,
-            sy: 1,
-            fc: '#FF0000',
-            sc: '#000000',
-            txt: 'hello',
-            ta: 'center',
-            o: '',
-        };
-
-        const result = mapShapeFromApi(shape);
-        expect(result).toEqual({
-            id: '01ABC',
-            type: 'square',
-            left: 10,
-            top: 20,
-            width: 100,
-            height: 100,
-            fill: '#FF0000',
-            stroke: '#000000',
-            strokeWidth: 1,
-            scaleX: 1,
-            scaleY: 1,
-            text: 'hello',
-            textAlign: 'center',
-            order: '',
-        });
-    });
-
-    it('должен маппить E в ellipse с radius', () => {
-        const shape: DiagramShape = {
-            id: '02DEF',
-            tp: 'E',
-            l: 30,
-            t: 40,
-            w: 100,
-            h: 100,
-            sx: 2,
-            sy: 2,
-            fc: '#00FF00',
-            sc: '#111111',
-            txt: 'world',
-            ta: 'center',
-            o: '',
-        };
-
-        const result = mapShapeFromApi(shape);
-        expect(result).toEqual({
-            id: '02DEF',
-            type: 'ellipse',
-            left: 30,
-            top: 40,
-            width: 100,
-            height: 100,
-            fill: '#00FF00',
-            stroke: '#111111',
-            strokeWidth: 1,
-            scaleX: 2,
-            scaleY: 2,
-            text: 'world',
-            rx: 50,
-            ry: 50,
-            textAlign: 'center',
-            order: '',
-        });
-    });
-
-    it('должен маппить D в diamond', () => {
-        const shape: DiagramShape = {
-            id: '03GHI',
-            tp: 'D',
-            l: 50,
-            t: 60,
-            w: 100,
-            h: 100,
-            sx: 1.5,
-            sy: 1.5,
-            fc: '#0000FF',
-            sc: '#222222',
-            txt: 'test',
-            ta: 'center',
-            o: '',
-        };
-
-        const result = mapShapeFromApi(shape);
-        expect(result).toEqual({
-            id: '03GHI',
-            type: 'diamond',
-            left: 50,
-            top: 60,
-            width: 100,
-            height: 100,
-            fill: '#0000FF',
-            stroke: '#222222',
-            strokeWidth: 1,
-            scaleX: 1.5,
-            scaleY: 1.5,
-            text: 'test',
-            textAlign: 'center',
-            order: '',
-        });
-    });
-
-    it('должен маппить T в text', () => {
-        const shape: DiagramShape = {
-            id: '05TXT',
-            tp: 'T',
-            l: 70,
-            t: 80,
-            w: 100,
-            h: 100,
-            sx: 1,
-            sy: 1,
-            fc: 'transparent',
-            sc: 'transparent',
-            txt: 'Текст',
-            ta: 'center',
-            o: '',
-        };
-
-        const result = mapShapeFromApi(shape);
-        expect(result).toEqual({
-            id: '05TXT',
-            type: 'text',
-            left: 70,
-            top: 80,
-            width: 100,
-            height: 100,
-            fill: 'transparent',
-            stroke: 'transparent',
-            strokeWidth: 1,
-            scaleX: 1,
-            scaleY: 1,
-            text: 'Текст',
-            textAlign: 'center',
-            order: '',
-        });
-    });
-    it('должен маппить I в image с img и pv', () => {
-        const shape: DiagramShape = {
-            id: '06IMG',
-            tp: 'I',
-            l: 10,
-            t: 20,
-            w: 320,
-            h: 180,
-            sx: 1,
-            sy: 1,
-            fc: '#ffffff',
-            sc: '#c0392b',
-            txt: 'i',
-            ta: 'center',
-            o: '',
-            img: '01IMAGE',
-            pv: 'data:image/jpeg;base64,AAAA',
-        };
-
-        expect(mapShapeFromApi(shape)).toEqual({
-            id: '06IMG',
-            type: 'image',
-            left: 10,
-            top: 20,
-            width: 320,
-            height: 180,
-            fill: '#ffffff',
-            stroke: '#c0392b',
-            strokeWidth: 1,
-            scaleX: 1,
-            scaleY: 1,
-            text: 'i',
-            textAlign: 'center',
-            order: '',
-            img: '01IMAGE',
-            pv: 'data:image/jpeg;base64,AAAA',
-        });
-    });
-
-    it('должен маппить I без pv в image с пустым img', () => {
-        const shape: DiagramShape = {
-            id: '06IMG',
-            tp: 'I',
-            l: 0,
-            t: 0,
-            w: 320,
-            h: 180,
-            sx: 1,
-            sy: 1,
-            fc: '#ffffff',
-            sc: '#c0392b',
-            txt: 'i',
-            o: '',
-        };
-
-        const result = mapShapeFromApi(shape);
-        expect(result).toMatchObject({ type: 'image', img: '' });
-        expect(result).not.toHaveProperty('pv');
-    });
-
-    it('должен выбрасывать ошибку для неизвестного tp', () => {
-        const shape = {
-            id: '04XYZ',
-            tp: 'X',
-            l: 0,
-            t: 0,
-            sx: 1,
-            sy: 1,
-            fc: '#000000',
-            sc: '#000000',
-            txt: '',
-        } as unknown as DiagramShape;
-
-        expect(() => mapShapeFromApi(shape)).toThrow('Unknown shape type');
-    });
-});
-
-describe('mapConnectionToApi', () => {
-    it('должен маппить fromShapeId/tid в fid/tid', () => {
-        const conn: ConnectionElement = {
-            fromShapeId: 'AAA',
-            toShapeId: 'BBB',
-        };
-
-        const result = mapConnectionToApi(conn);
-        expect(result).toEqual({ fid: 'AAA', tid: 'BBB' });
-    });
-});
-
-describe('mapConnectionFromApi', () => {
-    it('должен маппить fid/tid в fromShapeId/toShapeId', () => {
-        const conn: DiagramConnection = {
-            fid: 'CCC',
-            tid: 'DDD',
-        };
-
-        const result = mapConnectionFromApi(conn);
-        expect(result).toEqual({ fromShapeId: 'CCC', toShapeId: 'DDD' });
-    });
-});
-
-describe('mapTypeToApi', () => {
-    it('должен маппить square в S', () => {
-        expect(mapTypeToApi('square')).toBe('S');
-    });
-
-    it('должен маппить ellipse в E', () => {
-        expect(mapTypeToApi('ellipse')).toBe('E');
-    });
-
-    it('должен маппить diamond в D', () => {
-        expect(mapTypeToApi('diamond')).toBe('D');
-    });
-
-    it('должен маппить text в T', () => {
-        expect(mapTypeToApi('text')).toBe('T');
-    });
-
-    it('должен маппить image в I', () => {
-        expect(mapTypeToApi('image')).toBe('I');
-    });
-
-    it('должен выбрасывать ошибку для неизвестного типа', () => {
+        expect(() => mapShapeToApi({ ...baseShape, type: 'unknown' as ShapeElement['type'] })).toThrow(
+            'Unknown shape type',
+        );
         expect(() => mapTypeToApi('unknown')).toThrow('Unknown shape type');
+        expect(() => mapShapeFromApi({ ...baseApi, tp: 'X' as DiagramShape['tp'] })).toThrow('Unknown shape type');
+        expect(() =>
+            mapShapeJsonToApi('new-id', {
+                ...(baseShape as unknown as ShapeJson),
+                type: 'unknown' as ShapeJson['type'],
+            }),
+        ).toThrow('Unknown shape type');
     });
-});
 
-describe('mapShapeJsonToApi', () => {
-    it('должен маппить square ShapeJson в DiagramShape', () => {
+    it('mapShapeFromApi: image с pv сохраняет preview, из image без pv получается пустой img', () => {
+        const withPreview = mapShapeFromApi({ ...baseApi, tp: 'I', img: '01IMAGE', pv: 'pv-data' });
+        expect(withPreview).toMatchObject({ type: 'image', img: '01IMAGE', pv: 'pv-data' });
+
+        const withoutPreview = mapShapeFromApi({ ...baseApi, tp: 'I' });
+        expect(withoutPreview).toMatchObject({ type: 'image', img: '' });
+        expect(withoutPreview).not.toHaveProperty('pv');
+    });
+
+    it('mapShapeJsonToApi: переносит поля и подставляет scale=1, textAlign=center', () => {
         const shapeJson: ShapeJson = {
             id: 1,
-            type: 'square',
-            left: 10,
-            top: 20,
-            width: 100,
-            height: 100,
-            fill: '#FF0000',
-            stroke: '#000000',
-            text: 'hello',
-            textAlign: 'center',
-            order: '',
-        };
-
-        const result = mapShapeJsonToApi('newId123', shapeJson);
-        expect(result).toEqual({
-            id: 'newId123',
-            tp: 'S',
-            l: 10,
-            t: 20,
-            w: 100,
-            h: 100,
-            sx: 1,
-            sy: 1,
-            fc: '#FF0000',
-            sc: '#000000',
-            txt: 'hello',
-            ta: 'center',
-            o: '',
-        });
-    });
-
-    it('должен маппить ellipse ShapeJson в DiagramShape', () => {
-        const shapeJson: ShapeJson = {
-            id: 2,
             type: 'ellipse',
             left: 30,
             top: 40,
             width: 100,
-            height: 100,
+            height: 80,
             fill: '#00FF00',
             stroke: '#111111',
             text: 'world',
-            textAlign: 'center',
-            order: '',
+            order: 'o1',
             rx: 50,
-            ry: 50,
+            ry: 40,
         };
 
-        const result = mapShapeJsonToApi('newId456', shapeJson);
-        expect(result).toEqual({
+        expect(mapShapeJsonToApi('newId456', shapeJson)).toEqual({
             id: 'newId456',
             tp: 'E',
             l: 30,
             t: 40,
             w: 100,
-            h: 100,
+            h: 80,
             sx: 1,
             sy: 1,
             fc: '#00FF00',
             sc: '#111111',
             txt: 'world',
             ta: 'center',
-            o: '',
+            o: 'o1',
         });
     });
 
-    it('должен маппить diamond ShapeJson в DiagramShape', () => {
-        const shapeJson: ShapeJson = {
-            id: 3,
-            type: 'diamond',
-            left: 50,
-            top: 60,
-            width: 100,
-            height: 100,
-            fill: '#0000FF',
-            stroke: '#222222',
-            text: 'test',
-            textAlign: 'center',
-            order: '',
-        };
+    it('маппит связи в обе стороны', () => {
+        const conn: ConnectionElement = { fromShapeId: 'AAA', toShapeId: 'BBB' };
+        const api: DiagramConnection = { fid: 'AAA', tid: 'BBB' };
 
-        const result = mapShapeJsonToApi('newId789', shapeJson);
-        expect(result).toEqual({
-            id: 'newId789',
-            tp: 'D',
-            l: 50,
-            t: 60,
-            w: 100,
-            h: 100,
-            sx: 1,
-            sy: 1,
-            fc: '#0000FF',
-            sc: '#222222',
-            txt: 'test',
-            ta: 'center',
-            o: '',
-        });
-    });
-
-    it('должен маппить text ShapeJson в DiagramShape', () => {
-        const shapeJson: ShapeJson = {
-            id: 4,
-            type: 'text',
-            left: 70,
-            top: 80,
-            width: 100,
-            height: 100,
-            fill: 'transparent',
-            stroke: 'transparent',
-            text: 'Текст',
-            textAlign: 'center',
-            order: '',
-        };
-
-        const result = mapShapeJsonToApi('newId012', shapeJson);
-        expect(result).toEqual({
-            id: 'newId012',
-            tp: 'T',
-            l: 70,
-            t: 80,
-            w: 100,
-            h: 100,
-            sx: 1,
-            sy: 1,
-            fc: 'transparent',
-            sc: 'transparent',
-            txt: 'Текст',
-            ta: 'center',
-            o: '',
-        });
+        expect(mapConnectionToApi(conn)).toEqual(api);
+        expect(mapConnectionFromApi(api)).toEqual(conn);
     });
 });

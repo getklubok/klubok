@@ -62,6 +62,20 @@ function makeFabricObject(overrides: Partial<FabricObject> = {}): FabricObject {
     } as unknown as FabricObject;
 }
 
+function mockDownload() {
+    const link = {
+        download: '',
+        href: '',
+        click: vi.fn(),
+    } as unknown as HTMLAnchorElement;
+    const originalCreateElement = document.createElement.bind(document);
+    const spy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
+        if (tagName === 'a') return link;
+        return originalCreateElement(tagName);
+    });
+    return { link, spy };
+}
+
 describe('ExporterManager', () => {
     let manager: ExporterManager;
     let canvas: ReturnType<typeof makeCanvas>;
@@ -70,6 +84,7 @@ describe('ExporterManager', () => {
         vi.useFakeTimers();
         vi.setSystemTime(new Date(2026, 4, 8, 14, 30));
         vi.clearAllMocks();
+        mockCanvasManagerRecolorAll.mockReset();
         mockCanvasManagerIsDarkTheme.mockReturnValue(false);
         canvas = makeCanvas();
         manager = new ExporterManager();
@@ -101,25 +116,7 @@ describe('ExporterManager', () => {
             const obj2 = makeFabricObject({ excludeFromExport: false, visible: true });
             canvas.getObjects = vi.fn().mockReturnValue([obj1, obj2]);
 
-            const mockLink = {
-                download: '',
-                href: '',
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                click: vi.fn().mockImplementation(function (this: any) {
-                    // Предотвращаем навигацию
-                    if (this.href && !this.href.startsWith('data:')) {
-                        // eslint-disable-next-line no-useless-return
-                        return;
-                    }
-                }),
-            } as unknown as HTMLAnchorElement;
-
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') {
-                    return mockLink;
-                }
-                return document.createElement(tagName);
-            });
+            const { link: mockLink, spy: clickSpy } = mockDownload();
 
             manager.toPNG();
 
@@ -144,12 +141,24 @@ describe('ExporterManager', () => {
 
         it('восстанавливает видимость после экспорта', () => {
             manager.setCanvas(canvas);
-            const obj = makeFabricObject({ excludeFromExport: true, visible: true });
-            canvas.getObjects = vi.fn().mockReturnValue([obj]);
+            const hidden = makeFabricObject({ excludeFromExport: true, visible: true });
+            const visible = makeFabricObject({ visible: true });
+            canvas.getObjects = vi.fn().mockReturnValue([hidden, visible]);
+            let hiddenVisibleAtExport: boolean | undefined;
+            canvas.toDataURL = vi.fn().mockImplementation(() => {
+                hiddenVisibleAtExport = hidden.visible;
+                return 'data:image/png;base64,fake';
+            });
+
+            const { link: mockLink, spy: clickSpy } = mockDownload();
 
             manager.toPNG();
 
-            expect(obj.visible).toBe(true);
+            expect(hiddenVisibleAtExport).toBe(false);
+            expect(hidden.visible).toBe(true);
+            expect(mockLink.click).toHaveBeenCalled();
+
+            clickSpy.mockRestore();
         });
 
         it('вычисляет bounding box видимых объектов', () => {
@@ -169,25 +178,7 @@ describe('ExporterManager', () => {
                 return 'data:image/png;base64,fake';
             });
 
-            const mockLink = {
-                download: '',
-                href: '',
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                click: vi.fn().mockImplementation(function (this: any) {
-                    // Предотвращаем навигацию
-                    if (this.href && !this.href.startsWith('data:')) {
-                        // eslint-disable-next-line no-useless-return
-                        return;
-                    }
-                }),
-            } as unknown as HTMLAnchorElement;
-
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') {
-                    return mockLink;
-                }
-                return document.createElement(tagName);
-            });
+            const { link: mockLink, spy: clickSpy } = mockDownload();
 
             manager.toPNG();
 
@@ -217,25 +208,7 @@ describe('ExporterManager', () => {
             const originalHeight = canvas.height;
             const originalViewportTransform = [...canvas.viewportTransform];
 
-            const mockLink = {
-                download: '',
-                href: '',
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                click: vi.fn().mockImplementation(function (this: any) {
-                    // Предотвращаем навигацию
-                    if (this.href && !this.href.startsWith('data:')) {
-                        // eslint-disable-next-line no-useless-return
-                        return;
-                    }
-                }),
-            } as unknown as HTMLAnchorElement;
-
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') {
-                    return mockLink;
-                }
-                return document.createElement(tagName);
-            });
+            const { link: mockLink, spy: clickSpy } = mockDownload();
 
             manager.toPNG();
 
@@ -282,17 +255,10 @@ describe('ExporterManager', () => {
             const obj = makeFabricObject({ visible: true });
             canvas.getObjects = vi.fn().mockReturnValue([obj]);
 
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation(() => {
-                return {
-                    download: '',
-                    href: '',
-                    click: vi.fn(),
-                } as unknown as HTMLAnchorElement;
-            });
+            const { link, spy: clickSpy } = mockDownload();
 
             manager.toPNG();
 
-            const link = (document.createElement as ReturnType<typeof vi.fn>).mock.results[0].value;
             expect(link.download).toBe('klubok_2026-05-08-1430.png');
             expect(link.href).toBe('data:image/png;base64,fake');
             expect(link.click).toHaveBeenCalled();
@@ -300,38 +266,36 @@ describe('ExporterManager', () => {
             clickSpy.mockRestore();
         });
 
-        it('вызывает requestRenderAll трижды', () => {
+        it('на время экспорта включает светлую тему и белый фон, затем восстанавливает цвета', () => {
             manager.setCanvas(canvas);
-            const obj = makeFabricObject({ visible: true });
+            const obj = makeFabricObject({ visible: true }) as unknown as { fill: string };
+            obj.fill = '#dark-fill';
             canvas.getObjects = vi.fn().mockReturnValue([obj]);
+            mockCanvasManagerIsDarkTheme.mockReturnValue(true);
 
-            const mockLink = {
-                download: '',
-                href: '',
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                click: vi.fn().mockImplementation(function (this: any) {
-                    // Предотвращаем навигацию
-                    if (this.href && !this.href.startsWith('data:')) {
-                        // eslint-disable-next-line no-useless-return
-                        return;
-                    }
-                }),
-            } as unknown as HTMLAnchorElement;
-
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') {
-                    return mockLink;
-                }
-                return document.createElement(tagName);
+            mockCanvasManagerRecolorAll.mockImplementation((isDark: boolean) => {
+                obj.fill = isDark ? '#dark-fill' : '#light-fill';
             });
+
+            let stateAtExport: { backgroundColor: string; fill: string } | undefined;
+            canvas.toDataURL = vi.fn().mockImplementation(() => {
+                stateAtExport = {
+                    backgroundColor: String(canvas.backgroundColor),
+                    fill: obj.fill,
+                };
+                return 'data:image/png;base64,fake';
+            });
+
+            const { spy: clickSpy } = mockDownload();
 
             manager.toPNG();
 
-            expect(canvas.requestRenderAll).toHaveBeenCalledTimes(3);
-
-            expect(mockLink.download).toBe('klubok_2026-05-08-1430.png');
-            expect(mockLink.href).toBe('data:image/png;base64,fake');
-            expect(mockLink.click).toHaveBeenCalled();
+            expect(stateAtExport).toEqual({
+                backgroundColor: '#ffffff',
+                fill: '#light-fill',
+            });
+            expect(canvas.backgroundColor).toBe('#f8f9fa');
+            expect(obj.fill).toBe('#dark-fill');
 
             clickSpy.mockRestore();
         });
@@ -341,25 +305,7 @@ describe('ExporterManager', () => {
             const obj = makeFabricObject({ visible: true });
             canvas.getObjects = vi.fn().mockReturnValue([obj]);
 
-            const mockLink = {
-                download: '',
-                href: '',
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                click: vi.fn().mockImplementation(function (this: any) {
-                    // Предотвращаем навигацию
-                    if (this.href && !this.href.startsWith('data:')) {
-                        // eslint-disable-next-line no-useless-return
-                        return;
-                    }
-                }),
-            } as unknown as HTMLAnchorElement;
-
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') {
-                    return mockLink;
-                }
-                return document.createElement(tagName);
-            });
+            const { link: mockLink, spy: clickSpy } = mockDownload();
 
             manager.toPNG();
 
@@ -389,25 +335,7 @@ describe('ExporterManager', () => {
                 return 'data:image/png;base64,fake';
             });
 
-            const mockLink = {
-                download: '',
-                href: '',
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                click: vi.fn().mockImplementation(function (this: any) {
-                    // Предотвращаем навигацию
-                    if (this.href && !this.href.startsWith('data:')) {
-                        // eslint-disable-next-line no-useless-return
-                        return;
-                    }
-                }),
-            } as unknown as HTMLAnchorElement;
-
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') {
-                    return mockLink;
-                }
-                return document.createElement(tagName);
-            });
+            const { spy: clickSpy } = mockDownload();
 
             manager.toPNG();
 
@@ -428,25 +356,7 @@ describe('ExporterManager', () => {
             canvas.getObjects = vi.fn().mockReturnValue([obj]);
             mockCanvasManagerIsDarkTheme.mockReturnValue(true);
 
-            const mockLink = {
-                download: '',
-                href: '',
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                click: vi.fn().mockImplementation(function (this: any) {
-                    // Предотвращаем навигацию
-                    if (this.href && !this.href.startsWith('data:')) {
-                        // eslint-disable-next-line no-useless-return
-                        return;
-                    }
-                }),
-            } as unknown as HTMLAnchorElement;
-
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') {
-                    return mockLink;
-                }
-                return document.createElement(tagName);
-            });
+            const { spy: clickSpy } = mockDownload();
 
             manager.toPNG();
 
@@ -471,37 +381,33 @@ describe('ExporterManager', () => {
             expect(mockCanvasManagerRecolorAll).toHaveBeenNthCalledWith(2, true);
         });
 
-        it('не трогает тему при светлой исходной теме', () => {
+        it('не переключает светлую исходную тему в тёмную', () => {
             manager.setCanvas(canvas);
-            const obj = makeFabricObject({ visible: true });
+            const obj = makeFabricObject({ visible: true }) as unknown as { fill: string };
+            obj.fill = '#light-fill';
             canvas.getObjects = vi.fn().mockReturnValue([obj]);
             mockCanvasManagerIsDarkTheme.mockReturnValue(false);
-
-            const mockLink = {
-                download: '',
-                href: '',
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                click: vi.fn().mockImplementation(function (this: any) {
-                    // Предотвращаем навигацию
-                    if (this.href && !this.href.startsWith('data:')) {
-                        // eslint-disable-next-line no-useless-return
-                        return;
-                    }
-                }),
-            } as unknown as HTMLAnchorElement;
-
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') {
-                    return mockLink;
-                }
-                return document.createElement(tagName);
+            mockCanvasManagerRecolorAll.mockImplementation((isDark: boolean) => {
+                obj.fill = isDark ? '#dark-fill' : '#light-fill';
             });
+
+            let stateAtExport: { backgroundColor: string; fill: string } | undefined;
+            canvas.toDataURL = vi.fn().mockImplementation(() => {
+                stateAtExport = { backgroundColor: String(canvas.backgroundColor), fill: obj.fill };
+                return 'data:image/png;base64,fake';
+            });
+
+            const { spy: clickSpy } = mockDownload();
 
             manager.toPNG();
 
-            expect(mockCanvasManagerRecolorAll).toHaveBeenNthCalledWith(1, false);
-            expect(mockCanvasManagerRecolorAll).toHaveBeenNthCalledWith(2, false);
+            expect(stateAtExport).toEqual({
+                backgroundColor: '#ffffff',
+                fill: '#light-fill',
+            });
+            expect(mockCanvasManagerRecolorAll).not.toHaveBeenCalledWith(true);
             expect(canvas.backgroundColor).toBe('#f8f9fa');
+            expect(obj.fill).toBe('#light-fill');
 
             clickSpy.mockRestore();
         });
@@ -560,15 +466,7 @@ describe('ExporterManager', () => {
         // jsdom Blob не реализует text(), а FileReader не работает под fake timers,
         // поэтому содержимое берём из аргумента конструктора Blob.
         function toFileJson(): Record<string, unknown> {
-            const mockLink = {
-                download: '',
-                href: '',
-                click: vi.fn(),
-            } as unknown as HTMLAnchorElement;
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') return mockLink;
-                return document.createElement(tagName);
-            });
+            const { spy: clickSpy } = mockDownload();
             const blobSpy = vi.spyOn(window, 'Blob');
             const createObjectURLSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
 
@@ -594,6 +492,7 @@ describe('ExporterManager', () => {
                 fill: '#fff',
                 stroke: '#000',
                 text: 'Hello',
+                textAlign: 'right',
                 order: '1',
             });
             const shape2 = makeShape({
@@ -612,15 +511,7 @@ describe('ExporterManager', () => {
             });
             setStores([shape1, shape2], [], 'Test Diagram');
 
-            const mockLink = {
-                download: '',
-                href: '',
-                click: vi.fn(),
-            } as unknown as HTMLAnchorElement;
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') return mockLink;
-                return document.createElement(tagName);
-            });
+            const { link: mockLink, spy: clickSpy } = mockDownload();
             const createObjectURLSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
             const blobSpy = vi.spyOn(window, 'Blob');
             const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
@@ -650,6 +541,7 @@ describe('ExporterManager', () => {
                         fill: '#fff',
                         stroke: '#000',
                         text: 'Hello',
+                        textAlign: 'right',
                         order: '1',
                     },
                     {
@@ -713,15 +605,7 @@ describe('ExporterManager', () => {
         });
 
         it('использует текущее время в имени файла', () => {
-            const mockLink = {
-                download: '',
-                href: '',
-                click: vi.fn(),
-            } as unknown as HTMLAnchorElement;
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') return mockLink;
-                return document.createElement(tagName);
-            });
+            const { link: mockLink, spy: clickSpy } = mockDownload();
 
             manager.toFile();
 
@@ -731,15 +615,7 @@ describe('ExporterManager', () => {
         });
 
         it('создаёт Blob с правильным типом', () => {
-            const mockLink = {
-                download: '',
-                href: '',
-                click: vi.fn(),
-            } as unknown as HTMLAnchorElement;
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') return mockLink;
-                return document.createElement(tagName);
-            });
+            const { spy: clickSpy } = mockDownload();
 
             const createObjectURLSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
 
@@ -754,15 +630,7 @@ describe('ExporterManager', () => {
         });
 
         it('вызывает revokeObjectURL после скачивания', () => {
-            const mockLink = {
-                download: '',
-                href: '',
-                click: vi.fn(),
-            } as unknown as HTMLAnchorElement;
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') return mockLink;
-                return document.createElement(tagName);
-            });
+            const { link: mockLink, spy: clickSpy } = mockDownload();
             const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
 
             manager.toFile();
@@ -776,15 +644,7 @@ describe('ExporterManager', () => {
         it('работает с пустым списком фигур', () => {
             setStores([]);
 
-            const mockLink = {
-                download: '',
-                href: '',
-                click: vi.fn(),
-            } as unknown as HTMLAnchorElement;
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') return mockLink;
-                return document.createElement(tagName);
-            });
+            const { link: mockLink, spy: clickSpy } = mockDownload();
 
             manager.toFile();
 
@@ -797,15 +657,7 @@ describe('ExporterManager', () => {
         it('работает с пустым заголовком', () => {
             setStores([], [], '');
 
-            const mockLink = {
-                download: '',
-                href: '',
-                click: vi.fn(),
-            } as unknown as HTMLAnchorElement;
-            const clickSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName) => {
-                if (tagName === 'a') return mockLink;
-                return document.createElement(tagName);
-            });
+            const { link: mockLink, spy: clickSpy } = mockDownload();
 
             manager.toFile();
 

@@ -37,7 +37,7 @@
     const { token, embedTheme: initialEmbedTheme = 'system' }: Props = $props();
 
     let canvasElement: HTMLCanvasElement;
-    let canvas: FabricCanvas;
+    let canvas: FabricCanvas | undefined;
 
     // Текущий URL embed-страницы: та же диаграмма и тема, но без iframe.
     const fullscreenUrl = window.location.href;
@@ -96,80 +96,94 @@
     }
 
     onMount(() => {
+        let destroyed = false;
+
+        function initCanvas() {
+            FabricObject.prototype.lockRotation = true;
+            FabricObject.prototype.originX = 'center';
+            FabricObject.prototype.originY = 'center';
+
+            FabricActiveSelection.prototype.set({
+                hasControls: false,
+                hasBorders: false,
+            });
+
+            canvas = new FabricCanvas(canvasElement, {
+                width: window.innerWidth,
+                height: window.innerHeight,
+                selection: false,
+                stateful: true,
+            });
+
+            canvas.on('mouse:wheel', canvasManager.onMouseWheel);
+            canvas.on('mouse:down', canvasManager.onMouseDown);
+            canvas.on('mouse:move', canvasManager.onMouseMove);
+            canvas.on('mouse:up', canvasManager.onMouseUp);
+
+            canvasManager.init(canvas);
+
+            coordinatesManager.setCanvas(canvas);
+            viewportManager.setCanvas(canvas);
+            commentBadgeManager.setCanvas(canvas);
+            exporterManager.setCanvas(canvas);
+
+            coordinatesManager.update();
+
+            canvasManager.setDiagramInfo(diagramInfo as DiagramInfo);
+            // Embed только для просмотра — ЛКМ сразу двигает канвас.
+            canvasManager.setCurrentDrawingMode('pan');
+
+            // Канвас готов — $effect темы перекрасит его под embedTheme
+            canvasReady = true;
+
+            viewportManager.fitView({
+                padding: {
+                    left: 50,
+                    right: 50,
+                    top: 50,
+                    bottom: 50,
+                },
+                maxZoom: 5,
+                minZoom: 0.1,
+            });
+        }
+
         async function loadEmbedData() {
             try {
                 const response: EmbedDataResponse = await api.diagramService.embedData(token, {
                     withCredentials: false,
                 });
+                if (destroyed) return;
+
                 diagramInfo = response.diagramInfo;
                 diagramTitle.set(response.diagramInfo.title);
+                initCanvas();
             } catch (err) {
+                if (destroyed) return;
                 error = (err as RespDataMsg)?.response?.data?.message || 'Ошибка загрузки диаграммы';
             } finally {
-                loading = false;
-
-                FabricObject.prototype.lockRotation = true;
-                FabricObject.prototype.originX = 'center';
-                FabricObject.prototype.originY = 'center';
-
-                FabricActiveSelection.prototype.set({
-                    hasControls: false,
-                    hasBorders: false,
-                });
-
-                canvas = new FabricCanvas(canvasElement, {
-                    width: window.innerWidth,
-                    height: window.innerHeight,
-                    selection: false,
-                    stateful: true,
-                });
-
-                canvas.on('mouse:wheel', canvasManager.onMouseWheel);
-                canvas.on('mouse:down', canvasManager.onMouseDown);
-                canvas.on('mouse:move', canvasManager.onMouseMove);
-                canvas.on('mouse:up', canvasManager.onMouseUp);
-
-                canvasManager.init(canvas);
-
-                coordinatesManager.setCanvas(canvas);
-                viewportManager.setCanvas(canvas);
-                commentBadgeManager.setCanvas(canvas);
-                exporterManager.setCanvas(canvas);
-
-                coordinatesManager.update();
-
-                canvasManager.setDiagramInfo(diagramInfo as DiagramInfo);
-                // Embed только для просмотра — ЛКМ сразу двигает канвас.
-                canvasManager.setCurrentDrawingMode('pan');
-
-                // Канвас готов — $effect темы перекрасит его под embedTheme
-                canvasReady = true;
-
-                viewportManager.fitView({
-                    padding: {
-                        left: 50,
-                        right: 50,
-                        top: 50,
-                        bottom: 50,
-                    },
-                    maxZoom: 5,
-                    minZoom: 0.1,
-                });
+                if (!destroyed) {
+                    loading = false;
+                }
             }
         }
 
         void loadEmbedData();
 
         const handleResize = () => {
+            if (!canvas) return;
             canvas.setDimensions({ width: window.innerWidth, height: window.innerHeight });
             canvas.requestRenderAll();
         };
         window.addEventListener('resize', handleResize);
 
         return () => {
+            destroyed = true;
             window.removeEventListener('resize', handleResize);
-            canvas.dispose();
-            canvasManager.reset();
+            if (canvas) {
+                canvas.dispose();
+                canvasManager.reset();
+            }
             // Сброс флага: при повторном монтировании (переход обратно на embed) $effect
             // должен ждать новый canvas, а не красить ссылку на старый.
             canvasReady = false;

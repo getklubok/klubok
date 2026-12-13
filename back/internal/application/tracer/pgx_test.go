@@ -60,6 +60,61 @@ func TestPGXTraceQuery(t *testing.T) {
 	assert.Equal(t, "postgresql", system.AsString())
 }
 
+func TestOgenMiddleware_Error(t *testing.T) {
+	recorder := setupTestProvider(t)
+
+	ctx, parent := otel.Tracer("test").Start(context.Background(), "request")
+	defer parent.End()
+
+	handlerErr := errors.New("handler failed")
+	_, err := OgenMiddleware()(middleware.Request{
+		Context:       ctx,
+		OperationName: "DiagramCreate",
+	}, func(middleware.Request) (middleware.Response, error) {
+		return middleware.Response{}, handlerErr
+	})
+	require.ErrorIs(t, err, handlerErr)
+
+	spans := recorder.Ended()
+	require.Len(t, spans, 1)
+	assert.Equal(t, codes.Error, spans[0].Status().Code)
+
+	events := spans[0].Events()
+	require.Len(t, events, 1)
+	assert.Equal(t, "exception", events[0].Name)
+}
+
+// FuzzQueryName проверяет, что SQL-текст запроса не попадает в атрибуты span'а
+// (в них бывают персональные данные), а имя span'а остаётся одним токеном.
+func FuzzQueryName(f *testing.F) {
+	for _, seed := range []string{
+		"SELECT * FROM users",
+		"  insert into users values ($1)",
+		"-- name: AuthCodeCancelOld :exec\nDELETE FROM auth_codes",
+		"select 'secret' from users where email = $1",
+		"",
+		" \n\t ",
+	} {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, sql string) {
+		recorder := setupTestProvider(t)
+		pgxTracer := NewPGX()
+
+		ctx := pgxTracer.TraceQueryStart(context.Background(), nil, pgx.TraceQueryStartData{SQL: sql})
+		pgxTracer.TraceQueryEnd(ctx, nil, pgx.TraceQueryEndData{})
+
+		spans := recorder.Ended()
+		require.Len(t, spans, 1)
+
+		assert.NotContains(t, spans[0].Name(), " ")
+		for _, attr := range spans[0].Attributes() {
+			assert.Equal(t, semconv.DBSystemNameKey, attr.Key)
+		}
+	})
+}
+
 func TestOgenMiddleware(t *testing.T) {
 	tests := []struct {
 		name       string

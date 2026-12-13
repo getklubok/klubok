@@ -57,7 +57,11 @@ export const renderSmartCaptcha = (containerId: string, config: SmartCaptchaConf
                 return;
             }
 
-            window.smartCaptcha?.render(containerId, config);
+            try {
+                window.smartCaptcha?.render(containerId, config);
+            } catch (err) {
+                logger.error('Ошибка отрисовки SmartCaptcha:', err);
+            }
         })
         .catch((err) => logger.error('Ошибка загрузки SmartCaptcha:', err));
 };
@@ -71,11 +75,10 @@ export const getCaptchaToken = (captchaContainerId: string): string => {
         return '';
     }
 
-    const input = container.querySelector('input[name="smart-token"]');
+    const input = container.querySelector<HTMLInputElement>('input[name="smart-token"]');
     if (!input) {
         return '';
     }
 
-    //@ts-expect-error TODO: fix
     return input.value;
 };

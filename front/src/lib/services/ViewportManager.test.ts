@@ -14,7 +14,7 @@ function makeCanvas(
         width?: number;
         height?: number;
         objects?: FabricObject[];
-        vpt?: number[];
+        vpt?: number[] | null;
     } = {},
 ) {
     return {
@@ -23,7 +23,7 @@ function makeCanvas(
         getObjects: vi.fn().mockReturnValue(opts.objects ?? []),
         setViewportTransform: vi.fn(),
         requestRenderAll: vi.fn(),
-        viewportTransform: opts.vpt ?? [1, 0, 0, 1, 0, 0],
+        viewportTransform: opts.vpt === undefined ? [1, 0, 0, 1, 0, 0] : opts.vpt,
     } as unknown as import('fabric/es').Canvas;
 }
 
@@ -71,6 +71,22 @@ describe('ViewportManager', () => {
             manager.fitView({ padding: defaultPadding, maxZoom: 5, minZoom: 0.1 });
 
             expect(canvas.setViewportTransform).toHaveBeenCalledWith([1, 0, 0, 1, 0, 0]);
+        });
+
+        it('считает объект с visible: undefined видимым', () => {
+            const obj = {
+                visible: undefined,
+                getBoundingRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
+            } as unknown as FabricObject;
+            const deps = makeDeps();
+            const manager = new ViewportManager(deps);
+            const canvas = makeCanvas({ width: 200, height: 200, objects: [obj] });
+            manager.setCanvas(canvas);
+
+            manager.fitView({ padding: defaultPadding, maxZoom: 5, minZoom: 0.1 });
+
+            expect(canvas.setViewportTransform).toHaveBeenCalledWith([2, 0, 0, 2, 0, 0]);
+            expect(deps.updateCoordinates).toHaveBeenCalled();
         });
 
         it('устанавливает viewportTransform с вычисленным scale', () => {
@@ -250,6 +266,31 @@ describe('ViewportManager', () => {
 
             manager.ensurePointVisible(100, 100);
 
+            expect(deps.updateCoordinates).not.toHaveBeenCalled();
+        });
+
+        it('ничего не делает если viewportTransform отсутствует', () => {
+            const deps = makeDeps();
+            const manager = new ViewportManager(deps);
+            const canvas = makeCanvas({ vpt: null });
+            manager.setCanvas(canvas);
+
+            manager.ensurePointVisible(-100, 300);
+
+            expect(canvas.setViewportTransform).not.toHaveBeenCalled();
+            expect(canvas.requestRenderAll).not.toHaveBeenCalled();
+            expect(deps.updateCoordinates).not.toHaveBeenCalled();
+        });
+
+        it('не обновляет координаты если точка уже видна', () => {
+            const deps = makeDeps();
+            const manager = new ViewportManager(deps);
+            const canvas = makeCanvas({ width: 800, height: 600, vpt: [1, 0, 0, 1, 0, 0] });
+            manager.setCanvas(canvas);
+
+            manager.ensurePointVisible(400, 300);
+
+            expect(canvas.setViewportTransform).not.toHaveBeenCalled();
             expect(deps.updateCoordinates).not.toHaveBeenCalled();
         });
 

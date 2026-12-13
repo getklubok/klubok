@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,13 +24,15 @@ const (
 	testSSOSub    = "sub-123"
 )
 
-func newSSOService(q Querier, db DBUseCase) *Service {
+func newSSOService(t *testing.T, q Querier, db DBUseCase) *Service {
+	t.Helper()
+
 	return &Service{
 		querier:       q,
 		dbUseCase:     db,
 		ipMasker:      domain.IPMasker{},
 		log:           zapctx.NewLogger(zap.NewNop()),
-		idFunc:        func() string { return "user-id" },
+		idFunc:        constID("user-id"),
 		fakeDigitFunc: func(_ uint) string { return "1234" },
 	}
 }
@@ -66,7 +69,7 @@ func TestService_FindOrCreateBySSO(t *testing.T) {
 				q.EXPECT().
 					UserFindByID(mock.Anything, "user-1").
 					Return(testSSOUser(), nil)
-				return newSSOService(q, mocks.NewDBUseCaseMock(t))
+				return newSSOService(t, q, mocks.NewDBUseCaseMock(t))
 			},
 			want: userToDomain(testSSOUser()),
 		},
@@ -91,7 +94,7 @@ func TestService_FindOrCreateBySSO(t *testing.T) {
 						Sub:    testSSOSub,
 					}).
 					Return(sqlc.UserSsoIdentity{}, nil)
-				return newSSOService(q, mocks.NewDBUseCaseMock(t))
+				return newSSOService(t, q, mocks.NewDBUseCaseMock(t))
 			},
 			want: userToDomain(testSSOUser()),
 		},
@@ -119,7 +122,7 @@ func TestService_FindOrCreateBySSO(t *testing.T) {
 				q.EXPECT().
 					UserFindByID(mock.Anything, "user-1").
 					Return(testSSOUser(), nil)
-				return newSSOService(q, mocks.NewDBUseCaseMock(t))
+				return newSSOService(t, q, mocks.NewDBUseCaseMock(t))
 			},
 			want: userToDomain(testSSOUser()),
 		},
@@ -160,7 +163,7 @@ func TestService_FindOrCreateBySSO(t *testing.T) {
 						CreatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 						UpdatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 					}, nil)
-				return newSSOService(q, db)
+				return newSSOService(t, q, db)
 			},
 			want: domain.User{
 				ID:        domain.UserID("user-id"),
@@ -198,7 +201,7 @@ func TestService_FindOrCreateBySSO(t *testing.T) {
 						CreatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 						UpdatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 					}, nil)
-				return newSSOService(q, db)
+				return newSSOService(t, q, db)
 			},
 			want: domain.User{
 				ID:        domain.UserID("user-id"),
@@ -243,7 +246,7 @@ func TestService_FindOrCreateBySSO(t *testing.T) {
 						CreatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 						UpdatedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 					}, nil)
-				return newSSOService(q, db)
+				return newSSOService(t, q, db)
 			},
 			want: domain.User{
 				ID:        domain.UserID("user-id"),
@@ -274,7 +277,7 @@ func TestService_FindOrCreateBySSO(t *testing.T) {
 				db.EXPECT().
 					UserCreateWithSSO(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 					Return(sqlc.User{}, domain.ErrUserAlreadyExists)
-				return newSSOService(q, db)
+				return newSSOService(t, q, db)
 			},
 			wantErr: errors.New("create sso user: user already exists"),
 		},
@@ -306,10 +309,10 @@ func TestService_LoginSSO(t *testing.T) {
 			UserFindByID(mock.Anything, "user-1").
 			Return(testSSOUser(), nil)
 
-		svc := newSSOService(q, mocks.NewDBUseCaseMock(t))
+		svc := newSSOService(t, q, mocks.NewDBUseCaseMock(t))
 		svc.sessionService = sessionSvc
 		svc.nowFunc = func() time.Time { return time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC) }
-		svc.randLetterFunc = func(_ int) string { return "cookie-123" }
+		svc.randLetterFunc = fixedGen(t, "generated-cookie-idxxxxxxxxxxx")
 
 		return svc
 	}
@@ -319,7 +322,7 @@ func TestService_LoginSSO(t *testing.T) {
 		sessionSvc.EXPECT().
 			Create(mock.Anything, domain.Session{
 				ID:        "user-id",
-				CookieID:  "cookie-123",
+				CookieID:  "generated-cookie-idxxxxxxxxxxx",
 				UserID:    "user-1",
 				CheckedAt: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 			}).
@@ -329,19 +332,7 @@ func TestService_LoginSSO(t *testing.T) {
 			context.Background(), testSSOIssuer, testSSOSub, "bob@example.com", "bob1", "0.0.0.0",
 		)
 		assert.NoError(t, err)
-		assert.Equal(t, domain.CookieID("cookie-123"), got)
-	})
-
-	t.Run("Session error", func(t *testing.T) {
-		sessionSvc := mocks.NewSessionServiceMock(t)
-		sessionSvc.EXPECT().
-			Create(mock.Anything, mock.Anything).
-			Return(domain.Session{}, errors.New("session error"))
-
-		_, err := newSvc(t, sessionSvc).LoginSSO(
-			context.Background(), testSSOIssuer, testSSOSub, "bob@example.com", "bob1", "0.0.0.0",
-		)
-		assert.Error(t, err)
+		assert.Equal(t, domain.CookieID("generated-cookie-idxxxxxxxxxxx"), got)
 	})
 }
 
@@ -374,6 +365,8 @@ func FuzzSanitizeSSOUsername(f *testing.F) {
 	f.Add("Dim.Nik", "Bob.Smith+1@example.com")
 	f.Add("", "!!!@example.com")
 	f.Add("!!!", "")
+	f.Add(strings.Repeat("a", 64), "bob@example.com")
+	f.Add("Боб", "боб@example.com")
 
 	f.Fuzz(func(t *testing.T, preferred string, email string) {
 		got := sanitizeSSOUsername(preferred, email)

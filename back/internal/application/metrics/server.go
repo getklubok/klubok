@@ -1,7 +1,9 @@
 package metrics
 
 import (
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"time"
 
@@ -20,6 +22,9 @@ type ServerConfig struct {
 
 type ServerConfigHTTP struct {
 	Port int
+
+	// Listener — готовый слушатель; задан — Port игнорируется.
+	Listener net.Listener
 
 	ReadTimeout       time.Duration
 	ReadHeaderTimeout time.Duration
@@ -60,8 +65,15 @@ func NewServer(cfg ServerConfig, log *zap.Logger) *Server {
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{Registry: reg}))
 
+	addr := fmt.Sprintf(":%d", cfg.HTTP.Port)
+	serve := (*http.Server).ListenAndServe
+	if l := cfg.HTTP.Listener; l != nil {
+		addr = l.Addr().String()
+		serve = func(s *http.Server) error { return s.Serve(l) }
+	}
+
 	httpServer := &http.Server{
-		Addr: fmt.Sprintf(":%d", cfg.HTTP.Port),
+		Addr: addr,
 
 		ReadTimeout:       cfg.HTTP.ReadTimeout,
 		ReadHeaderTimeout: cfg.HTTP.ReadHeaderTimeout,
@@ -73,7 +85,7 @@ func NewServer(cfg ServerConfig, log *zap.Logger) *Server {
 
 	go func() {
 		log.Info("Metrics started", zap.String("address", "http://"+httpServer.Addr+"/metrics"))
-		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := serve(httpServer); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("Metrics listen", zap.Error(err))
 		}
 	}()

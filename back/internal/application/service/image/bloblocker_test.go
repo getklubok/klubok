@@ -1,6 +1,7 @@
 package image
 
 import (
+	"runtime"
 	"testing"
 	"time"
 
@@ -8,22 +9,33 @@ import (
 )
 
 func TestBlobLocker_SameHashIsSerialized(t *testing.T) {
+	// Один P: после выхода второй горутины с close(started) она гарантированно
+	// либо заблокируется на entry.mu, либо дойдёт до close(acquired), поэтому
+	// негативная проверка не зависит от задержки планировщика.
+	prevProcs := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(prevProcs)
+
 	locker := newBlobLocker()
 
 	release := locker.lock("hash")
 
+	started := make(chan struct{})
 	acquired := make(chan struct{})
 
 	go func() {
+		close(started)
 		unlock := locker.lock("hash")
 		close(acquired)
 		unlock()
 	}()
 
+	<-started
+	runtime.Gosched()
+
 	select {
 	case <-acquired:
 		t.Fatal("second lock acquired before first was released")
-	case <-time.After(20 * time.Millisecond):
+	default:
 	}
 
 	release()
@@ -32,6 +44,27 @@ func TestBlobLocker_SameHashIsSerialized(t *testing.T) {
 	case <-acquired:
 	case <-time.After(time.Second):
 		t.Fatal("second lock was not acquired after release")
+	}
+}
+
+func TestBlobLocker_DifferentHashesAreIndependent(t *testing.T) {
+	locker := newBlobLocker()
+
+	release := locker.lock("a")
+	defer release()
+
+	acquired := make(chan struct{})
+
+	go func() {
+		unlock := locker.lock("b")
+		close(acquired)
+		unlock()
+	}()
+
+	select {
+	case <-acquired:
+	case <-time.After(time.Second):
+		t.Fatal("lock on another hash waited for an unrelated blob")
 	}
 }
 

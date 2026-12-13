@@ -175,7 +175,7 @@ export class AutoSaveService {
             clearTimeout(this.debounceTimer);
         }
 
-        this.deps.updateSyncStatus((status) => (status === 'saving' ? status : 'saving'));
+        this.deps.updateSyncStatus(() => 'saving');
 
         this.debounceTimer = setTimeout(() => {
             this.performSave();

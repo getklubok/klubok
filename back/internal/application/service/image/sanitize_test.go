@@ -75,6 +75,36 @@ func TestSanitizeOriginalName(t *testing.T) {
 			ext:  extPNG,
 			want: "схема 1.png",
 		},
+		{
+			name: "Long name is not truncated",
+			in:   strings.Repeat("a", 300) + ".png",
+			ext:  extPNG,
+			want: strings.Repeat("a", 300) + ".png",
+		},
+		{
+			name: "Hidden file",
+			in:   ".hidden",
+			ext:  extPNG,
+			want: ".hidden",
+		},
+		{
+			name: "Three dots is not a path component",
+			in:   "...",
+			ext:  extPNG,
+			want: "...",
+		},
+		{
+			name: "Only control characters",
+			in:   "\x00\x01\x02\x7f",
+			ext:  extJPEG,
+			want: "image.jpg",
+		},
+		{
+			name: "NFD unicode is preserved",
+			in:   "cafe\u0301.png",
+			ext:  extPNG,
+			want: "cafe\u0301.png",
+		},
 	}
 
 	for _, tt := range tests {

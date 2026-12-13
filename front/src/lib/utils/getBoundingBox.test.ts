@@ -52,6 +52,11 @@ describe('getBoundingBox', () => {
             ],
             expected: { left: -30, top: -10, width: 40, height: 20 },
         },
+        {
+            name: 'пустой массив — нулевая рамка',
+            rects: [],
+            expected: { left: 0, top: 0, width: 0, height: 0 },
+        },
     ])('$name', ({ rects, expected }) => {
         expect(getBoundingBox(rects.map(([l, t, w, h]) => object(l, t, w, h)))).toEqual(expected);
     });

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -368,6 +369,20 @@ func TestFanout_HandlePayload(t *testing.T) {
 			wantLocalCalls: 0,
 		},
 		{
+			name: "Presence without snapshot is ignored",
+			payload: makePayload(Envelope{
+				Instance: peer,
+				Kind:     kindPresence,
+			}),
+			wantLocalCalls: 0,
+			checkPresence: func(t *testing.T, f *Fanout) {
+				t.Helper()
+				assert.Empty(t, f.DiagramUsers(diagramID))
+				assert.Empty(t, f.CursorPositions(diagramID))
+				assert.Equal(t, 0, f.Connections(diagramID))
+			},
+		},
+		{
 			name: "Unknown kind is ignored",
 			payload: func() string {
 				data, err := json.Marshal(map[string]any{"instance": peer, "kind": "weird"})
@@ -493,8 +508,8 @@ func TestFanout_PublishPresence(t *testing.T) {
 			require.Len(t, env.Snap.Diagrams, 1)
 			assert.Equal(t, diagramID, env.Snap.Diagrams[0].DiagramID)
 			assert.Equal(t, 2, env.Snap.Diagrams[0].Connections)
-			require.Len(t, env.Snap.Diagrams[0].Users, 1)
-			require.Len(t, env.Snap.Diagrams[0].Cursors, 1)
+			assert.Equal(t, []domain.WebSocketUser{{ID: "user-1", Username: "alice"}}, env.Snap.Diagrams[0].Users)
+			assert.Equal(t, []domain.WebSocketCursorPosition{{UserID: "user-1", Username: "alice", X: 5, Y: 6}}, env.Snap.Diagrams[0].Cursors)
 		})
 	}
 }
@@ -502,25 +517,101 @@ func TestFanout_PublishPresence(t *testing.T) {
 func TestFanout_GetDiagramUsers(t *testing.T) {
 	const diagramID = domain.DiagramID("d1")
 
-	local := newFakeLocal()
-	local.mu.Lock()
-	local.users[diagramID] = []domain.WebSocketUser{{ID: "user-1", Username: "alice"}}
-	local.mu.Unlock()
+	tests := []struct {
+		name   string
+		local  []domain.WebSocketUser
+		remote map[string][]domain.WebSocketUser
+		want   []domain.WebSocketUser
+	}{
+		{
+			name: "empty result",
+			want: []domain.WebSocketUser{},
+		},
+		{
+			name:  "local only",
+			local: []domain.WebSocketUser{{ID: "user-1", Username: "alice"}},
+			want:  []domain.WebSocketUser{{ID: "user-1", Username: "alice"}},
+		},
+		{
+			name:  "local and remote users are merged and deduplicated",
+			local: []domain.WebSocketUser{{ID: "user-1", Username: "alice"}},
+			remote: map[string][]domain.WebSocketUser{
+				"peer-1": {
+					{ID: "user-1", Username: "alice-duplicate"},
+					{ID: "user-2", Username: "bob"},
+				},
+			},
+			want: []domain.WebSocketUser{
+				{ID: "user-1", Username: "alice"},
+				{ID: "user-2", Username: "bob"},
+			},
+		},
+		{
+			name: "users from multiple replicas are merged",
+			remote: map[string][]domain.WebSocketUser{
+				"peer-1": {{ID: "user-1", Username: "alice"}},
+				"peer-2": {
+					{ID: "user-1", Username: "alice"},
+					{ID: "user-2", Username: "bob"},
+				},
+			},
+			want: []domain.WebSocketUser{
+				{ID: "user-1", Username: "alice"},
+				{ID: "user-2", Username: "bob"},
+			},
+		},
+	}
 
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			local := newFakeLocal()
+			local.mu.Lock()
+			local.users[diagramID] = tt.local
+			local.mu.Unlock()
+
+			f, _ := newTestFanout(t, local)
+
+			for instance, users := range tt.remote {
+				f.presence.apply(instance, PresenceSnapshot{Diagrams: []DiagramPresence{{
+					DiagramID: diagramID,
+					Users:     users,
+				}}})
+			}
+
+			assert.ElementsMatch(t, tt.want, f.GetDiagramUsers(diagramID))
+		})
+	}
+}
+
+func TestFanout_RemoteFuncs(t *testing.T) {
+	const diagramID = domain.DiagramID("d1")
+
+	local := newFakeLocal()
 	f, _ := newTestFanout(t, local)
 
 	f.presence.apply("peer-1", PresenceSnapshot{Diagrams: []DiagramPresence{{
-		DiagramID: diagramID,
-		Users: []domain.WebSocketUser{
-			{ID: "user-1", Username: "alice-duplicate"},
-			{ID: "user-2", Username: "bob"},
-		},
+		DiagramID:   diagramID,
+		Users:       []domain.WebSocketUser{{ID: "user-2", Username: "bob"}},
+		Connections: 3,
+		Cursors: []domain.WebSocketCursorPosition{{
+			UserID: "user-2", Username: "bob", X: 1, Y: 2,
+		}},
 	}}})
 
-	users := f.GetDiagramUsers(diagramID)
-	require.Len(t, users, 2)
-	assert.Equal(t, "alice", users[0].Username)
-	assert.Equal(t, "bob", users[1].Username)
+	rf := f.RemoteFuncs()
+	require.NotNil(t, rf)
+
+	msg := websocket.Message{Type: domain.WebSocketMessageTypeShapeUpserted, DiagramID: diagramID}
+	require.NoError(t, rf.Broadcast(diagramID, msg, nil))
+	calls := local.broadcastCalls()
+	require.Len(t, calls, 1)
+	assert.Equal(t, msg, calls[0].msg)
+
+	assert.Equal(t, []domain.WebSocketUser{{ID: "user-2", Username: "bob"}}, rf.Users(diagramID))
+	assert.Equal(t, 3, rf.Connections(diagramID))
+	assert.Equal(t, []domain.WebSocketCursorPosition{{
+		UserID: "user-2", Username: "bob", X: 1, Y: 2,
+	}}, rf.CursorPositions(diagramID))
 }
 
 func TestFanout_SubscribeLoop(t *testing.T) {
@@ -557,8 +648,6 @@ func TestFanout_SubscribeLoop(t *testing.T) {
 		sleepCalls++
 		mu.Unlock()
 	}
-	f.reconnectDelay = time.Millisecond
-
 	ctx, cancel := context.WithCancel(context.Background())
 	f.Start(ctx)
 
@@ -601,4 +690,107 @@ func makeBroadcastPayload(t *testing.T, instance string, diagramID domain.Diagra
 	require.NoError(t, err)
 
 	return string(payload)
+}
+
+func TestSleepContext(t *testing.T) {
+	tests := []struct {
+		name    string
+		cancel  bool
+		timeout time.Duration
+	}{
+		{
+			name:    "Cancelled context returns immediately",
+			cancel:  true,
+			timeout: time.Hour,
+		},
+		{
+			name:    "Zero duration returns without cancel",
+			timeout: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			if tt.cancel {
+				cancel()
+			} else {
+				defer cancel()
+			}
+
+			done := make(chan struct{})
+			go func() {
+				sleepContext(ctx, tt.timeout)
+				close(done)
+			}()
+
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("sleepContext не вернулся")
+			}
+		})
+	}
+}
+
+func TestFanout_HeartbeatLoop(t *testing.T) {
+	const diagramID = domain.DiagramID("d1")
+
+	synctest.Test(t, func(t *testing.T) {
+		local := newFakeLocal()
+		local.ids = []domain.DiagramID{diagramID}
+		local.stats[diagramID] = domain.WebSocketStatDiagram{DiagramID: diagramID, Connections: 1}
+
+		f, payload := newTestFanout(t, local)
+		f.heartbeatEvery = time.Second
+
+		ctx, cancel := context.WithCancel(t.Context())
+		go f.heartbeatLoop(ctx)
+		synctest.Wait()
+
+		assert.Equal(t, 0, payload.count())
+
+		time.Sleep(time.Second) // виртуальные часы двигают тикер
+		synctest.Wait()
+
+		require.Equal(t, 1, payload.count())
+
+		var env Envelope
+		require.NoError(t, json.Unmarshal(payload.data(), &env))
+		assert.Equal(t, kindPresence, env.Kind)
+		require.NotNil(t, env.Snap)
+		require.Len(t, env.Snap.Diagrams, 1)
+		assert.Equal(t, diagramID, env.Snap.Diagrams[0].DiagramID)
+
+		cancel()
+		synctest.Wait()
+	})
+}
+
+func TestFanout_JanitorLoop(t *testing.T) {
+	const diagramID = domain.DiagramID("d1")
+
+	synctest.Test(t, func(t *testing.T) {
+		f, _ := newTestFanout(t, newFakeLocal())
+		f.janitorEvery = time.Second
+
+		f.presence.apply("peer-1", PresenceSnapshot{Diagrams: []DiagramPresence{{
+			DiagramID: diagramID,
+			Users:     []domain.WebSocketUser{{ID: "user-1", Username: "alice"}},
+		}}})
+		require.Len(t, f.DiagramUsers(diagramID), 1)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		go f.janitorLoop(ctx)
+		synctest.Wait()
+
+		// Реплика молчит дольше TTL — janitor снимает её состояние.
+		time.Sleep(peerTTL + time.Second)
+		synctest.Wait()
+
+		assert.Empty(t, f.DiagramUsers(diagramID))
+
+		cancel()
+		synctest.Wait()
+	})
 }

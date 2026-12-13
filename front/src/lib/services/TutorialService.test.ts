@@ -2,7 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DriveStep, Driver } from 'driver.js';
 
 import { tutorialService } from './TutorialService';
-import { connections, drawingMode, shapes, type Connection, type ShapeElement } from '../stores';
+import {
+    commentsShow,
+    connections,
+    contextMenu,
+    drawingMode,
+    shapes,
+    type Connection,
+    type ShapeElement,
+} from '../stores';
 
 // Подменяем driver.js: реальному нужен DOM, здесь важен только учёт переходов между шагами.
 type FakeDriver = Pick<Driver, 'destroy' | 'drive' | 'isActive' | 'getActiveIndex' | 'moveNext'> & {
@@ -51,6 +59,10 @@ async function flushTimer(): Promise<void> {
     await vi.advanceTimersByTimeAsync(1);
 }
 
+function ellipse(id: string): ShapeElement {
+    return { id, type: 'ellipse' } as unknown as ShapeElement;
+}
+
 function square(id: string): ShapeElement {
     return { id, type: 'square' } as unknown as ShapeElement;
 }
@@ -60,6 +72,10 @@ describe('TutorialService.waitFor', () => {
     const SQUARE_TOOL = 1;
     const PLACE_SQUARE = 2;
     const ARROW_TOOL = 5;
+    const ELLIPSE_TOOL = 3;
+    const PLACE_ELLIPSE = 4;
+    const CONTEXT_MENU = 8;
+    const COMMENTS = 9;
 
     /** Запускает тур и подсвечивает шаг с ожиданием (интро пропускается). */
     function startAt(index: number): FakeDriver {
@@ -73,6 +89,8 @@ describe('TutorialService.waitFor', () => {
         vi.useFakeTimers();
         drawingMode.set('select');
         shapes.set([]);
+        commentsShow.set(false);
+        contextMenu.set({ visible: false, x: 0, y: 0, target: null });
         connections.set([]);
     });
 
@@ -190,5 +208,92 @@ describe('TutorialService.waitFor', () => {
 
         expect(drv.movedFrom).toEqual([]);
         expect(drv.isActive()).toBe(false);
+    });
+
+    it('maybeStart запускает тур, если флаг завершения не установлен', () => {
+        tutorialService.maybeStart();
+
+        expect(fakeDrivers).toHaveLength(1);
+        expect(fakeDrivers[0].isActive()).toBe(true);
+    });
+
+    it('maybeStart не запускает тур после установленного флага', () => {
+        window.localStorage.setItem('klubok-tutorial-completed', '1');
+
+        tutorialService.maybeStart();
+
+        expect(fakeDrivers).toHaveLength(0);
+    });
+
+    it('maybeStart не запускает тур после завершения тура (onDestroyed ставит флаг)', () => {
+        tutorialService.start();
+        tutorialService.stop();
+        tutorialService.maybeStart();
+
+        expect(fakeDrivers).toHaveLength(1);
+        expect(fakeDrivers[0].isActive()).toBe(false);
+    });
+
+    it('isCompleted читает localStorage и при ошибке считает тур незавершённым', () => {
+        vi.spyOn(window.localStorage, 'getItem').mockImplementationOnce(() => {
+            throw new Error('denied');
+        });
+
+        tutorialService.maybeStart();
+
+        expect(fakeDrivers).toHaveLength(1);
+    });
+
+    it('повторный start при активном драйвере не создаёт новый драйвер', () => {
+        tutorialService.start();
+        tutorialService.start();
+
+        expect(fakeDrivers).toHaveLength(1);
+        expect(fakeDrivers[0].isActive()).toBe(true);
+    });
+
+    it('шаг выбора круга переходит после установки режима ellipse', async () => {
+        const drv = startAt(ELLIPSE_TOOL);
+        await flushTimer();
+
+        drawingMode.set('ellipse');
+        await flushTimer();
+
+        expect(drv.movedFrom).toEqual([ELLIPSE_TOOL]);
+        expect(drv.getActiveIndex()).toBe(PLACE_ELLIPSE);
+    });
+
+    it('onStart шага круга запоминает уже существующие эллипсы', async () => {
+        shapes.set([ellipse('e1')]);
+        const drv = startAt(PLACE_ELLIPSE);
+        await flushTimer();
+
+        shapes.set([ellipse('e1'), ellipse('e1')]);
+        await flushTimer();
+        expect(drv.movedFrom).toEqual([]);
+
+        shapes.set([ellipse('e1'), ellipse('e2')]);
+        await flushTimer();
+        expect(drv.movedFrom).toEqual([PLACE_ELLIPSE]);
+    });
+
+    it('шаг контекстного меню ждёт contextMenu.visible', async () => {
+        const drv = startAt(CONTEXT_MENU);
+        await flushTimer();
+
+        contextMenu.set({ visible: true, x: 1, y: 2, target: null });
+        await flushTimer();
+
+        expect(drv.movedFrom).toEqual([CONTEXT_MENU]);
+    });
+
+    it('шаг комментариев ждёт открытия панели комментариев', async () => {
+        const drv = startAt(COMMENTS);
+        await flushTimer();
+
+        commentsShow.set(true);
+        await flushTimer();
+
+        expect(drv.movedFrom).toEqual([COMMENTS]);
     });
 });

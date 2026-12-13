@@ -4,83 +4,58 @@ import { onlineUsers } from '../stores';
 import { onlineUserStoreManager } from './OnlineUserStoreManager';
 import type { OnlineUser } from '../ApiSpec';
 
-const user1: OnlineUser = { id: '01AAA', userName: 'alice' };
-const user2: OnlineUser = { id: '02BBB', userName: 'bob' };
-const user3: OnlineUser = { id: '03CCC', userName: 'charlie' };
+const alice: OnlineUser = { id: 'u1', userName: 'alice' };
+const bob: OnlineUser = { id: 'u2', userName: 'bob' };
+const charlie: OnlineUser = { id: 'u3', userName: 'charlie' };
 
 describe('OnlineUserStoreManager', () => {
     beforeEach(() => {
         onlineUsers.set([]);
     });
 
-    describe('load', () => {
-        it('должен устанавливать список пользователей', () => {
-            onlineUserStoreManager.load([user1, user2]);
-            expect(get(onlineUsers)).toEqual([user1, user2]);
-        });
+    it.each<{ name: string; initial: OnlineUser[]; next: OnlineUser[] }>([
+        { name: 'устанавливает список', initial: [], next: [alice, bob] },
+        { name: 'заменяет предыдущий список', initial: [alice], next: [bob, charlie] },
+        { name: 'очищает список пустым массивом', initial: [alice], next: [] },
+    ])('load: $name', ({ initial, next }) => {
+        onlineUsers.set(initial);
 
-        it('должен заменять предыдущий список', () => {
-            onlineUserStoreManager.load([user1]);
-            onlineUserStoreManager.load([user2, user3]);
-            expect(get(onlineUsers)).toEqual([user2, user3]);
-        });
+        onlineUserStoreManager.load(next);
 
-        it('должен устанавливать пустой массив', () => {
-            onlineUserStoreManager.load([user1]);
-            onlineUserStoreManager.load([]);
-            expect(get(onlineUsers)).toEqual([]);
-        });
+        expect(get(onlineUsers)).toEqual(next);
     });
 
-    describe('add', () => {
-        it('должен добавлять пользователя в пустой store', () => {
-            onlineUserStoreManager.add(user1);
-            expect(get(onlineUsers)).toEqual([user1]);
-        });
+    it('add дописывает пользователя и не добавляет дубликат по id', () => {
+        onlineUserStoreManager.load([alice]);
 
-        it('должен добавлять пользователя к существующим', () => {
-            onlineUserStoreManager.load([user1]);
-            onlineUserStoreManager.add(user2);
-            expect(get(onlineUsers)).toEqual([user1, user2]);
-        });
+        onlineUserStoreManager.add(bob);
+        onlineUserStoreManager.add({ id: alice.id, userName: 'alice-renamed' });
 
-        it('не должен добавлять дубликат по id', () => {
-            onlineUserStoreManager.load([user1]);
-            const duplicate: OnlineUser = { id: '01AAA', userName: 'alice-updated' };
-            onlineUserStoreManager.add(duplicate);
-            expect(get(onlineUsers)).toEqual([user1]);
-        });
+        expect(get(onlineUsers)).toEqual([alice, bob]);
     });
 
-    describe('remove', () => {
-        it('должен удалять пользователя по id', () => {
-            onlineUserStoreManager.load([user1, user2, user3]);
-            onlineUserStoreManager.remove('02BBB');
-            expect(get(onlineUsers)).toEqual([user1, user3]);
-        });
+    it.each<{ name: string; initial: OnlineUser[]; id: string; expected: OnlineUser[] }>([
+        { name: 'удаляет по id', initial: [alice, bob, charlie], id: bob.id, expected: [alice, charlie] },
+        {
+            name: 'ничего не меняет для отсутствующего id',
+            initial: [alice, bob],
+            id: 'missing',
+            expected: [alice, bob],
+        },
+        { name: 'работает с пустым списком', initial: [], id: alice.id, expected: [] },
+    ])('remove: $name', ({ initial, id, expected }) => {
+        onlineUsers.set(initial);
 
-        it('не должен изменять store если id не найден', () => {
-            onlineUserStoreManager.load([user1, user2]);
-            onlineUserStoreManager.remove('nonexistent');
-            expect(get(onlineUsers)).toEqual([user1, user2]);
-        });
+        onlineUserStoreManager.remove(id);
 
-        it('должен работать с пустым store', () => {
-            onlineUserStoreManager.remove('01AAA');
-            expect(get(onlineUsers)).toEqual([]);
-        });
+        expect(get(onlineUsers)).toEqual(expected);
     });
 
-    describe('clear', () => {
-        it('должен очищать всех пользователей', () => {
-            onlineUserStoreManager.load([user1, user2, user3]);
-            onlineUserStoreManager.clear();
-            expect(get(onlineUsers)).toEqual([]);
-        });
+    it('clear очищает список', () => {
+        onlineUserStoreManager.load([alice, bob]);
 
-        it('должен работать с уже пустым store', () => {
-            onlineUserStoreManager.clear();
-            expect(get(onlineUsers)).toEqual([]);
-        });
+        onlineUserStoreManager.clear();
+
+        expect(get(onlineUsers)).toEqual([]);
     });
 });

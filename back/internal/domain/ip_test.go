@@ -99,6 +99,7 @@ func TestIPMasker_Mask(t *testing.T) {
 			want:   "1.x.x.x",
 		},
 		{
+			name:   "ipv4 full octets",
 			masker: IPMasker{Enabled: true, V4Octets: 4, V6Octets: 7},
 			addr:   "1.2.3.4",
 			want:   "1.2.3.4",
@@ -158,6 +159,24 @@ func TestIPMasker_Mask(t *testing.T) {
 			want:   "0:0:0:0:0:0:0:x",
 		},
 		{
+			name:   "ipv6 zone is dropped",
+			masker: IPMasker{Enabled: true, V4Octets: 3, V6Octets: 7},
+			addr:   "fe80::1%eth0",
+			want:   "fe80:0:0:0:0:0:0:x",
+		},
+		{
+			name:   "ipv4-mapped ipv6 with port masks as ipv4",
+			masker: IPMasker{Enabled: true, V4Octets: 3, V6Octets: 7},
+			addr:   "[::ffff:1.2.3.4]:443",
+			want:   "1.2.3.x",
+		},
+		{
+			name:   "ipv6 unspecified with port",
+			masker: IPMasker{Enabled: true, V4Octets: 3, V6Octets: 7},
+			addr:   "[::]:0",
+			want:   "0:0:0:0:0:0:0:x",
+		},
+		{
 			name:   "garbage string returned as is",
 			masker: IPMasker{Enabled: true, V4Octets: 3, V6Octets: 7},
 			addr:   "not-an-ip",
@@ -193,17 +212,20 @@ func FuzzIPMasker_Mask(f *testing.F) {
 		"999.1.1.1", "[1:2:3:4:5:6:7:8]:9", ":8080", "1.2.3.4:",
 	}
 	for _, s := range seeds {
-		f.Add(s)
+		f.Add(s, 3, 7)
 	}
+	f.Add("1.2.3.4:80", 0, 9)
+	f.Add("[2001:db8::1]:443", 4, 8)
+	f.Add("fe80::1%eth0", 1, 1)
 
-	masker := IPMasker{Enabled: true, V4Octets: 3, V6Octets: 7}
+	f.Fuzz(func(t *testing.T, addr string, v4Octets int, v6Octets int) {
+		masker := IPMasker{Enabled: true, V4Octets: v4Octets, V6Octets: v6Octets}
 
-	f.Fuzz(func(t *testing.T, addr string) {
 		assert.NotPanics(t, func() {
 			assertMaskedInvariants(t, masker, addr)
 
 			// Выключенный маскер всегда возвращает вход.
-			disabled := IPMasker{Enabled: false, V4Octets: 3, V6Octets: 7}
+			disabled := IPMasker{Enabled: false, V4Octets: v4Octets, V6Octets: v6Octets}
 			assert.Equal(t, addr, disabled.Mask(addr))
 		})
 	})
@@ -214,6 +236,10 @@ func FuzzIPMasker_Mask(f *testing.F) {
 // адреса.
 func assertMaskedInvariants(t *testing.T, masker IPMasker, addr string) {
 	t.Helper()
+
+	// Значения вне диапазона маскер заменяет значениями по умолчанию.
+	v4Octets := clamp(masker.V4Octets, ipv4Octets, defaultV4Octets)
+	v6Octets := clamp(masker.V6Octets, ipv6Groups, defaultV6Octets)
 
 	out := masker.Mask(addr)
 
@@ -226,7 +252,7 @@ func assertMaskedInvariants(t *testing.T, masker IPMasker, addr string) {
 		assert.Len(t, groups, 8)
 		for i, g := range groups {
 			assert.NotEmpty(t, g)
-			if i >= masker.V6Octets {
+			if i >= v6Octets {
 				assert.Equal(t, "x", g)
 			}
 		}
@@ -235,7 +261,7 @@ func assertMaskedInvariants(t *testing.T, masker IPMasker, addr string) {
 		octets := strings.Split(out, ".")
 		assert.Len(t, octets, 4)
 		for i, o := range octets {
-			if i >= masker.V4Octets {
+			if i >= v4Octets {
 				assert.Equal(t, "x", o)
 			} else {
 				assert.NotEqual(t, "x", o)

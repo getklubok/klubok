@@ -11,6 +11,9 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,6 +27,7 @@ func TestOIDCProvider_Authenticate(t *testing.T) {
 	tests := []struct {
 		name    string
 		claims  func(issuer string) map[string]any
+		token   func(t *testing.T, ts *oidcTestServer) string
 		nonce   string
 		want    Claims
 		wantErr string
@@ -72,6 +76,55 @@ func TestOIDCProvider_Authenticate(t *testing.T) {
 			wantErr: "sub or email missing in claims",
 		},
 		{
+			name: "token signed by another key is rejected",
+			token: func(t *testing.T, ts *oidcTestServer) string {
+				t.Helper()
+
+				return signToken(t, attackRSAKey(t), map[string]any{"alg": "RS256", "typ": "JWT", "kid": "test-key"}, testClaims(ts.srv.URL, "nonce-1"))
+			},
+			nonce:   "nonce-1",
+			wantErr: "verify id_token",
+		},
+		{
+			name: "foreign audience is rejected",
+			claims: func(issuer string) map[string]any {
+				claims := testClaims(issuer, "nonce-1")
+				claims["aud"] = "other-client"
+
+				return claims
+			},
+			nonce:   "nonce-1",
+			wantErr: "verify id_token",
+		},
+		{
+			name: "foreign issuer is rejected",
+			claims: func(issuer string) map[string]any {
+				claims := testClaims(issuer, "nonce-1")
+				claims["iss"] = "https://evil.example"
+
+				return claims
+			},
+			nonce:   "nonce-1",
+			wantErr: "verify id_token",
+		},
+		{
+			name: "unsigned token with alg none is rejected",
+			token: func(t *testing.T, ts *oidcTestServer) string {
+				t.Helper()
+
+				header, err := json.Marshal(map[string]any{"alg": "none", "typ": "JWT"})
+				require.NoError(t, err)
+
+				payload, err := json.Marshal(testClaims(ts.srv.URL, "nonce-1"))
+				require.NoError(t, err)
+
+				return base64.RawURLEncoding.EncodeToString(header) + "." +
+					base64.RawURLEncoding.EncodeToString(payload) + "."
+			},
+			nonce:   "nonce-1",
+			wantErr: "verify id_token",
+		},
+		{
 			name: "expired token is rejected by the library verifier",
 			claims: func(issuer string) map[string]any {
 				claims := testClaims(issuer, "nonce-1")
@@ -80,17 +133,26 @@ func TestOIDCProvider_Authenticate(t *testing.T) {
 				return claims
 			},
 			nonce:   "nonce-1",
-			wantErr: "verify id_token",
+			wantErr: "token is expired",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			provider := newOIDCTestProvider(t, tt.claims)
+			ts := newOIDCTestServer(t)
+			switch {
+			case tt.token != nil:
+				ts.idToken = tt.token(t, ts)
+			case tt.claims != nil:
+				ts.idToken = signToken(t, testRSAKey(t), jwtHeader("test-key"), tt.claims(ts.srv.URL))
+			}
+
+			provider := ts.provider(t)
 
 			got, err := provider.Authenticate(context.Background(), "code", tt.nonce)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
+				assert.Empty(t, got)
 
 				return
 			}
@@ -99,6 +161,46 @@ func TestOIDCProvider_Authenticate(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestOIDCProvider_AuthenticateExchangeError(t *testing.T) {
+	ts := newOIDCTestServer(t)
+	ts.idToken = signToken(t, testRSAKey(t), jwtHeader("test-key"), testClaims(ts.srv.URL, "nonce-1"))
+
+	provider := ts.provider(t)
+	ts.tokenStatus = http.StatusInternalServerError
+
+	_, err := provider.Authenticate(context.Background(), "code", "nonce-1")
+	require.ErrorContains(t, err, "exchange code")
+}
+
+func TestNewOIDCProvider_DiscoveryError(t *testing.T) {
+	ts := newOIDCTestServer(t)
+	ts.discoveryStatus = http.StatusNotFound
+
+	_, err := NewOIDCProvider(context.Background(), Config{
+		IssuerURL:    ts.srv.URL,
+		ClientID:     testClientID,
+		ClientSecret: "secret",
+		RedirectURL:  "http://localhost/callback",
+	})
+	require.ErrorContains(t, err, "oidc discovery")
+}
+
+func TestOIDCProvider_AuthCodeURL(t *testing.T) {
+	ts := newOIDCTestServer(t)
+
+	raw := ts.provider(t).AuthCodeURL("state-1", "nonce-1")
+
+	u, err := url.Parse(raw)
+	require.NoError(t, err)
+
+	query := u.Query()
+	assert.Equal(t, "state-1", query.Get("state"))
+	assert.Equal(t, "nonce-1", query.Get("nonce"))
+	assert.Equal(t, testClientID, query.Get("client_id"))
+	assert.Equal(t, "http://localhost/callback", query.Get("redirect_uri"))
+	assert.ElementsMatch(t, []string{"openid", "email", "profile"}, strings.Fields(query.Get("scope")))
 }
 
 func testClaims(issuer, nonce string) map[string]any {
@@ -114,27 +216,69 @@ func testClaims(issuer, nonce string) map[string]any {
 	}
 }
 
-// newOIDCTestProvider поднимает локальный OIDC-провайдер (discovery, token,
-// JWKS) и возвращает наш провайдер, смотрящий на него. claims == nil —
-// token endpoint отвечает без id_token.
-func newOIDCTestProvider(t *testing.T, claims func(issuer string) map[string]any) *OIDCProvider {
+var (
+	testKeyOnce   sync.Once       //nolint:gochecknoglobals // it's ok
+	testKey       *rsa.PrivateKey //nolint:gochecknoglobals // it's ok
+	errTestKeyGen error
+
+	attackKeyOnce sync.Once       //nolint:gochecknoglobals // it's ok
+	attackKey     *rsa.PrivateKey //nolint:gochecknoglobals // it's ok
+	errAttackKey  error
+)
+
+// testRSAKey генерирует ключ один раз на пакет: генерация 2048 бит заметно медленная.
+func testRSAKey(t *testing.T) *rsa.PrivateKey {
 	t.Helper()
 
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
+	testKeyOnce.Do(func() {
+		testKey, errTestKeyGen = rsa.GenerateKey(rand.Reader, 2048)
+	})
+	require.NoError(t, errTestKeyGen)
 
-	var (
-		srv     *httptest.Server
-		idToken string
-	)
+	return testKey
+}
+
+// attackRSAKey — второй ключ, которого нет в JWKS: им подписан негативный токен.
+func attackRSAKey(t *testing.T) *rsa.PrivateKey {
+	t.Helper()
+
+	attackKeyOnce.Do(func() {
+		attackKey, errAttackKey = rsa.GenerateKey(rand.Reader, 2048)
+	})
+	require.NoError(t, errAttackKey)
+
+	return attackKey
+}
+
+type oidcTestServer struct {
+	srv *httptest.Server
+
+	idToken         string
+	discoveryStatus int
+	tokenStatus     int
+}
+
+// newOIDCTestServer поднимает локальный OIDC-провайдер (discovery, token, JWKS).
+func newOIDCTestServer(t *testing.T) *oidcTestServer {
+	t.Helper()
+
+	key := testRSAKey(t)
+
+	ts := &oidcTestServer{}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		if ts.discoveryStatus != 0 {
+			w.WriteHeader(ts.discoveryStatus)
+
+			return
+		}
+
 		writeJSON(w, map[string]any{
-			"issuer":                                srv.URL,
-			"authorization_endpoint":                srv.URL + "/auth",
-			"token_endpoint":                        srv.URL + "/token",
-			"jwks_uri":                              srv.URL + "/jwks",
+			"issuer":                                ts.srv.URL,
+			"authorization_endpoint":                ts.srv.URL + "/auth",
+			"token_endpoint":                        ts.srv.URL + "/token",
+			"jwks_uri":                              ts.srv.URL + "/jwks",
 			"response_types_supported":              []string{"code"},
 			"subject_types_supported":               []string{"public"},
 			"id_token_signing_alg_values_supported": []string{"RS256"},
@@ -153,27 +297,35 @@ func newOIDCTestProvider(t *testing.T, claims func(issuer string) map[string]any
 		})
 	})
 	mux.HandleFunc("/token", func(w http.ResponseWriter, _ *http.Request) {
+		if ts.tokenStatus != 0 {
+			w.WriteHeader(ts.tokenStatus)
+
+			return
+		}
+
 		response := map[string]any{
 			"access_token": "access-token",
 			"token_type":   "Bearer",
 			"expires_in":   3600,
 		}
-		if idToken != "" {
-			response["id_token"] = idToken
+		if ts.idToken != "" {
+			response["id_token"] = ts.idToken
 		}
 
 		writeJSON(w, response)
 	})
 
-	srv = httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
+	ts.srv = httptest.NewServer(mux)
+	t.Cleanup(ts.srv.Close)
 
-	if claims != nil {
-		idToken = signRS256(t, key, claims(srv.URL))
-	}
+	return ts
+}
+
+func (ts *oidcTestServer) provider(t *testing.T) *OIDCProvider {
+	t.Helper()
 
 	provider, err := NewOIDCProvider(context.Background(), Config{
-		IssuerURL:    srv.URL,
+		IssuerURL:    ts.srv.URL,
 		ClientID:     testClientID,
 		ClientSecret: "secret",
 		RedirectURL:  "http://localhost/callback",
@@ -195,20 +347,24 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_, _ = w.Write(data)
 }
 
-func signRS256(t *testing.T, key *rsa.PrivateKey, claims map[string]any) string {
-	t.Helper()
-
-	header, err := json.Marshal(map[string]any{
+func jwtHeader(kid string) map[string]any {
+	return map[string]any{
 		"alg": "RS256",
 		"typ": "JWT",
-		"kid": "test-key",
-	})
+		"kid": kid,
+	}
+}
+
+func signToken(t *testing.T, key *rsa.PrivateKey, header, claims map[string]any) string {
+	t.Helper()
+
+	headerJSON, err := json.Marshal(header)
 	require.NoError(t, err)
 
 	payload, err := json.Marshal(claims)
 	require.NoError(t, err)
 
-	signingInput := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload)
+	signingInput := base64.RawURLEncoding.EncodeToString(headerJSON) + "." + base64.RawURLEncoding.EncodeToString(payload)
 	digest := sha256.Sum256([]byte(signingInput))
 
 	signature, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])

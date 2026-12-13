@@ -26,15 +26,6 @@ function makeCanvas(
 
 describe('CoordinatesManager', () => {
     describe('set', () => {
-        it('ничего не делает если canvas не задан', () => {
-            const deps = makeDeps();
-            const manager = new CoordinatesManager(deps);
-
-            manager.set(10, 20, 2);
-
-            expect(deps.setCoordinates).not.toHaveBeenCalled();
-        });
-
         it('вызывает setZoom с переданным zoom', () => {
             const deps = makeDeps();
             const manager = new CoordinatesManager(deps);

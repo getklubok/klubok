@@ -27,10 +27,35 @@ func TestCleaner_cleanup(t *testing.T) {
 				querier := mocks.NewQuerierMock(t)
 				querier.EXPECT().
 					AuthCodeCancelOld(mock.Anything, testNow.Add(-authCodeExpires)).
-					Return(nil)
+					Return(nil).
+					Times(1)
 				querier.EXPECT().
 					UserDeleteNotActivated(mock.Anything, testNow.Add(-activateCodeExpires)).
-					Return(nil)
+					Return(nil).
+					Times(1)
+
+				return &Service{
+					querier: querier,
+					log:     zapctx.NewLogger(zap.NewNop()),
+					nowFunc: func() time.Time { return testNow },
+				}
+			},
+		},
+		{
+			// Ошибка чистки кодов не мешает чистке неактивированных пользователей.
+			name: "AuthCodeCancelOld error does not stop UserDeleteNotActivated",
+			srvFunc: func(t *testing.T) *Service {
+				t.Helper()
+
+				querier := mocks.NewQuerierMock(t)
+				querier.EXPECT().
+					AuthCodeCancelOld(mock.Anything, testNow.Add(-authCodeExpires)).
+					Return(errDB).
+					Times(1)
+				querier.EXPECT().
+					UserDeleteNotActivated(mock.Anything, testNow.Add(-activateCodeExpires)).
+					Return(nil).
+					Times(1)
 
 				return &Service{
 					querier: querier,
@@ -56,33 +81,27 @@ func TestCleaner_cleanup(t *testing.T) {
 
 func TestCleaner_cleanupLoop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		testInterval := 3 * time.Second
 		testNow := time.Date(2024, 12, 18, 14, 20, 0, 0, time.UTC)
 
 		querier := mocks.NewQuerierMock(t)
 		querier.EXPECT().
 			AuthCodeCancelOld(mock.Anything, testNow.Add(-authCodeExpires)).
-			Return(nil)
+			Return(nil).
+			Times(1)
 		querier.EXPECT().
 			UserDeleteNotActivated(mock.Anything, testNow.Add(-activateCodeExpires)).
-			Return(nil)
+			Return(nil).
+			Times(1)
 
-		c := &Cleaner{
-			service: &Service{
-				querier: querier,
-				log:     zapctx.NewLogger(zap.NewNop()),
-				nowFunc: func() time.Time { return testNow },
-			},
-			logger:   zap.NewNop(),
-			interval: testInterval,
-			stopChan: make(chan struct{}),
-		}
-
-		go c.cleanupLoop()
+		c := NewCleaner(&Service{
+			querier: querier,
+			log:     zapctx.NewLogger(zap.NewNop()),
+			nowFunc: func() time.Time { return testNow },
+		}, zap.NewNop())
 		synctest.Wait() // goroutine blocked on ticker.C
 
-		time.Sleep(testInterval) // virtual clock advances, ticker fires
-		synctest.Wait()          // goroutine finished processing tick
+		time.Sleep(cleanupInterval) // virtual clock advances, ticker fires
+		synctest.Wait()             // goroutine finished processing tick
 
 		c.Stop()
 	})

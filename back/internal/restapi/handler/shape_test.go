@@ -180,3 +180,44 @@ func TestValidateShape(t *testing.T) {
 		})
 	}
 }
+
+func TestDiagramShapeType(t *testing.T) {
+	tests := []struct {
+		name       string
+		api        oas.DiagramShapeTypeEnum
+		domainType domain.DiagramShapeType
+	}{
+		{name: "square", api: oas.DiagramShapeTypeEnumS, domainType: domain.DiagramShapeTypeSquare},
+		{name: "ellipse", api: oas.DiagramShapeTypeEnumE, domainType: domain.DiagramShapeTypeEllipse},
+		{name: "diamond", api: oas.DiagramShapeTypeEnumD, domainType: domain.DiagramShapeTypeDiamond},
+		{name: "box", api: oas.DiagramShapeTypeEnumB, domainType: domain.DiagramShapeTypeBox},
+		{name: "text", api: oas.DiagramShapeTypeEnumT, domainType: domain.DiagramShapeTypeText},
+		{name: "image", api: oas.DiagramShapeTypeEnumI, domainType: domain.DiagramShapeTypeImage},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := diagramShapeTypeToDomain(tt.api)
+			require.NoError(t, err)
+			assert.Equal(t, tt.domainType, got)
+
+			back, err := diagramShapeTypeFromDomain(tt.domainType)
+			require.NoError(t, err)
+			assert.Equal(t, tt.api, back)
+		})
+	}
+
+	t.Run("legacy CIRCLE is read as ellipse", func(t *testing.T) {
+		got, err := diagramShapeTypeFromDomain(domain.DiagramShapeType("CIRCLE"))
+		require.NoError(t, err)
+		assert.Equal(t, oas.DiagramShapeTypeEnumE, got)
+	})
+
+	t.Run("unknown type", func(t *testing.T) {
+		_, err := diagramShapeTypeToDomain(oas.DiagramShapeTypeEnum("X"))
+		require.Error(t, err)
+
+		_, err = diagramShapeTypeFromDomain(domain.DiagramShapeType("X"))
+		require.Error(t, err)
+	})
+}

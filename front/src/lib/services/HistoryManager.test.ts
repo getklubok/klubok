@@ -2,7 +2,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
 import { HistoryManager, type HistoryManagerDependencies } from './HistoryManager';
-import { canUndo, canRedo, type ConnectionElement, type ShapeElement } from '../stores';
+import {
+    canUndo,
+    canRedo,
+    shapes as shapesStore,
+    connections as connectionsStore,
+    type ConnectionElement,
+    type ShapeElement,
+} from '../stores';
+import { canvasManager } from './CanvasManager';
+import { shapeStoreManager } from './ShapeStoreManager';
 import { HISTORY_LIMIT } from '../constants';
 
 vi.mock('./CanvasManager', () => ({
@@ -162,6 +171,39 @@ describe('HistoryManager', () => {
             expect(harness.conns.get('a-b')).toEqual(makeConn('a', 'b'));
         });
 
+        it('неизменившаяся существующая связь не попадает в запись', () => {
+            const harness = makeHarness([makeShape({ id: 'a' }), makeShape({ id: 'b' })], [makeConn('a', 'b')]);
+            const upsertConnection = vi.fn(harness.deps.upsertConnection);
+            const removeConnection = vi.fn(harness.deps.removeConnection);
+            harness.deps.upsertConnection = upsertConnection;
+            harness.deps.removeConnection = removeConnection;
+
+            harness.manager.run('move-a', () => harness.shapes.set('a', makeShape({ id: 'a', left: 10 })));
+
+            harness.manager.undo();
+            expect(upsertConnection).not.toHaveBeenCalled();
+            expect(removeConnection).not.toHaveBeenCalled();
+            expect(harness.conns.get('a-b')).toEqual(makeConn('a', 'b'));
+        });
+
+        it('связи с дефисом в id применяются с исходными from/to', () => {
+            const harness = makeHarness([makeShape({ id: 'a-b' }), makeShape({ id: 'c' })]);
+            const upsertConnection = vi.fn(harness.deps.upsertConnection);
+            const removeConnection = vi.fn(harness.deps.removeConnection);
+            harness.deps.upsertConnection = upsertConnection;
+            harness.deps.removeConnection = removeConnection;
+
+            harness.manager.run('add', () => {
+                harness.conns.set(connKey(makeConn('a-b', 'c')), makeConn('a-b', 'c'));
+            });
+
+            harness.manager.undo();
+            expect(removeConnection).toHaveBeenCalledWith({ fromShapeId: 'a-b', toShapeId: 'c' });
+
+            harness.manager.redo();
+            expect(upsertConnection).toHaveBeenCalledWith(makeConn('a-b', 'c'));
+        });
+
         it('удаление фигуры каскадно снимает её связи и восстанавливается целиком', () => {
             const harness = makeHarness([makeShape({ id: 'a' }), makeShape({ id: 'b' })], [makeConn('a', 'b')]);
 
@@ -258,17 +300,34 @@ describe('HistoryManager', () => {
                 harness.shapes.set('s1', makeShape({ id: 's1', left: 50 }));
             });
 
-            // Аплайер вызывает run во время применения — guard isApplying пропускает его
-            const nestedRun = vi.spyOn(harness.manager, 'run');
-            harness.manager.undo();
-            expect(nestedRun).not.toHaveBeenCalled();
-            nestedRun.mockRestore();
+            harness.deps.upsertShape = (shape) => {
+                harness.shapes.set(shape.id, { ...shape });
+                // Аплайер вызывает публичный run во время применения — guard isApplying
+                // пропускает мутацию, но не записывает её в историю.
+                harness.manager.run('nested', () => {
+                    harness.shapes.set('s1', { ...shape, left: 999 });
+                });
+            };
 
-            expect(harness.shapes.get('s1')?.left).toBe(0);
+            harness.manager.undo();
+
+            expect(harness.shapes.get('s1')?.left).toBe(999);
+            expect(get(canUndo)).toBe(false);
+            expect(get(canRedo)).toBe(true);
         });
     });
 
     describe('invalidateEntities — чужие правки', () => {
+        it('на пустой истории ничего не меняет', () => {
+            const harness = makeHarness([makeShape({ id: 'a' })]);
+
+            harness.manager.invalidateEntities(['a'], ['a-b']);
+
+            expect(get(canUndo)).toBe(false);
+            expect(get(canRedo)).toBe(false);
+            expect(harness.shapes.has('a')).toBe(true);
+        });
+
         it('удаляет записи о чужой фигуре, оставляя записи о своих', () => {
             const harness = makeHarness([makeShape({ id: 'a', left: 0 }), makeShape({ id: 'b', left: 0 })]);
 
@@ -361,6 +420,28 @@ describe('HistoryManager', () => {
             expect(get(canRedo)).toBe(false);
         });
 
+        it('undo пропускает все записи и не применяет их, если все ссылаются на удалённый Image', () => {
+            const harness = makeHarness([makeShape({ id: 'img', type: 'image', img: 'img-id', left: 0 })]);
+            harness.manager.run('move-image', () => {
+                harness.shapes.set('img', makeShape({ id: 'img', type: 'image', img: 'img-id', left: 10 }));
+            });
+            harness.manager.run('delete-image', () => {
+                harness.shapes.delete('img');
+            });
+            const upsertShape = vi.fn(harness.deps.upsertShape);
+            const removeShapeById = vi.fn(harness.deps.removeShapeById);
+            harness.deps.upsertShape = upsertShape;
+            harness.deps.removeShapeById = removeShapeById;
+
+            harness.manager.undo();
+
+            expect(harness.shapes.has('img')).toBe(false);
+            expect(upsertShape).not.toHaveBeenCalled();
+            expect(removeShapeById).not.toHaveBeenCalled();
+            expect(get(canUndo)).toBe(false);
+            expect(get(canRedo)).toBe(true);
+        });
+
         it('redo создания Image-шейпа после его undo пропускается', () => {
             const harness = makeHarness();
 
@@ -369,10 +450,40 @@ describe('HistoryManager', () => {
             });
             harness.manager.undo();
             expect(harness.shapes.has('img')).toBe(false);
+            const upsertShape = vi.fn(harness.deps.upsertShape);
+            harness.deps.upsertShape = upsertShape;
 
             harness.manager.redo();
             // Восстановление Image невозможно — запись пропущена
             expect(harness.shapes.has('img')).toBe(false);
+            expect(upsertShape).not.toHaveBeenCalled();
+            expect(get(canRedo)).toBe(false);
+        });
+
+        it('redo связи с удалённым Image-шейпом пропускается', () => {
+            const harness = makeHarness([
+                makeShape({ id: 'img', type: 'image', img: 'img-id' }),
+                makeShape({ id: 'a' }),
+            ]);
+            const upsertConnection = vi.fn(harness.deps.upsertConnection);
+            const removeConnection = vi.fn(harness.deps.removeConnection);
+            harness.deps.upsertConnection = upsertConnection;
+            harness.deps.removeConnection = removeConnection;
+
+            harness.manager.run('add-conn', () => {
+                harness.conns.set(connKey(makeConn('img', 'a')), makeConn('img', 'a'));
+            });
+            harness.manager.run('delete-image', () => {
+                harness.shapes.delete('img');
+                harness.conns.delete(connKey(makeConn('img', 'a')));
+            });
+
+            harness.manager.undo();
+            expect(harness.conns.has(connKey(makeConn('img', 'a')))).toBe(false);
+
+            harness.manager.redo();
+            expect(harness.conns.has(connKey(makeConn('img', 'a')))).toBe(false);
+            expect(upsertConnection).not.toHaveBeenCalled();
             expect(get(canRedo)).toBe(false);
         });
 
@@ -423,6 +534,19 @@ describe('HistoryManager', () => {
 
             expect(get(canUndo)).toBe(false);
             expect(get(canRedo)).toBe(false);
+
+            // После reset тот же id снова живой: undo/redo применяются
+            harness.manager.run('create-image-again', () => {
+                harness.shapes.set('img', makeShape({ id: 'img', type: 'image', img: 'img-id', left: 0 }));
+            });
+            harness.manager.run('move-image', () => {
+                harness.shapes.set('img', makeShape({ id: 'img', type: 'image', img: 'img-id', left: 40 }));
+            });
+
+            harness.manager.undo();
+            expect(harness.shapes.get('img')?.left).toBe(0);
+            harness.manager.redo();
+            expect(harness.shapes.get('img')?.left).toBe(40);
         });
     });
 
@@ -452,11 +576,13 @@ describe('HistoryManager', () => {
         it('выстраивает параллельные действия в очередь', async () => {
             const harness = makeHarness();
             const order: string[] = [];
+            let releaseFirst!: () => void;
+            const firstGate = new Promise<void>((resolve) => {
+                releaseFirst = resolve;
+            });
 
             const first = harness.manager.runAsync('first', async () => {
-                await new Promise((resolve) => {
-                    setTimeout(resolve, 20);
-                });
+                await firstGate;
                 order.push('first-body');
                 harness.shapes.set('s1', makeShape({ id: 's1' }));
             });
@@ -465,6 +591,10 @@ describe('HistoryManager', () => {
                 harness.shapes.set('s2', makeShape({ id: 's2' }));
             });
 
+            await Promise.resolve();
+            expect(order).toEqual([]);
+
+            releaseFirst();
             await Promise.all([first, second]);
             expect(order).toEqual(['first-body', 'second-body']);
 
@@ -473,6 +603,27 @@ describe('HistoryManager', () => {
             expect(harness.shapes.has('s2')).toBe(false);
             harness.manager.undo();
             expect(harness.shapes.has('s1')).toBe(false);
+        });
+
+        it('во время применения undo выполняет действие без записи в историю', async () => {
+            const harness = makeHarness([makeShape({ id: 's1', left: 0 })]);
+            harness.manager.run('move', () => harness.shapes.set('s1', makeShape({ id: 's1', left: 50 })));
+
+            let nestedPromise: Promise<void> | undefined;
+            harness.deps.upsertShape = (shape) => {
+                harness.shapes.set(shape.id, { ...shape });
+                nestedPromise = harness.manager.runAsync('nested', async () => {
+                    harness.shapes.set('nested', makeShape({ id: 'nested' }));
+                });
+            };
+
+            harness.manager.undo();
+            expect(nestedPromise).toBeDefined();
+            await nestedPromise;
+
+            expect(harness.shapes.has('nested')).toBe(true);
+            expect(get(canUndo)).toBe(false);
+            expect(get(canRedo)).toBe(true);
         });
 
         it('ошибка действия не блокирует очередь', async () => {
@@ -669,6 +820,78 @@ describe('HistoryManager', () => {
                 expect(get(canUndo)).toBe(model.canUndo);
                 expect(get(canRedo)).toBe(model.canRedo);
             }
+        });
+    });
+    describe('guard-ветки и defaultDeps', () => {
+        it('invalidateEntities не меняет историю, если записи не совпали', () => {
+            const harness = makeHarness([makeShape({ id: 'a', left: 0 })]);
+            harness.manager.run('move-a', () => harness.shapes.set('a', makeShape({ id: 'a', left: 10 })));
+
+            harness.manager.invalidateEntities(['unrelated'], ['x-y']);
+
+            expect(get(canUndo)).toBe(true);
+            harness.manager.undo();
+            expect(harness.shapes.get('a')?.left).toBe(0);
+        });
+
+        it('diffState пропускает одинаковые ссылки до/после', () => {
+            const harness = makeHarness();
+            const same = new Map([['s1', undefined]]);
+            const manager = harness.manager as unknown as {
+                diffState: (name: string, before: unknown, after: unknown) => unknown;
+            };
+
+            const entry = manager.diffState(
+                'noop',
+                { shapes: same, connections: new Map() },
+                { shapes: new Map(same), connections: new Map() },
+            );
+
+            expect(entry).toBeNull();
+        });
+
+        it('smoke: defaultDeps работают с реальными сторами и моками менеджеров', () => {
+            vi.clearAllMocks();
+            shapesStore.set([]);
+            connectionsStore.set([]);
+            const shape = makeShape({ id: 's1', left: 0 });
+            const fabricGroup = { name: 's1' } as ShapeElement['fabricGroup'];
+            const manager = new HistoryManager();
+
+            vi.mocked(shapeStoreManager.getById).mockReturnValue({ ...shape, fabricGroup });
+            manager.run('create', () => shapesStore.set([shape]));
+            manager.undo();
+            expect(canvasManager.removeShape).toHaveBeenCalledWith(fabricGroup);
+
+            vi.mocked(shapeStoreManager.getById).mockReturnValue(undefined);
+            manager.redo();
+            expect(canvasManager.upsertShape).toHaveBeenCalledWith(expect.objectContaining({ id: 's1' }));
+            expect(canvasManager.discardActiveObject).toHaveBeenCalled();
+
+            connectionsStore.set([
+                {
+                    fromElement: { name: 's1' } as unknown as import('../stores').Connection['fromElement'],
+                    toElement: { name: 's2' } as unknown as import('../stores').Connection['toElement'],
+                    connectionObject: {} as never,
+                },
+                {
+                    fromElement: {} as unknown as import('../stores').Connection['fromElement'],
+                    toElement: { name: 's2' } as unknown as import('../stores').Connection['toElement'],
+                    connectionObject: {} as never,
+                },
+            ]);
+            manager.run('clear-connections', () => connectionsStore.set([]));
+            manager.undo();
+            expect(canvasManager.upsertConnection).toHaveBeenCalledWith({
+                fromShapeId: 's1',
+                toShapeId: 's2',
+            });
+
+            manager.redo();
+            expect(canvasManager.removeConnection).toHaveBeenCalledWith({
+                fromShapeId: 's1',
+                toShapeId: 's2',
+            });
         });
     });
 });

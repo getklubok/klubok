@@ -19,6 +19,11 @@ const (
 	defaultSessionCacheTTL  = 10 * time.Minute
 )
 
+var (
+	errAuthUnauthorized = errors.New("unauthorized")
+	errAuthInternal     = errors.New("internal server error")
+)
+
 type Security struct {
 	sessionService SessionService
 	sessionUpdater SessionUpdater
@@ -56,11 +61,11 @@ func (s *Security) HandleSessionCookie(ctx context.Context, _ oas.OperationName,
 	if err != nil {
 		if errors.Is(err, domain.ErrSessionNotFound) {
 			zapctx.Grasp(ctx, s.log).Warn("Session not found")
-			return ctx, errors.New("unauthorized")
+			return ctx, errAuthUnauthorized
 		}
 
 		zapctx.Grasp(ctx, s.log).Error("Find session", zap.Error(err))
-		return ctx, errors.New("internal server error")
+		return ctx, errAuthInternal
 	}
 
 	claims := domain.Claims{

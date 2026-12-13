@@ -560,12 +560,12 @@ export class CanvasManager {
             historyManager.run('update-shape', () => {
                 shapeStoreManager.update({
                     ...shape,
-                    left: obj.left || shape.left,
-                    top: obj.top || shape.top,
-                    width: obj.width || shape.width,
-                    height: obj.height || shape.height,
-                    scaleX: obj.scaleX || shape.scaleX,
-                    scaleY: obj.scaleY || shape.scaleY,
+                    left: obj.left ?? shape.left,
+                    top: obj.top ?? shape.top,
+                    width: obj.width ?? shape.width,
+                    height: obj.height ?? shape.height,
+                    scaleX: obj.scaleX ?? shape.scaleX,
+                    scaleY: obj.scaleY ?? shape.scaleY,
                 });
             });
         }

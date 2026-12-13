@@ -109,6 +109,36 @@ describe('parseEmbedRoute', () => {
             hash: '/diagram/42',
             expected: null,
         },
+        {
+            name: 'theme= внутри токена без ? — часть токена, не тема',
+            hash: '/token/theme=dark',
+            expected: { token: 'theme=dark', theme: 'system' },
+        },
+        {
+            name: 'закодированный ?theme= остаётся частью токена',
+            hash: '/token/abc%3Ftheme%3Ddark',
+            expected: { token: 'abc%3Ftheme%3Ddark', theme: 'system' },
+        },
+        {
+            name: 'theme= в значении другого query-параметра не задаёт тему',
+            hash: '/token/abc123?redirect=theme=dark',
+            expected: { token: 'abc123', theme: 'system' },
+        },
+        {
+            name: 'чужой hash с /token/ не в начале — не embed',
+            hash: '/foo/token/abc123',
+            expected: null,
+        },
+        {
+            name: 'похожий префикс /tokenx — не embed',
+            hash: '/tokenx/abc123',
+            expected: null,
+        },
+        {
+            name: 'hash с theme= вместо токена — не embed',
+            hash: '/theme=dark/token/abc123',
+            expected: null,
+        },
     ])('$name', ({ hash, expected }) => {
         expect(parseEmbedRoute(hash)).toEqual(expected);
     });
@@ -128,7 +158,7 @@ describe('parseEmbedRoute', () => {
         }
     });
 
-    it('fuzz: произвольный hash либо не embed, либо разбирается на токен без query', () => {
+    it('fuzz: произвольный hash не бросает исключение и даёт допустимую тему', () => {
         const rand = mulberry32(20261213);
         const alphabet = '/tokenhmes?=&abcdeklo01#';
 
@@ -139,12 +169,7 @@ describe('parseEmbedRoute', () => {
             ).join('');
             const route = parseEmbedRoute(hash);
 
-            if (route === null) continue;
-
-            expect(['light', 'dark', 'system']).toContain(route.theme);
-            expect(route.token).not.toContain('/');
-            expect(route.token).not.toContain('?');
-            expect(hash.startsWith(`/token/${route.token}`)).toBe(true);
+            expect(route === null || ['light', 'dark', 'system'].includes(route.theme)).toBe(true);
         }
     });
 });

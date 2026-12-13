@@ -7,7 +7,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"go.uber.org/zap"
 
@@ -16,20 +15,34 @@ import (
 	"klubok/internal/domain"
 )
 
+// timeout — потолок ожидания сигнала от горутины Updater.
+const timeout = 5 * time.Second
+
 func TestUpdater_UpdateTime(t *testing.T) {
-	su := &Updater{
-		cache:   make(map[domain.SessionID]time.Time),
-		nowFunc: func() time.Time { return time.Date(2024, 12, 18, 14, 20, 0, 0, time.UTC) },
-	}
+	const sessionID = domain.SessionID("01JHHXTMRFMJ4DQJVTVCHZSZX3")
 
-	_, ok := su.cache[domain.SessionID("01JHHXTMRFMJ4DQJVTVCHZSZX3")]
-	assert.False(t, ok)
+	checkedAt := time.Date(2024, 12, 18, 14, 20, 0, 0, time.UTC)
 
-	su.UpdateTime(domain.SessionID("01JHHXTMRFMJ4DQJVTVCHZSZX3"))
+	querier := mocks.NewQuerierMock(t)
+	querier.EXPECT().
+		SessionUpdateCheckedAt(mock.Anything, sessionID.String(), checkedAt).
+		Return(sqlc.Session{ID: sessionID.String()}, nil).
+		Once()
 
-	actual, ok := su.cache[domain.SessionID("01JHHXTMRFMJ4DQJVTVCHZSZX3")]
-	assert.True(t, ok)
-	assert.Equal(t, time.Date(2024, 12, 18, 14, 20, 0, 0, time.UTC), actual)
+	// Через публичный UpdateTime: время попадает в pending-обновления и
+	// сохраняется в БД при следующем save.
+	su := NewUpdater(&Service{querier: querier}, 7, zap.NewNop())
+	defer su.Stop()
+
+	su.nowFunc = func() time.Time { return checkedAt }
+	su.UpdateTime(sessionID)
+
+	su.save()
+	su.saveWG.Wait()
+
+	// Повторный save не должен отправлять ту же сессию ещё раз.
+	su.save()
+	su.saveWG.Wait()
 }
 
 func TestUpdater_StopSavesPendingUpdates(t *testing.T) {
@@ -62,16 +75,25 @@ func TestUpdater_StopSavesPendingUpdates(t *testing.T) {
 		close(stopped)
 	}()
 
-	<-started
+	select {
+	case <-started:
+	case <-time.After(timeout):
+		t.Fatal("save не дошёл до SessionUpdateCheckedAt")
+	}
 
 	select {
 	case <-stopped:
-		t.Fatal("Stop вернулся до завершения сохранения")
+		t.Fatal("Stop вернул до завершения сохранения")
 	default:
 	}
 
 	releaseSave()
-	<-stopped
+
+	select {
+	case <-stopped:
+	case <-time.After(timeout):
+		t.Fatal("Stop не вернулся после завершения сохранения")
+	}
 }
 
 func TestUpdater_saveLoop(t *testing.T) {
@@ -93,7 +115,6 @@ func TestUpdater_saveLoop(t *testing.T) {
 			logger:      zap.NewNop(),
 
 			saveInterval: testSaveInterval,
-			cache:        make(map[domain.SessionID]time.Time),
 			stopChan:     make(chan struct{}),
 
 			nowFunc: func() time.Time { return now },
@@ -110,6 +131,16 @@ func TestUpdater_saveLoop(t *testing.T) {
 }
 
 func TestUpdater_save(t *testing.T) {
+	const (
+		firstSession  = domain.SessionID("01JHHXTMRFMJ4DQJVTVCHZSZX3")
+		secondSession = domain.SessionID("01JHHXTMRFMJ4DQJVTVCHZSZX4")
+		thirdSession  = domain.SessionID("01JHHXTMRFMJ4DQJVTVCHZSZX5")
+	)
+
+	first := time.Date(2024, 12, 18, 14, 15, 0, 0, time.UTC)
+	second := time.Date(2024, 12, 18, 14, 16, 0, 0, time.UTC)
+	third := time.Date(2024, 12, 18, 14, 17, 0, 0, time.UTC)
+
 	tests := []struct {
 		name    string
 		srvFunc func(t *testing.T) *Updater
@@ -121,24 +152,55 @@ func TestUpdater_save(t *testing.T) {
 
 				querier := mocks.NewQuerierMock(t)
 				querier.EXPECT().
-					SessionUpdateCheckedAt(mock.Anything, "01JHHXTMRFMJ4DQJVTVCHZSZX3", time.Date(2024, 12, 18, 14, 15, 0, 0, time.UTC)).
+					SessionUpdateCheckedAt(mock.Anything, firstSession.String(), first).
 					Return(sqlc.Session{
-						ID:        "01JHHXTMRFMJ4DQJVTVCHZSZX3",
+						ID:        firstSession.String(),
 						Cid:       "cid",
 						Uid:       "uid",
-						CheckedAt: time.Date(2024, 12, 18, 14, 15, 0, 0, time.UTC),
-					}, nil)
+						CheckedAt: first,
+					}, nil).
+					Once()
 
-				return &Updater{
-					service: &Service{
-						querier: querier,
-					},
-					logger: zap.NewNop(),
-					cache: map[domain.SessionID]time.Time{
-						domain.SessionID("01JHHXTMRFMJ4DQJVTVCHZSZX3"): time.Date(2024, 12, 18, 14, 15, 0, 0, time.UTC),
-					},
-					stopChan: make(chan struct{}),
+				su := NewUpdater(&Service{querier: querier}, 7, zap.NewNop())
+				su.nowFunc = func() time.Time { return first }
+				su.UpdateTime(firstSession)
+
+				return su
+			},
+		},
+		{
+			name: "One error does not stop saving other sessions",
+			srvFunc: func(t *testing.T) *Updater {
+				t.Helper()
+
+				querier := mocks.NewQuerierMock(t)
+				querier.EXPECT().
+					SessionUpdateCheckedAt(mock.Anything, firstSession.String(), first).
+					Return(sqlc.Session{ID: firstSession.String()}, nil).
+					Times(1)
+				querier.EXPECT().
+					SessionUpdateCheckedAt(mock.Anything, secondSession.String(), second).
+					Return(sqlc.Session{}, errDB).
+					Times(1)
+				querier.EXPECT().
+					SessionUpdateCheckedAt(mock.Anything, thirdSession.String(), third).
+					Return(sqlc.Session{ID: thirdSession.String()}, nil).
+					Times(1)
+
+				su := NewUpdater(&Service{querier: querier}, 7, zap.NewNop())
+				for _, pending := range []struct {
+					id        domain.SessionID
+					checkedAt time.Time
+				}{
+					{firstSession, first},
+					{secondSession, second},
+					{thirdSession, third},
+				} {
+					su.nowFunc = func() time.Time { return pending.checkedAt }
+					su.UpdateTime(pending.id)
 				}
+
+				return su
 			},
 		},
 		{
@@ -146,11 +208,7 @@ func TestUpdater_save(t *testing.T) {
 			srvFunc: func(t *testing.T) *Updater {
 				t.Helper()
 
-				return &Updater{
-					logger:   zap.NewNop(),
-					cache:    map[domain.SessionID]time.Time{},
-					stopChan: make(chan struct{}),
-				}
+				return NewUpdater(&Service{querier: mocks.NewQuerierMock(t)}, 7, zap.NewNop())
 			},
 		},
 	}
@@ -160,10 +218,12 @@ func TestUpdater_save(t *testing.T) {
 			defer srv.Stop() // на случай если тест упадет
 
 			srv.save()
-
 			srv.saveWG.Wait()
 
-			assert.Empty(t, srv.cache)
+			// После save кэш пуст: повторный save не делает новых запросов
+			// (ожидания моков заданы с Times(1)).
+			srv.save()
+			srv.saveWG.Wait()
 		})
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -36,6 +37,7 @@ func TestCleaner_Process(t *testing.T) {
 		wantDeleteCalls    int
 		wantOriginalExists bool
 		wantFullExists     bool
+		wantSleeps         []time.Duration
 	}{
 		{
 			name:               "Referenced blob is kept",
@@ -52,6 +54,7 @@ func TestCleaner_Process(t *testing.T) {
 			name:            "Transient delete error is retried",
 			deleteErrs:      []error{errDelete},
 			wantDeleteCalls: 3,
+			wantSleeps:      []time.Duration{time.Second},
 		},
 		{
 			name:               "Permanent delete error gives up",
@@ -59,6 +62,7 @@ func TestCleaner_Process(t *testing.T) {
 			wantDeleteCalls:    3,
 			wantOriginalExists: true,
 			wantFullExists:     true,
+			wantSleeps:         []time.Duration{time.Second, 5 * time.Second},
 		},
 		{
 			name:               "Reference check error gives up",
@@ -66,6 +70,7 @@ func TestCleaner_Process(t *testing.T) {
 			wantDeleteCalls:    0,
 			wantOriginalExists: true,
 			wantFullExists:     true,
+			wantSleeps:         []time.Duration{time.Second, 5 * time.Second},
 		},
 	}
 
@@ -85,13 +90,15 @@ func TestCleaner_Process(t *testing.T) {
 				Return(tt.exists, tt.existsErr)
 
 			cleaner := newCleaner(store, querier, newBlobLocker(), nil, zapctx.NewLogger(zap.NewNop()))
-			cleaner.sleep = func(context.Context, time.Duration) {}
+			var sleeps []time.Duration
+			cleaner.sleep = func(_ context.Context, d time.Duration) { sleeps = append(sleeps, d) }
 
 			cleaner.process(context.Background(), Blob{Hash: hash, Mime: mimePNG})
 
 			assert.Equal(t, tt.wantDeleteCalls, store.deleteCallCount())
 			assert.Equal(t, tt.wantOriginalExists, objectExists(t, store, originalKey))
 			assert.Equal(t, tt.wantFullExists, objectExists(t, store, fullKey))
+			assert.Equal(t, tt.wantSleeps, sleeps)
 		})
 	}
 }
@@ -113,6 +120,48 @@ func TestCleaner_EnqueueOverflow(t *testing.T) {
 	entries := observedLogs.FilterMessage("Image cleanup queue is full, blobs will leak").All()
 	require.Len(t, entries, 1)
 	assert.Equal(t, "req-1", entries[0].ContextMap()["request_id"])
+}
+
+func TestCleaner_EnqueueRealQueueOverflow(t *testing.T) {
+	observedCore, observedLogs := observer.New(zapcore.WarnLevel)
+	cleaner := newCleaner(newFakeStorage(), mocks.NewQuerierMock(t), newBlobLocker(), nil, zapctx.NewLogger(zap.New(observedCore)))
+
+	for i := range cleanupQueueSize {
+		cleaner.enqueue(context.Background(), []Blob{{Hash: strconv.Itoa(i), Mime: mimePNG}})
+	}
+	require.Len(t, cleaner.queue, cleanupQueueSize)
+
+	cleaner.enqueue(context.Background(), []Blob{{Hash: "overflow", Mime: mimePNG}})
+
+	assert.Len(t, cleaner.queue, cleanupQueueSize)
+	assert.Equal(t, 1, observedLogs.FilterMessage("Image cleanup queue is full, blobs will leak").Len())
+}
+
+func TestCleaner_ProcessCanceledDuringRetry(t *testing.T) {
+	const hash = "hash"
+
+	originalKey := storage.OriginalKey(hash, extPNG)
+
+	store := newFakeStorage()
+	putTestObject(t, store, originalKey)
+	putTestObject(t, store, storage.FullKey(hash, extPNG))
+	store.deleteErrs[originalKey] = []error{errors.New("delete failed")}
+
+	querier := mocks.NewQuerierMock(t)
+	querier.EXPECT().
+		ImageExistsByBlobHash(mock.Anything, hash).
+		Return(false, nil)
+
+	cleaner := newCleaner(store, querier, newBlobLocker(), nil, zapctx.NewLogger(zap.NewNop()))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cleaner.sleep = func(context.Context, time.Duration) { cancel() }
+
+	cleaner.process(ctx, Blob{Hash: hash, Mime: mimePNG})
+
+	// Отмена во время паузы между попытками: повтора нет, файл остаётся на месте.
+	assert.Equal(t, 1, store.deleteCallCount())
+	assert.True(t, objectExists(t, store, originalKey))
 }
 
 func TestCleaner_RepeatedDelete(t *testing.T) {
@@ -137,9 +186,29 @@ func TestCleaner_RepeatedDelete(t *testing.T) {
 }
 
 func TestCleaner_StartStop(t *testing.T) {
-	cleaner := newCleaner(newFakeStorage(), mocks.NewQuerierMock(t), newBlobLocker(), nil, zapctx.NewLogger(zap.NewNop()))
+	const hash = "hash"
 
+	store := newFakeStorage()
+	putTestObject(t, store, storage.OriginalKey(hash, extPNG))
+	store.deleteCh = make(chan string, 2)
+
+	querier := mocks.NewQuerierMock(t)
+	querier.EXPECT().
+		ImageExistsByBlobHash(mock.Anything, hash).
+		Return(false, nil)
+
+	cleaner := newCleaner(store, querier, newBlobLocker(), nil, zapctx.NewLogger(zap.NewNop()))
 	cleaner.start(context.Background())
+
+	cleaner.enqueue(context.Background(), []Blob{{Hash: hash, Mime: mimePNG}})
+
+	select {
+	case key := <-store.deleteCh:
+		assert.Equal(t, storage.OriginalKey(hash, extPNG), key)
+	case <-time.After(time.Second):
+		t.Fatal("cleanup worker did not delete the blob")
+	}
+
 	cleaner.stop()
 	cleaner.stop()
 }

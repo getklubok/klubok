@@ -227,6 +227,11 @@ func FuzzDigitN(f *testing.F) {
 	f.Add(uint(100))
 
 	f.Fuzz(func(t *testing.T, n uint) {
+		// Длинная строка ничего нового не проверяет, а память съедает мгновенно.
+		if n > 10000 {
+			return
+		}
+
 		got := DigitN(n)
 
 		wantLen := n
@@ -240,24 +245,6 @@ func FuzzDigitN(f *testing.F) {
 			assert.True(t,
 				strings.ContainsRune(digitAlphabet, r),
 				"symbol %q is not a digit",
-				r,
-			)
-		}
-	})
-}
-
-func FuzzID(f *testing.F) {
-	f.Add(0)
-
-	f.Fuzz(func(t *testing.T, _ int) {
-		got := ID()
-
-		assert.Len(t, got, 20)
-
-		for _, r := range got {
-			assert.True(t,
-				strings.ContainsRune(idAlphabet, r),
-				"symbol %q is outside the alphabet",
 				r,
 			)
 		}

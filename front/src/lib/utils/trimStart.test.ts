@@ -24,21 +24,24 @@ describe('trimStart', () => {
         { name: 'пустая строка', str: '', maxLength: 5, expected: '' },
         { name: 'длиннее лимита — многоточие и хвост', str: 'abcdefgh', maxLength: 6, expected: '...fgh' },
         { name: 'лимит 3 — только многоточие', str: 'abcdefgh', maxLength: 3, expected: '...' },
+        { name: 'лимит 2 — многоточие', str: 'abcdefgh', maxLength: 2, expected: '...' },
+        { name: 'лимит 0 — многоточие', str: 'abcdefgh', maxLength: 0, expected: '...' },
+        { name: 'короткая строка при лимите 2', str: 'a', maxLength: 2, expected: 'a' },
     ])('$name', ({ str, maxLength, expected }) => {
         expect(trimStart(str, maxLength)).toBe(expected);
     });
 
-    it('fuzz: результат не длиннее лимита и сохраняет конец строки', () => {
+    it('fuzz: результат не длиннее max(maxLength, 3) и сохраняет конец строки', () => {
         const rand = mulberry32(20261212);
         const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789абвгд';
 
         for (let i = 0; i < 1000; i++) {
             const length = Math.floor(rand() * 40);
             const str = Array.from({ length }, () => alphabet[Math.floor(rand() * alphabet.length)]).join('');
-            const maxLength = 3 + Math.floor(rand() * 30);
+            const maxLength = Math.floor(rand() * 33);
             const trimmed = trimStart(str, maxLength);
 
-            expect(trimmed.length <= maxLength).toBe(true);
+            expect(trimmed.length <= Math.max(maxLength, 3)).toBe(true);
             if (str.length > maxLength) {
                 expect(trimmed.startsWith('...')).toBe(true);
                 expect(str.endsWith(trimmed.slice(3))).toBe(true);

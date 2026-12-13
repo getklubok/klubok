@@ -89,6 +89,41 @@ func TestAvatarJPEGInvalidData(t *testing.T) {
 	assert.Nil(t, got)
 }
 
+func TestCenterSquare(t *testing.T) {
+	tests := []struct {
+		name   string
+		bounds image.Rectangle
+		want   image.Rectangle
+	}{
+		{
+			name:   "landscape 5x3",
+			bounds: image.Rect(0, 0, 5, 3),
+			want:   image.Rect(1, 0, 4, 3),
+		},
+		{
+			name:   "portrait 3x5",
+			bounds: image.Rect(0, 0, 3, 5),
+			want:   image.Rect(0, 1, 3, 4),
+		},
+		{
+			name:   "already square",
+			bounds: image.Rect(0, 0, 4, 4),
+			want:   image.Rect(0, 0, 4, 4),
+		},
+		{
+			name:   "subimage with offset min",
+			bounds: image.Rect(10, 20, 15, 23),
+			want:   image.Rect(11, 20, 14, 23),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, centerSquare(tt.bounds))
+		})
+	}
+}
+
 func FuzzAvatarJPEG(f *testing.F) {
 	f.Add(tinyPNG(), int64(1<<20), 1_000_000)
 	f.Add([]byte("not an image"), int64(1<<20), 1_000_000)

@@ -9,8 +9,12 @@ const STORAGE_KEY = 'klubok-theme';
 /** Считывает тему из localStorage, fallback — 'system'. */
 function readStoredTheme(): Theme {
     if (typeof window === 'undefined') return 'system';
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    if (stored === 'light' || stored === 'dark' || stored === 'system') return stored;
+    try {
+        const stored = window.localStorage.getItem(STORAGE_KEY);
+        if (stored === 'light' || stored === 'dark' || stored === 'system') return stored;
+    } catch {
+        // localStorage может быть недоступен (private mode и т.п.) — fallback на системную
+    }
     return 'system';
 }
 

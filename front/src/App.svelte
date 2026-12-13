@@ -113,7 +113,10 @@
         window.addEventListener('hashchange', updateCurrentDiagramId);
     });
 
-    onDestroy(() => unsubscribeTheme?.());
+    onDestroy(() => {
+        unsubscribeTheme?.();
+        window.removeEventListener('hashchange', updateCurrentDiagramId);
+    });
 
     // Применяем разрешённую тему к <html> и CSS-переменной при каждом изменении.
     // В embed-режиме тему локально управляет EmbedPage (embedTheme), поэтому не перезаписываем её.
