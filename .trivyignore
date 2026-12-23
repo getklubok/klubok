@@ -26,3 +26,7 @@ CVE-2026-140044 exp:2027-01-31
 
 # github.com/klauspost/compress in github.com/prometheus/client_golang
 CVE-2026-116591 exp:2027-01-31
+
+# golang.org/x/net in make tool-database-goose
+CVE-2026-97044 exp:2027-01-31
+CVE-2026-97047 exp:2027-01-31
