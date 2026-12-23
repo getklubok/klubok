@@ -96,7 +96,7 @@ tool-database: tool-database-goose tool-database-sqlc
 
 .PHONY: tool-database-goose
 tool-database-goose:
-	@go install -ldflags="-s -w" github.com/pressly/goose/v3/cmd/goose@v3.30.0
+	@go install -ldflags="-s -w" github.com/pressly/goose/v3/cmd/goose@v3.30.2
 
 .PHONY: tool-database-sqlc
 tool-database-sqlc:
