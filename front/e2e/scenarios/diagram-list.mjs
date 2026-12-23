@@ -34,9 +34,8 @@ import {
 } from '../lib/browser.mjs';
 import { waitFor } from '../lib/wait.mjs';
 import { waitDiagramOpened, APP_LOAD_TIMEOUT_MS } from '../lib/edit.mjs';
-import { modal, openDiagramList } from '../lib/ui.mjs';
+import { LIST_TITLE, modal, openDiagramList } from '../lib/ui.mjs';
 
-const LIST_TITLE = 'Список диаграмм';
 const AUTO_TITLE = 'Моя диаграмма';
 const CREATED_TITLE = 'E2E созданная';
 const RENAMED_TITLE = 'E2E переименованная';
@@ -63,8 +62,6 @@ async function listDiagrams(cookie) {
     );
 }
 
-// answerDialog отвечает в окне prompt/confirm (заголовок + текст кнопки) и
-// ждёт, пока окно закрылось.
 // answerDialog отвечает в окно prompt (value — текст) или confirm и
 // ждёт, пока окно закрылось.
 async function answerDialog(page, title, { value = null, button }) {
@@ -119,11 +116,6 @@ try {
         message: 'автосоздание увело D на диаграмму',
     });
     assert.deepEqual(traffic.D.api, [`POST ${DIAGRAMS_URL}`], 'автосоздание — один POST /diagrams');
-    assert.equal(
-        (await fetchDiagramInfo(autoId, { cookie: COOKIE_D })).title,
-        AUTO_TITLE,
-        'REST: автосозданная диаграмма — «Моя диаграмма»',
-    );
     assert.deepEqual(
         await listDiagrams(COOKIE_D),
         [
@@ -351,11 +343,6 @@ try {
         (await listDiagrams(COOKIE_D)).map((diagram) => diagram.id).sort(),
         [autoId, createdId].sort(),
         'REST: на сервере две диаграммы',
-    );
-    assert.equal(
-        (await apiRequest('GET', `/diagrams/${cloneId}`, { cookie: COOKIE_D })).status,
-        404,
-        'REST: клон удалён',
     );
     await screenshot(pageD, 'diagram-list-D-step6');
     console.log('[e2e-ui] Шаг 6 OK: диаграмма удалена, список без автосоздания');

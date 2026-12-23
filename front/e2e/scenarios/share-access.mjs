@@ -3,8 +3,8 @@
 //    пользователя показывает алерт об ошибке, участник не добавляется;
 // 2) A приглашает D с правом VIEW — POST /collaborators, D появляется в списке
 //    с бейджем «Просмотр»;
-// 3) D открывает диаграмму: read-only (бейдж «Просмотр», только инструменты
-//    зрителя), драг фигуры не двигает её и не пишет на сервер;
+// 3) D открывает диаграмму: UI в режиме просмотра (бейдж «Просмотр»,
+//    тулбар зрителя); поведение read-only покрывает viewer-readonly;
 // 4) A удаляет D — DELETE /collaborators/{id}, на сервере нет участников;
 //    после перезагрузки D получает 404 и не видит диаграмму.
 // Запуск: make e2e-ui ARGS=share-access (из корня) или cd front && bun e2e/scenarios/share-access.mjs.
@@ -24,31 +24,15 @@ import {
     launchBrowser,
     openDiagramPage,
     createTrafficSink,
-    drag,
     screenshot,
     assertTrafficClean,
-    viewportTransform,
-    sceneToScreen,
     allowErrors,
 } from '../lib/browser.mjs';
 import { waitFor } from '../lib/wait.mjs';
-import {
-    assertNoWrites,
-    assertViewerUi,
-    waitShapes,
-    shapeCenter,
-    canvasShapePosition,
-    reloadPage,
-    APP_LOAD_TIMEOUT_MS,
-} from '../lib/edit.mjs';
-import { modal, openDiagramList, closeModal } from '../lib/ui.mjs';
+import { assertViewerUi, reloadPage, APP_LOAD_TIMEOUT_MS } from '../lib/edit.mjs';
+import { LIST_TITLE, modal, openDiagramList, closeModal } from '../lib/ui.mjs';
 
 const ACCESS_TITLE = 'Общий доступ к диаграмме';
-const LIST_TITLE = 'Список диаграмм';
-// Смещение драга в координатах сцены: запас больше допуска позиции, чтобы
-// «фигура не двигалась» не проходило случайно.
-const DRAG_DELTA = { x: 120, y: 90 };
-const POSITION_TOLERANCE = 1;
 
 // openAccessModal открывает из списка диаграмм окно доступа к stand-диаграмме.
 async function openAccessModal(page, stand) {
@@ -86,7 +70,6 @@ let stand;
 
 try {
     stand = await createStandData({ collaborators: [] });
-    const [shapeA] = stand.shapes;
     console.log(`[e2e-ui] Диаграмма стенда: ${stand.diagramId} (без участников)`);
 
     browser = await launchBrowser();
@@ -154,31 +137,6 @@ try {
     });
     await assertViewerUi(pageD, 'D');
 
-    // Таймеры страницы двигаем вручную (см. assertNoWrites).
-    await pageD.clock.install();
-    const vptD = await viewportTransform(pageD);
-    await pageD.mouse.click(...shapeCenter(vptD, shapeA));
-    await waitFor(
-        async () => {
-            const { left, top } = await canvasShapePosition(pageD, shapeA.id);
-
-            return Math.abs(left - shapeA.l) <= POSITION_TOLERANCE && Math.abs(top - shapeA.t) <= POSITION_TOLERANCE;
-        },
-        { message: 'D выделил фигуру: на канвасе исходная позиция' },
-    );
-    const [fromX, fromY] = shapeCenter(vptD, shapeA);
-    await drag(
-        pageD,
-        [fromX, fromY],
-        sceneToScreen(vptD, { x: shapeA.l + shapeA.w / 2 + DRAG_DELTA.x, y: shapeA.t + shapeA.h / 2 + DRAG_DELTA.y }),
-    );
-    await waitShapes(pageD, stand.shapes.length, 'D: число фигур не изменилось');
-    assert.deepEqual(
-        await canvasShapePosition(pageD, shapeA.id),
-        { left: shapeA.l, top: shapeA.t },
-        'драг зрителя не двигает фигуру',
-    );
-    await assertNoWrites(pageD, traffic.D, 'D', 'не должен отправлять записи (драг зрителя)');
     await screenshot(pageD, 'share-access-D-step3');
     console.log('[e2e-ui] Шаг 3 OK: D видит диаграмму только для просмотра');
 

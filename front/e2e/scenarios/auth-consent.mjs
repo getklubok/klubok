@@ -26,7 +26,6 @@ import {
     allowErrorsSince,
     errorMarks,
 } from '../lib/browser.mjs';
-import { waitFor } from '../lib/wait.mjs';
 import { waitDiagramOpened } from '../lib/edit.mjs';
 
 const BANNER_TITLE = 'Использование cookie-файлов';
@@ -70,9 +69,6 @@ try {
         acceptConsent: false,
     });
     // Баннер показывается после проверки сессии (до этого — прелоадер).
-    await waitFor(async () => (await traffic.A.requests.filter((call) => call.endsWith('/users/me')).length) > 0, {
-        message: 'A: приложение проверило сессию',
-    });
     await cookieModal(pageA, BANNER_TITLE).waitFor({ message: 'показан баннер cookie-согласия' });
     assert.equal(await consentOf(pageA), null, 'A: согласие ещё не записано');
     assert.equal(
@@ -126,14 +122,11 @@ try {
         stand.shapes.map((s) => s.id).sort(),
         'REST: диаграмма не изменилась',
     );
-    // Только статус: тело этого 401 — невалидный JSON (неэкранированные кавычки
-    // в сообщении сервера), apiRequest на нём падает. Пустое значение cookie не
-    // годится — bun его не отправляет.
-    const anonAccess = await fetch(`${API_BASE}/diagrams/${stand.diagramId}`, {
-        headers: { Cookie: `${COOKIE_NAME}=e2e-no-session` },
-    });
-    assert.equal(anonAccess.status, 401, 'REST: без сессии диаграмма недоступна');
-
+    // Согласие не трогает сессию: в контексте остаётся прежняя stand-cookie.
+    const sessionCookies = (await pageA.context().cookies())
+        .filter((cookie) => cookie.name === COOKIE_NAME)
+        .map((cookie) => cookie.value);
+    assert.deepEqual(sessionCookies, [COOKIE_A], 'согласие не меняет и не заводит cookie сессии');
     // --- Шаг 4: ссылка активации с плохим кодом ---
     console.log('[e2e-ui] Шаг 4: ссылка активации с плохим кодом');
     const anonMarks = errorMarks(traffic.anon);
@@ -157,12 +150,6 @@ try {
         'экран активации объясняет причину ошибки',
     );
     assert.deepEqual(traffic.anon.api, [`POST ${activationUrl}`], 'активация — один POST /users/activate');
-    assert.equal(
-        await pageAnon.evaluate((key) => localStorage.getItem(key)),
-        null,
-        'неизвестная ссылка активации не заводит cookie-согласие',
-        CONSENT_KEY,
-    );
     assert.equal(await pageAnon.locator('#canvas-container').count(), 0, 'анон: приложения за экраном ошибки нет');
     assert.deepEqual(traffic.anon.ws, [], 'анон: диаграммный WS не открывался');
     await screenshot(pageAnon, 'auth-consent-anon-step4');

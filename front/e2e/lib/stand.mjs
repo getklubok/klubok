@@ -105,6 +105,17 @@ function psql(sql) {
     );
 }
 
+// queryStandSql выполняет SQL и возвращает вывод без заголовков (psql -t -A):
+// сценариям нужны коды активации/входа и уборка зарегистрированных через UI
+// пользователей (их нет в фиксированном наборе фикстур).
+export function queryStandSql(sql) {
+    return execFileSync(
+        'docker',
+        ['exec', DB_CONTAINER, 'psql', '-U', DB_USER, '-d', DB_NAME, '-v', 'ON_ERROR_STOP=1', '-t', '-A', '-c', sql],
+        { encoding: 'utf8' },
+    ).trim();
+}
+
 async function api(method, path, { cookie = COOKIE_A, body } = {}) {
     const { status, json } = await apiRequest(method, path, { cookie, body });
     if (status >= 400) {

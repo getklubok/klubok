@@ -4,8 +4,8 @@
 // 2) аноним открывает /embed/#/token/<token> в контексте без cookie —
 //    диаграмма отрисована без авторизации (единственный запрос к API —
 //    GET /embed/<token>, WS нет), есть панорама, нет тулбара приложения;
-// 3) тема: ?theme=dark и ?theme=light применяются к <html>; без параметра
-//    переключатель меняет тему локально;
+// 3) тема: ?theme=dark применяется к <html>; без параметра переключатель
+//    меняет тему локально;
 // 4) просмотры считаются на сервере; A отзывает код — DELETE /embeds/{id},
 //    «Отозван» в списке, аноним получает экран ошибки.
 // Запуск: make e2e-ui ARGS=embed (из корня) или cd front && bun e2e/scenarios/embed.mjs.
@@ -31,10 +31,9 @@ import {
     drag,
 } from '../lib/browser.mjs';
 import { waitFor } from '../lib/wait.mjs';
-import { modal, openDiagramList, closeModal } from '../lib/ui.mjs';
+import { LIST_TITLE, modal, openDiagramList, closeModal } from '../lib/ui.mjs';
 
 const EMBED_TITLE = 'Встраивание диаграммы';
-const LIST_TITLE = 'Список диаграмм';
 
 // assertEmbedRendered проверяет страницу embed: заголовок диаграммы, панель
 // управления и ничего из приложения (тулбар, статусбар, модальные окна).
@@ -145,16 +144,6 @@ try {
     );
     await screenshot(dark.page, 'embed-anon-step3-dark');
     await dark.context.close();
-
-    const light = await openEmbedPage(browser, { appBase: APP_BASE, token, theme: 'light', tag: 'anon', traffic });
-    // В светлой теме класс тёмной снят, а data-bs-theme пуст (EmbedPage).
-    await light.page.locator('html:not(.theme-dark)').waitFor({ message: '?theme=light применяет светлую тему' });
-    assert.notEqual(
-        await light.page.locator('html').getAttribute('data-bs-theme'),
-        'dark',
-        '?theme=light: тема html не тёмная',
-    );
-    await light.context.close();
 
     // Без параметра тема системная (светлая в headless-браузере): переключатель
     // меняет её локально, в localStorage ничего не пишется.

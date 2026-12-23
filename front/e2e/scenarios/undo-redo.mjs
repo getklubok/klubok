@@ -11,14 +11,13 @@ import {
     launchBrowser,
     openDiagramPage,
     createTrafficSink,
-    drag,
     screenshot,
     assertTrafficClean,
     viewportTransform,
-    sceneToScreen,
     debugPosition,
 } from '../lib/browser.mjs';
 import { waitFor, waitForWs, shapeUpserts, singleShapeUpsert } from '../lib/wait.mjs';
+import { fastForwardSave, dragFromScene } from '../lib/edit.mjs';
 import {
     APP_BASE,
     COOKIE_NAME,
@@ -34,23 +33,6 @@ import {
 const STEP1_DELTA = { x: -85, y: 190 };
 const STEP4_DELTA_A = { x: 100, y: 110 };
 const STEP4_DELTA_B = { x: 100, y: 90 };
-
-// Автосейв дебаунсится на 2с (AutoSaveService.debounceDelay): чтобы шаги не
-// шли по 2с каждый, прокручиваем таймеры страницы вместо реального ожидания.
-const AUTOSAVE_DEBOUNCE_MS = 2000;
-
-async function fastForwardSave(page) {
-    await page.clock.fastForward(AUTOSAVE_DEBOUNCE_MS);
-}
-
-// dragFromScene тянет шейп из его центра (l/t) на смещение в координатах сцены.
-async function dragFromScene(page, vpt, shape, delta) {
-    await drag(
-        page,
-        sceneToScreen(vpt, { x: shape.l, y: shape.t }),
-        sceneToScreen(vpt, { x: shape.l + delta.x, y: shape.t + delta.y }),
-    );
-}
 
 // waitUpsert ждёт новый кадр shape:upserted нужного шейпа и проверяет, что он
 // ровно один и с валидными wire-полями (tp, координаты).
@@ -194,7 +176,6 @@ try {
         message: 'B получил shape:upserted отмены TARGET у A',
     });
     await screenshot(pageA, 'undo-redo-A-step5');
-    await screenshot(pageB, 'undo-redo-B-step5');
 
     const info = await fetchDiagramInfo(stand.diagramId);
     const serverShapeA = info.shapes.find((s) => s.id === shapeA.id);

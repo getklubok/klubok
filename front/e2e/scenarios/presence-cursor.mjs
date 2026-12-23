@@ -27,7 +27,7 @@ import {
     viewportTransform,
     sceneToScreen,
 } from '../lib/browser.mjs';
-import { settle, waitFor, waitForWs, wsEvents } from '../lib/wait.mjs';
+import { waitFor, waitForWs, wsEvents } from '../lib/wait.mjs';
 import { remoteCursors } from '../lib/edit.mjs';
 
 // Точка курсора в координатах сцены: пустое место под фигурами стенда.
@@ -62,15 +62,18 @@ async function moveCursor({ sender, senderSink, senderId, otherSink, otherSince,
     const [x, y] = sceneToScreen(await viewportTransform(sender), CURSOR_SCENE);
 
     // Отправка троттлится (CanvasManager.cursorThrottleMs = 50): первый рывок
-    // мыши «будит» курсор, пауза больше троттлинга даёт последнему движению
-    // гарантированно уйти — финальный кадр всегда в точке курсора.
+    // уходит кадром, ждём окно троттлинга по времени страницы и только затем
+    // двигаем мышь в точку — последний кадр гарантированно в точке курсора.
     await sender.mouse.move(x - 40, y - 40);
-    await settle(CURSOR_THROTTLE_MS * 2);
-    await sender.mouse.move(x, y);
-
-    await waitFor(() => wsEvents(senderSink, { direction: 'SENT', type: 'cursor:move' }).length > 0, {
+    const sent = await waitFor(() => wsEvents(senderSink, { direction: 'SENT', type: 'cursor:move' }).at(-1) ?? null, {
         message: `${tag}: после движения мыши ушёл cursor:move`,
     });
+    await waitFor(
+        async () => (await sender.evaluate(() => Date.now())) - sent.payload.timestamp >= CURSOR_THROTTLE_MS,
+        { message: `${tag}: окно троттлинга курсора прошло` },
+    );
+    await sender.mouse.move(x, y);
+
     // Отправителю его кадр не возвращается; положительное условие — кадр дошёл
     // до другой вкладки (сервер рассылку выполнил).
     await waitForWs(

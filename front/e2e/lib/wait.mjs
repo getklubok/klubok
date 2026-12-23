@@ -86,3 +86,16 @@ export function singleShapeUpsert(frames, shapeId, expectedType, message) {
 
     return shape;
 }
+
+// waitWsConnected ждёт кадр ws:connected: общий признак готовности
+// диаграммного WS после открытия страницы, перезагрузки или смены диаграммы.
+export function waitWsConnected(
+    traffic,
+    { since = 0, timeout, message = 'приложение подключилось к диаграммному WS' } = {},
+) {
+    return waitForWs(
+        traffic,
+        (frames) => frames.some((frame) => frame.direction === 'RECV' && frame.payload.type === 'ws:connected'),
+        { since, timeout, message },
+    );
+}

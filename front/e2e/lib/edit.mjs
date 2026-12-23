@@ -2,8 +2,8 @@
 // автосейва, индикатор синхронизации и локальное состояние канваса. См. front/e2e/README.md.
 import assert from 'node:assert/strict';
 
-import { sceneToScreen } from './browser.mjs';
-import { settle, waitFor, waitForWs } from './wait.mjs';
+import { drag, sceneToScreen } from './browser.mjs';
+import { settle, waitFor, waitWsConnected } from './wait.mjs';
 
 // Автосейв дебаунсится на 2с (AutoSaveService.debounceDelay): сценарии
 // прокручивают таймеры страниц (page.clock.install), чтобы не ждать реальные
@@ -77,17 +77,26 @@ export function shapeCenter(vpt, shape) {
     return [x, y];
 }
 
+// dragFromScene тянет шейп из центра на смещение в координатах сцены:
+// экранные точки считаются через viewportTransform страницы.
+export async function dragFromScene(page, vpt, shape, delta) {
+    await drag(
+        page,
+        shapeCenter(vpt, shape),
+        sceneToScreen(vpt, { x: shape.l + shape.w / 2 + delta.x, y: shape.t + shape.h / 2 + delta.y }),
+    );
+}
+
 // reloadPage перезагружает страницу и ждёт той же готовности, что openDiagramPage.
 // Закрытие старого WS — штатное событие перезагрузки, снимаем его из трафика.
 export async function reloadPage(page, sink) {
     const wsErrorsBefore = sink.wsErrors.length;
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#canvas-container canvas', { timeout: APP_LOAD_TIMEOUT_MS });
-    await waitForWs(
-        sink,
-        (frames) => frames.some((frame) => frame.direction === 'RECV' && frame.payload.type === 'ws:connected'),
-        { since: 0, timeout: APP_LOAD_TIMEOUT_MS, message: 'приложение переподключилось к WS после перезагрузки' },
-    );
+    await waitWsConnected(sink, {
+        timeout: APP_LOAD_TIMEOUT_MS,
+        message: 'приложение переподключилось к WS после перезагрузки',
+    });
     sink.wsErrors.splice(wsErrorsBefore);
 }
 
@@ -241,11 +250,11 @@ export async function waitDiagramOpened(
     );
 
     await page.waitForSelector('#canvas-container canvas', { timeout: APP_LOAD_TIMEOUT_MS });
-    await waitForWs(
-        sink,
-        (frames) => frames.some((frame) => frame.direction === 'RECV' && frame.payload.type === 'ws:connected'),
-        { since: wsSince, timeout: APP_LOAD_TIMEOUT_MS, message: `${message}: подключение к WS` },
-    );
+    await waitWsConnected(sink, {
+        since: wsSince,
+        timeout: APP_LOAD_TIMEOUT_MS,
+        message: `${message}: подключение к WS`,
+    });
 
     if (typeof shapes === 'number') {
         await waitShapes(page, shapes, `${message}: на канвасе ${shapes} фигур`);

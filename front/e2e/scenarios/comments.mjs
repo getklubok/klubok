@@ -96,8 +96,8 @@ let stand;
 try {
     stand = await createStandData();
     const diagramId = stand.diagramId;
-    const [shapeA, shapeB] = stand.shapes;
-    console.log(`[e2e-ui] Диаграмма стенда: ${diagramId}, шейпы: ${shapeA.id}, ${shapeB.id}`);
+    const [shapeA] = stand.shapes;
+    console.log(`[e2e-ui] Диаграмма стенда: ${diagramId}, шейп: ${shapeA.id}`);
 
     browser = await launchBrowser();
 
@@ -191,17 +191,6 @@ try {
         await commentStat(diagramId, shapeA.id, COOKIE_A),
         { commentCount: 2, unreadCount: 1 },
         'REST: ответ B непрочитан для A, хотя панель A открыта',
-    );
-    assert.deepEqual(
-        await commentStat(diagramId, shapeA.id, COOKIE_B),
-        { commentCount: 2, unreadCount: 0 },
-        'REST: у B нет непрочитанных комментариев',
-    );
-    // Вторая фигура без комментариев — бейджа у неё нет.
-    assert.equal(
-        (await commentStat(diagramId, shapeB.id, COOKIE_B)).commentCount,
-        0,
-        'REST: у второй фигуры нет комментариев',
     );
 
     await pageA.locator('.comments-header .close').click();

@@ -62,7 +62,6 @@ function editingObjects(page) {
     return page.evaluate(() => window.__klubokE2ECanvas.getObjects().filter((obj) => obj.isEditing === true).length);
 }
 
-// (позиция с сервера приходит дробной).
 // waitCanvasPosition ждёт позицию фигуры на канвасе с допуском: позиция с
 // сервера приходит дробной.
 function waitCanvasPosition(page, shape, message) {

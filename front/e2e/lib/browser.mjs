@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import { chromium } from 'playwright';
 
-import { waitForWs } from './wait.mjs';
+import { waitWsConnected } from './wait.mjs';
 
 // Ключ localStorage, которым TutorialService помечает пройденный туториал
 // (front/src/lib/services/TutorialService.ts, STORAGE_KEY): сценариям нужен
@@ -196,11 +196,10 @@ async function createAppContext(browser, { appBase, cookie, tag, traffic, cookie
 // задано) ожидаемое число шейпов.
 async function waitDiagramReady(page, tag, traffic, expectedShapes) {
     await page.waitForSelector('#canvas-container canvas', { timeout: APP_LOAD_TIMEOUT_MS });
-    await waitForWs(
-        traffic[tag],
-        (frames) => frames.some((frame) => frame.direction === 'RECV' && frame.payload.type === 'ws:connected'),
-        { timeout: APP_LOAD_TIMEOUT_MS, message: 'приложение подключилось к диаграммному WS (ws:connected)' },
-    );
+    await waitWsConnected(traffic[tag], {
+        timeout: APP_LOAD_TIMEOUT_MS,
+        message: 'приложение подключилось к диаграммному WS (ws:connected)',
+    });
 
     if (typeof expectedShapes === 'number') {
         // data-shapes выставляет Canvas.svelte: контейнер появляется до

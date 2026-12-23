@@ -57,14 +57,15 @@ func (c *e2eClient) sessionCookie() string {
 func (c *e2eClient) dialWS(t *testing.T, diagramID string) *wsClient {
 	t.Helper()
 
-	cl, err := c.dialWSConn(t, diagramID)
+	cl, err := c.dialWSRaw(t, diagramID, c.sessionCookie())
 	require.NoError(t, err, "ws dial")
 
 	return cl
 }
 
-// dialWSConn — dialWS без обязательного успеха: проверки отказа хендшейка.
-func (c *e2eClient) dialWSConn(t *testing.T, diagramID string) (*wsClient, error) {
+// dialWSRaw — dialWS с явной cookie: пустая строка проверяет отказ анонимному
+// клиенту. Подключение и клиентский nbio-engine закрываются в cleanup.
+func (c *e2eClient) dialWSRaw(t *testing.T, diagramID, cookie string) (*wsClient, error) {
 	t.Helper()
 
 	engine := nbhttp.NewEngine(nbhttp.Config{})
@@ -94,9 +95,14 @@ func (c *e2eClient) dialWSConn(t *testing.T, diagramID string) (*wsClient, error
 		DialTimeout: 5 * time.Second,
 	}
 
+	header := http.Header{}
+	if cookie != "" {
+		header.Set("Cookie", "KLUBOK_SID="+cookie)
+	}
+
 	conn, _, err := dialer.Dial(
 		fmt.Sprintf("ws://127.0.0.1:%d/ws?diagramID=%s", c.wsPort, diagramID),
-		http.Header{"Cookie": []string{"KLUBOK_SID=" + c.sessionCookie()}},
+		header,
 	)
 	if err != nil {
 		return nil, err
@@ -188,9 +194,7 @@ func TestIntegration_WebSocketRealtime(t *testing.T) {
 
 	diagramID := owner.createDiagram("ws-realtime")
 
-	resp, data := owner.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/collaborators",
-		collaboratorUpsertRequest{UserNameOrEmail: editorUser.Username, Permission: "EDIT"}, nil)
-	require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+	owner.addCollaborator(diagramID, editorUser.Username, "EDIT")
 
 	// Порядок: сначала владелец, потом редактор — welcome и user:connected
 	// распределяются так, что каждый получает и своё подключение, и чужое.
@@ -434,9 +438,9 @@ func TestIntegration_WebSocketRealtime(t *testing.T) {
 	}
 }
 
-// TestIntegration_WebSocketPermissions — авторизованный чужой не подключается,
-// VIEW-коллаборатор подключается.
-func TestIntegration_WebSocketPermissions(t *testing.T) {
+// TestIntegration_WebSocketAccess — доступ к WS проверяется при рукопожатии:
+// аноним и чужой без прав получают отказ, VIEW-коллаборатор подключается.
+func TestIntegration_WebSocketAccess(t *testing.T) {
 	truncateAllTest(t)
 
 	owner := newClient(t)
@@ -448,40 +452,157 @@ func TestIntegration_WebSocketPermissions(t *testing.T) {
 	viewer := newClient(t)
 	viewerUser := viewer.createFakeUser()
 
-	diagramID := owner.createDiagram("ws-permissions")
+	diagramID := owner.createDiagram("ws-access")
+	owner.addCollaborator(diagramID, viewerUser.Username, "VIEW")
 
-	resp, data := owner.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/collaborators",
-		collaboratorUpsertRequest{UserNameOrEmail: viewerUser.Username, Permission: "VIEW"}, nil)
-	require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+	tests := []struct {
+		name    string
+		client  *e2eClient
+		cookie  string
+		wantErr error
+	}{
+		{
+			name:    "anonymous is rejected",
+			client:  newClient(t),
+			cookie:  "",
+			wantErr: ws.ErrBadHandshake,
+		},
+		{
+			name:    "stranger without permission is rejected",
+			client:  stranger,
+			cookie:  stranger.sessionCookie(),
+			wantErr: ws.ErrBadHandshake,
+		},
+		{
+			name:   "view collaborator connects",
+			client: viewer,
+			cookie: viewer.sessionCookie(),
+		},
+	}
 
-	_, err := stranger.dialWSConn(t, diagramID)
-	require.ErrorIs(t, err, ws.ErrBadHandshake)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cl, err := tt.client.dialWSRaw(t, diagramID, tt.cookie)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
 
-	viewWS := viewer.dialWS(t, diagramID)
-	waitWSMessage(t, viewWS, "ws:connected")
+				return
+			}
+
+			require.NoError(t, err)
+			waitWSMessage(t, cl, "ws:connected")
+		})
+	}
 }
 
-// TestIntegration_WebSocketUnauthorized — WS без сессии не поднимается.
-func TestIntegration_WebSocketUnauthorized(t *testing.T) {
+// Несколько WS-сессий одного пользователя: события другой сессии доходят до
+// всех его подключений, onlineUsers дедуплицирует пользователя, а stat считает
+// соединения; закрытие одной сессии не убирает пользователя из online.
+func TestIntegration_WebSocketMultiSession(t *testing.T) {
 	truncateAllTest(t)
 
 	owner := newClient(t)
-	owner.createFakeUser()
-	diagramID := owner.createDiagram("ws-anon")
+	ownerUser := owner.createFakeUser()
 
-	engine := nbhttp.NewEngine(nbhttp.Config{})
-	require.NoError(t, engine.Start())
-	t.Cleanup(engine.Stop)
+	editor := newClient(t)
+	editorUser := editor.createFakeUser()
 
-	dialer := &ws.Dialer{
-		Engine:      engine,
-		Upgrader:    ws.NewUpgrader(),
-		DialTimeout: 5 * time.Second,
+	diagramID := owner.createDiagram("ws-multi-session")
+
+	owner.addCollaborator(diagramID, editorUser.Username, "EDIT")
+
+	ownerWS1 := owner.dialWS(t, diagramID)
+	ownerWS2 := owner.dialWS(t, diagramID)
+	editorWS := editor.dialWS(t, diagramID)
+
+	for _, cl := range []*wsClient{ownerWS1, ownerWS2, editorWS} {
+		waitWSMessage(t, cl, "ws:connected")
 	}
 
-	_, _, err := dialer.Dial(
-		fmt.Sprintf("ws://127.0.0.1:%d/ws?diagramID=%s", testWSPort, diagramID),
-		nil,
-	)
-	require.ErrorIs(t, err, ws.ErrBadHandshake)
+	shape := testShape(domain.NewID(), "S", "editor shape")
+
+	tests := []struct {
+		name string
+		run  func(t *testing.T)
+	}{
+		{
+			name: "online users deduplicate but stat counts both owner sessions",
+			run: func(t *testing.T) {
+				var stat diagramStatResponse
+				resp, data := owner.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID+"/stat", nil, &stat)
+				require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+				assert.Equal(t, int32(3), stat.WebsocketConnections)
+
+				var online diagramOnlineUsersResponse
+				resp, data = owner.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID+"/onlineUsers", nil, &online)
+				require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+				require.Len(t, online.OnlineUsers, 2)
+
+				ids := []string{online.OnlineUsers[0].ID, online.OnlineUsers[1].ID}
+				assert.Contains(t, ids, ownerUser.ID)
+				assert.Contains(t, ids, editorUser.ID)
+			},
+		},
+		{
+			name: "editor event reaches both sessions of another user",
+			run: func(t *testing.T) {
+				resp, data := editor.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/shapes",
+					shapeUpsertRequest{Shape: shape}, nil)
+				require.Equal(t, http.StatusNoContent, resp.StatusCode, "%s", data)
+
+				for i, cl := range []*wsClient{ownerWS1, ownerWS2} {
+					msg := waitWSMessage(t, cl, "shape:upserted")
+
+					var got shapeJSON
+					require.NoError(t, json.Unmarshal(msg.Data, &got))
+					assert.Equal(t, shape.ID, got.ID, "owner session %d", i)
+				}
+
+				// Автор события (все его сессии) его не получает.
+				resp, data = owner.jsonDo(http.MethodPost, "/api/diagrams/"+diagramID+"/comments/"+shape.ID,
+					commentCreateRequest{Text: "barrier"}, &commentCreateResponse{})
+				require.Equal(t, http.StatusCreated, resp.StatusCode, "%s", data)
+				waitWSMessageUnless(t, editorWS, "comment:added", "shape:upserted")
+			},
+		},
+		{
+			name: "closing one session keeps the user online",
+			run: func(t *testing.T) {
+				require.NoError(t, ownerWS1.conn.Close())
+				waitWSMessage(t, editorWS, "user:disconnected")
+
+				var stat diagramStatResponse
+				resp, data := owner.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID+"/stat", nil, &stat)
+				require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+				assert.Equal(t, int32(2), stat.WebsocketConnections)
+
+				var online diagramOnlineUsersResponse
+				resp, data = owner.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID+"/onlineUsers", nil, &online)
+				require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+				require.Len(t, online.OnlineUsers, 2)
+			},
+		},
+		{
+			name: "closing last owner session removes the owner",
+			run: func(t *testing.T) {
+				require.NoError(t, ownerWS2.conn.Close())
+				waitWSMessage(t, editorWS, "user:disconnected")
+
+				var stat diagramStatResponse
+				resp, data := owner.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID+"/stat", nil, &stat)
+				require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+				assert.Equal(t, int32(1), stat.WebsocketConnections)
+
+				var online diagramOnlineUsersResponse
+				resp, data = owner.jsonDo(http.MethodGet, "/api/diagrams/"+diagramID+"/onlineUsers", nil, &online)
+				require.Equal(t, http.StatusOK, resp.StatusCode, "%s", data)
+				require.Len(t, online.OnlineUsers, 1)
+				assert.Equal(t, editorUser.ID, online.OnlineUsers[0].ID)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, tt.run)
+	}
 }

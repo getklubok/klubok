@@ -26,11 +26,9 @@ import {
     assertTrafficClean,
     allowErrors,
 } from '../lib/browser.mjs';
-import { waitFor, waitForWs } from '../lib/wait.mjs';
-import { waitShapes, canvasConnections, APP_LOAD_TIMEOUT_MS } from '../lib/edit.mjs';
-import { modal, openDiagramList, closeModal } from '../lib/ui.mjs';
+import { waitDiagramOpened, canvasConnections } from '../lib/edit.mjs';
+import { LIST_TITLE, modal, openDiagramList, closeModal } from '../lib/ui.mjs';
 
-const LIST_TITLE = 'Список диаграмм';
 const IMPORT_ERROR_TITLE = 'Ошибка импортирования диаграммы';
 const KLUBOK_FILE = { name: 'e2e-export.klubok', mimeType: 'application/json' };
 
@@ -117,36 +115,20 @@ try {
     const aWsErrorsBefore = traffic.A.wsErrors.length;
     await openDiagramList(pageA, stand.title);
     await importFile(pageA, Buffer.from(JSON.stringify(exported)));
-    await waitFor(() => traffic.A.api.length > aApiBefore, { message: 'A отправил POST /diagrams/import' });
+    const importedId = await waitDiagramOpened(pageA, traffic.A, {
+        wsSince: aWsBefore,
+        exclude: [stand.diagramId],
+        shapes: 2,
+        message: 'приложение открыло импортированную диаграмму',
+    });
     assert.deepEqual(
         traffic.A.api.slice(aApiBefore),
         [`POST ${API_BASE}/diagrams/import`],
         'импорт — один POST /diagrams/import',
     );
-
-    // Приложение уходит на новую диаграмму: hash меняется, WS переподключается.
-    await waitFor(
-        () => {
-            const hash = new URL(pageA.url()).hash;
-
-            return /^#\/diagrams\/[0-9A-Z]{26}$/iu.test(hash) && hash !== `#/diagrams/${stand.diagramId}`;
-        },
-        { message: 'приложение перешло на импортированную диаграмму' },
-    );
-    const importedId = new URL(pageA.url()).hash.replace('#/diagrams/', '');
     // Закрытие WS старой диаграммы — штатное событие смены диаграммы.
-    await waitForWs(
-        traffic.A,
-        (frames) => frames.some((frame) => frame.direction === 'RECV' && frame.payload.type === 'ws:connected'),
-        {
-            since: aWsBefore,
-            timeout: APP_LOAD_TIMEOUT_MS,
-            message: 'приложение подключилось к WS новой диаграммы',
-        },
-    );
     traffic.A.wsErrors.splice(aWsErrorsBefore);
 
-    await waitShapes(pageA, 2, 'A: на импортированной диаграмме две фигуры');
     assert.equal(await canvasConnections(pageA), 1, 'A: связь восстановлена на канвасе');
     // Список диаграмм открыт до импорта: если он остался поверх канваса — закрываем.
     if ((await modal(pageA, LIST_TITLE).count()) > 0) {
