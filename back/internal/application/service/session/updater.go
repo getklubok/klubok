@@ -35,7 +35,7 @@ type Updater struct {
 }
 
 // NewUpdater создает новый экземпляр Updater.
-func NewUpdater(sessionService *Service, expiresDays int, logger *zap.Logger) *Updater {
+func NewUpdater(ctx context.Context, sessionService *Service, expiresDays int, logger *zap.Logger) *Updater {
 	su := &Updater{
 		service:     sessionService,
 		expiresDays: expiresDays,
@@ -49,7 +49,7 @@ func NewUpdater(sessionService *Service, expiresDays int, logger *zap.Logger) *U
 	}
 
 	su.wg.Go(func() {
-		su.saveLoop()
+		su.saveLoop(ctx)
 	})
 	su.logger.Info("Session updater started")
 
@@ -73,7 +73,7 @@ func (su *Updater) Stop() {
 }
 
 // saveLoop периодически сохраняет данные в БД.
-func (su *Updater) saveLoop() {
+func (su *Updater) saveLoop(ctx context.Context) {
 	ticker := time.NewTicker(su.saveInterval)
 	defer ticker.Stop()
 
@@ -81,20 +81,20 @@ func (su *Updater) saveLoop() {
 		select {
 		case <-ticker.C:
 			outdatedTime := su.nowFunc().AddDate(0, 0, -1*su.expiresDays)
-			if err := su.service.CancelOld(context.Background(), outdatedTime); err != nil {
+			if err := su.service.CancelOld(ctx, outdatedTime); err != nil {
 				su.logger.Error("Failed to cancel old sessions", zap.Error(err))
 			}
 
-			su.save() // Сохраняем накопленные данные в БД
+			su.save(ctx) // Сохраняем накопленные данные в БД
 		case <-su.stopChan:
-			su.save() // Сохраняем оставшиеся данные перед выходом
+			su.save(ctx) // Сохраняем оставшиеся данные перед выходом
 			return
 		}
 	}
 }
 
 // save сохраняет накопленные данные в БД.
-func (su *Updater) save() {
+func (su *Updater) save(ctx context.Context) {
 	su.mu.Lock()
 	defer su.mu.Unlock()
 
@@ -117,11 +117,11 @@ func (su *Updater) save() {
 			timeout = defaultSaveTimeout
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		saveCtx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 
 		for sessionID, checkedAt := range data {
-			if err := su.service.UpdateCheckedAt(ctx, sessionID, checkedAt); err != nil {
+			if err := su.service.UpdateCheckedAt(saveCtx, sessionID, checkedAt); err != nil {
 				su.logger.Error("Failed to update session",
 					zap.String("part_session_id", domain.PartID(sessionID.String())),
 					zap.Error(err),

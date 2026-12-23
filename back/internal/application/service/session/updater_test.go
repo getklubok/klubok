@@ -31,17 +31,17 @@ func TestUpdater_UpdateTime(t *testing.T) {
 
 	// Через публичный UpdateTime: время попадает в pending-обновления и
 	// сохраняется в БД при следующем save.
-	su := NewUpdater(&Service{querier: querier}, 7, zap.NewNop())
+	su := NewUpdater(context.Background(), &Service{querier: querier}, 7, zap.NewNop())
 	defer su.Stop()
 
 	su.nowFunc = func() time.Time { return checkedAt }
 	su.UpdateTime(sessionID)
 
-	su.save()
+	su.save(context.Background())
 	su.saveWG.Wait()
 
 	// Повторный save не должен отправлять ту же сессию ещё раз.
-	su.save()
+	su.save(context.Background())
 	su.saveWG.Wait()
 }
 
@@ -65,7 +65,7 @@ func TestUpdater_StopSavesPendingUpdates(t *testing.T) {
 		}).
 		Return(sqlc.Session{ID: sessionID.String()}, nil)
 
-	su := NewUpdater(&Service{querier: querier}, 7, zap.NewNop())
+	su := NewUpdater(context.Background(), &Service{querier: querier}, 7, zap.NewNop())
 	su.nowFunc = func() time.Time { return checkedAt }
 	su.UpdateTime(sessionID)
 
@@ -120,7 +120,7 @@ func TestUpdater_saveLoop(t *testing.T) {
 			nowFunc: func() time.Time { return now },
 		}
 
-		go su.saveLoop()
+		go su.saveLoop(context.Background())
 		synctest.Wait() // goroutine blocked on ticker.C
 
 		time.Sleep(testSaveInterval) // virtual clock advances, ticker fires
@@ -161,7 +161,7 @@ func TestUpdater_save(t *testing.T) {
 					}, nil).
 					Once()
 
-				su := NewUpdater(&Service{querier: querier}, 7, zap.NewNop())
+				su := NewUpdater(context.Background(), &Service{querier: querier}, 7, zap.NewNop())
 				su.nowFunc = func() time.Time { return first }
 				su.UpdateTime(firstSession)
 
@@ -187,7 +187,7 @@ func TestUpdater_save(t *testing.T) {
 					Return(sqlc.Session{ID: thirdSession.String()}, nil).
 					Times(1)
 
-				su := NewUpdater(&Service{querier: querier}, 7, zap.NewNop())
+				su := NewUpdater(context.Background(), &Service{querier: querier}, 7, zap.NewNop())
 				for _, pending := range []struct {
 					id        domain.SessionID
 					checkedAt time.Time
@@ -208,7 +208,7 @@ func TestUpdater_save(t *testing.T) {
 			srvFunc: func(t *testing.T) *Updater {
 				t.Helper()
 
-				return NewUpdater(&Service{querier: mocks.NewQuerierMock(t)}, 7, zap.NewNop())
+				return NewUpdater(context.Background(), &Service{querier: mocks.NewQuerierMock(t)}, 7, zap.NewNop())
 			},
 		},
 	}
@@ -217,12 +217,12 @@ func TestUpdater_save(t *testing.T) {
 			srv := tt.srvFunc(t)
 			defer srv.Stop() // на случай если тест упадет
 
-			srv.save()
+			srv.save(context.Background())
 			srv.saveWG.Wait()
 
 			// После save кэш пуст: повторный save не делает новых запросов
 			// (ожидания моков заданы с Times(1)).
-			srv.save()
+			srv.save(context.Background())
 			srv.saveWG.Wait()
 		})
 	}

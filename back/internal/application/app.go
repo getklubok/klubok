@@ -250,7 +250,7 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 	})
 
 	sessionService := session.NewService(queries, ctxLog)
-	sessionUpdater := session.NewUpdater(sessionService, cfg.HTTP.Cookie.ExpiresDays, log)
+	sessionUpdater := session.NewUpdater(ctx, sessionService, cfg.HTTP.Cookie.ExpiresDays, log)
 	stops = append(stops, sessionUpdater.Stop)
 
 	securityHandler := handler.NewSecurity(sessionService, sessionUpdater, log)
@@ -262,7 +262,7 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 	}
 
 	userService := user.NewService(queries, dbUseCase, sessionService, emailCh, ipMasker, ctxLog)
-	userCleaner := user.NewCleaner(userService, log)
+	userCleaner := user.NewCleaner(ctx, userService, log)
 	stops = append(stops, userCleaner.Stop)
 	permissionService := permission.NewService(queries)
 	wsManager := websocket.NewManager(

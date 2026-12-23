@@ -1,6 +1,7 @@
 package user
 
 import (
+	"context"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -74,7 +75,7 @@ func TestCleaner_cleanup(t *testing.T) {
 				stopChan: make(chan struct{}),
 			}
 
-			c.cleanup()
+			c.cleanup(context.Background())
 		})
 	}
 }
@@ -93,7 +94,7 @@ func TestCleaner_cleanupLoop(t *testing.T) {
 			Return(nil).
 			Times(1)
 
-		c := NewCleaner(&Service{
+		c := NewCleaner(context.Background(), &Service{
 			querier: querier,
 			log:     zapctx.NewLogger(zap.NewNop()),
 			nowFunc: func() time.Time { return testNow },

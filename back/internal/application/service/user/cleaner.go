@@ -24,7 +24,7 @@ type Cleaner struct {
 }
 
 // NewCleaner создает новый экземпляр Cleaner и запускает фоновую горутину.
-func NewCleaner(service *Service, logger *zap.Logger) *Cleaner {
+func NewCleaner(ctx context.Context, service *Service, logger *zap.Logger) *Cleaner {
 	c := &Cleaner{
 		service: service,
 		logger:  logger.Named("user_cleaner"),
@@ -34,7 +34,7 @@ func NewCleaner(service *Service, logger *zap.Logger) *Cleaner {
 	}
 
 	c.wg.Go(func() {
-		c.cleanupLoop()
+		c.cleanupLoop(ctx)
 	})
 	c.logger.Info("User cleaner started")
 
@@ -49,14 +49,14 @@ func (c *Cleaner) Stop() {
 }
 
 // cleanupLoop периодически удаляет устаревшие данные из БД.
-func (c *Cleaner) cleanupLoop() {
+func (c *Cleaner) cleanupLoop(ctx context.Context) {
 	ticker := time.NewTicker(c.interval)
 	defer ticker.Stop()
 
 	for {
 		select {
 		case <-ticker.C:
-			c.cleanup()
+			c.cleanup(ctx)
 		case <-c.stopChan:
 			return
 		}
@@ -65,9 +65,7 @@ func (c *Cleaner) cleanupLoop() {
 
 // cleanup удаляет устаревшие коды авторизации и неактивированных пользователей.
 // Ошибки не фатальны: следующий тик повторит попытку.
-func (c *Cleaner) cleanup() {
-	ctx := context.Background()
-
+func (c *Cleaner) cleanup(ctx context.Context) {
 	if err := c.service.CancelOldAuthCodes(ctx); err != nil {
 		c.logger.Error("Failed to cancel old auth codes", zap.Error(err))
 	}
