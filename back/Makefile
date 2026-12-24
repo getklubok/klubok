@@ -54,6 +54,14 @@ lint:
 test:
 	@go test -race -failfast -count=1 ./...
 
+.PHONY: mutation
+mutation:
+	@go run ./tools/mutation $(or $(ARGS),./internal/...)
+
+.PHONY: mutation-regenerate
+mutation-regenerate:
+	@go run ./tools/mutation -regenerate $(or $(ARGS),./internal/...)
+
 .PHONY: integration-postgres
 integration-postgres:
 	@go test -tags "integration postgres" ./internal/application/... ./internal/db/... -v -p 1 -count=1 -run $(or $(RUN),TestIntegration)
