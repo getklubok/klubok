@@ -124,7 +124,7 @@ jobs:
           format: table
 
       - name: Run OWASP/cve-lite-cli for code
-        uses: OWASP/cve-lite-cli@e5d571a2c87603ba9a48f400e49485b688ce9de8 # v1.48.0
+        uses: OWASP/cve-lite-cli@8081f6f9e2c11e8723e5838ed7b9feb177c78321 # v1.50.0
         with:
           path: ./front
           fail-on: high
