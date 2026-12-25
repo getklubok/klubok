@@ -45,6 +45,13 @@ describe('ControlsManager', () => {
 
             expect(obj.controls.connectionDeleteControl).toBeDefined();
             expect(obj.controls.connectionDeleteControl.mouseUpHandler).toBeInstanceOf(Function);
+            expect(obj.controls.connectionDeleteControl).toMatchObject({
+                x: 0.5,
+                y: -0.5,
+                offsetX: 24,
+                offsetY: -24,
+                cursorStyle: 'pointer',
+            });
         });
 
         it.each([true, false])('mouseUpHandler удаляет связь и возвращает %s', (expected) => {

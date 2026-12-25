@@ -331,6 +331,51 @@ func TestNew(t *testing.T) {
 	}
 }
 
+func TestNewS3Credentials(t *testing.T) {
+	tests := []struct {
+		name          string
+		accessKey     string
+		secretKey     string
+		wantAccessKey string
+		wantSecretKey string
+	}{
+		{
+			name:          "Should use static credentials when access key is set",
+			accessKey:     "static-access",
+			secretKey:     "static-secret",
+			wantAccessKey: "static-access",
+			wantSecretKey: "static-secret",
+		},
+		{
+			name:          "Should use AWS SDK chain when access key is empty",
+			wantAccessKey: "env-access",
+			wantSecretKey: "env-secret",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("AWS_ACCESS_KEY_ID", "env-access")
+			t.Setenv("AWS_SECRET_ACCESS_KEY", "env-secret")
+			t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
+
+			s, err := newS3(t.Context(), S3{
+				Endpoint:  "http://localhost:9000",
+				Region:    "us-east-1",
+				Bucket:    "bucket",
+				AccessKey: tt.accessKey,
+				SecretKey: tt.secretKey,
+			})
+			require.NoError(t, err)
+
+			creds, err := s.client.Options().Credentials.Retrieve(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantAccessKey, creds.AccessKeyID)
+			assert.Equal(t, tt.wantSecretKey, creds.SecretAccessKey)
+		})
+	}
+}
+
 type fakeAPIError struct {
 	code string
 }

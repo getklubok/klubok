@@ -59,6 +59,14 @@ describe('calcImageCover', () => {
             expected: { cropX: 0, cropY: 0, width: 1600, height: 900, scale: 0 },
         },
         {
+            name: 'нулевая высота картинки — масштаб 0',
+            imageWidth: 1600,
+            imageHeight: 0,
+            frameWidth: 300,
+            frameHeight: 300,
+            expected: { cropX: 0, cropY: 0, width: 1600, height: 0, scale: 0 },
+        },
+        {
             name: 'нулевая ширина картинки — масштаб 0',
             imageWidth: 0,
             imageHeight: 900,

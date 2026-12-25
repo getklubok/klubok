@@ -3,6 +3,7 @@ package image
 import (
 	"bytes"
 	"image"
+	"image/color"
 	"math"
 	"testing"
 
@@ -79,6 +80,17 @@ func TestDerivatives(t *testing.T) {
 			fullscreenMaxSide: 2048,
 			wantPreviewWidth:  13,
 			wantPreviewHeight: 20,
+			wantFullSame:      true,
+		},
+		{
+			name:              "Long side equals fullscreen limit is not resized",
+			width:             100,
+			height:            50,
+			format:            formatPNG,
+			previewMaxSide:    50,
+			fullscreenMaxSide: 100,
+			wantPreviewWidth:  50,
+			wantPreviewHeight: 25,
 			wantFullSame:      true,
 		},
 	}
@@ -158,6 +170,14 @@ func TestFitSize(t *testing.T) {
 			wantWidth:  20,
 			wantHeight: 20,
 		},
+		{
+			name:       "large exact limit is not resized",
+			width:      1<<53 + 1,
+			height:     1,
+			maxSide:    1<<53 + 1,
+			wantWidth:  1<<53 + 1,
+			wantHeight: 1,
+		},
 	}
 
 	for _, tt := range tests {
@@ -207,4 +227,74 @@ func FuzzFitSize(f *testing.F) {
 
 func imageRatio(width, height int) float64 {
 	return float64(width) / float64(height)
+}
+
+func TestFullscreenVariantErrors(t *testing.T) {
+	tests := []struct {
+		name        string
+		src         image.Image
+		format      string
+		maxSide     int
+		wantErrText string
+	}{
+		{
+			name:        "Unsupported format",
+			src:         solid(100, 50, color.RGBA{R: 255, A: 255}),
+			format:      "gif",
+			maxSide:     10,
+			wantErrText: `unsupported image format "gif"`,
+		},
+		{
+			name:        "JPEG encode rejects too tall result",
+			src:         solid(1, 65537, color.RGBA{R: 255, A: 255}),
+			format:      formatJPEG,
+			maxSide:     65536,
+			wantErrText: "encode fullscreen jpeg",
+		},
+		{
+			name:        "PNG encode rejects invalid image size",
+			src:         hugeBlankImage{bounds: image.Rect(0, 0, 1<<54, 1)},
+			format:      formatPNG,
+			maxSide:     1<<54 - 1,
+			wantErrText: "encode fullscreen png",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, resized, err := fullscreenVariant(tt.src, tt.format, tt.maxSide)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.wantErrText)
+			assert.False(t, resized)
+			assert.Nil(t, got)
+		})
+	}
+}
+
+type hugeBlankImage struct {
+	bounds image.Rectangle
+}
+
+func (i hugeBlankImage) ColorModel() color.Model { return color.RGBAModel }
+
+func (i hugeBlankImage) Bounds() image.Rectangle { return i.bounds }
+
+func (i hugeBlankImage) At(int, int) color.Color { return color.RGBA{R: 255, A: 255} }
+
+func TestScaleToIdentity(t *testing.T) {
+	t.Run("No resize returns source image", func(t *testing.T) {
+		src := solid(10, 10, color.RGBA{R: 255, A: 255})
+
+		got := scaleTo(src, 10)
+		assert.Same(t, src, got)
+	})
+
+	t.Run("One unchanged side still triggers scaling", func(t *testing.T) {
+		src := solid(1, 100, color.RGBA{R: 255, A: 255})
+
+		got := scaleTo(src, 50)
+		assert.NotSame(t, src, got)
+		assert.Equal(t, 1, got.Bounds().Dx())
+		assert.Equal(t, 50, got.Bounds().Dy())
+	})
 }

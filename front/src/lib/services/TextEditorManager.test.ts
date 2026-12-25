@@ -711,5 +711,29 @@ describe('TextEditorManager', () => {
             expect(canvas.add).toHaveBeenCalled();
             expect(manager.isEditing).toBe(false);
         });
+
+        it('finishEditing не падает, если groupItems сброшены', () => {
+            const manager = new TextEditorManager(makeDeps());
+            const canvas = makeCanvas();
+            manager.setCanvas(canvas);
+            manager.startEditing(makeGroup('grp-1', makeGroupItems()));
+            (manager as unknown as { groupItems: unknown }).groupItems = null;
+            vi.mocked(canvas.add).mockClear();
+
+            expect(() => manager.finishEditing()).not.toThrow();
+            expect(canvas.add).not.toHaveBeenCalled();
+        });
+
+        it('finishEditing ничего не делает без имени группы', () => {
+            const manager = new TextEditorManager(makeDeps());
+            const canvas = makeCanvas();
+            manager.setCanvas(canvas);
+            manager.startEditing(makeGroup('grp-1', makeGroupItems()));
+            (manager as unknown as { groupName: string | null }).groupName = null;
+            vi.mocked(canvas.add).mockClear();
+
+            expect(() => manager.finishEditing()).not.toThrow();
+            expect(canvas.add).not.toHaveBeenCalled();
+        });
     });
 });

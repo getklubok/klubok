@@ -198,6 +198,41 @@ describe('ConnectionStoreManager', () => {
         expect(storedPairs()).toEqual(expected);
     });
 
+    it('getByShapeIds не находит связь при совпадении только fromElement или только toElement', () => {
+        connections.set([connection('A', 'C'), connection('C', 'B')]);
+
+        expect(connectionStoreManager.getByShapeIds('A', 'B')).toBeNull();
+    });
+
+    it.each<{
+        name: string;
+        initial: Connection[];
+        fromShapeId: string;
+        toShapeId: string;
+        expected: Array<[string, string]>;
+    }>([
+        {
+            name: 'не удаляет связь с тем же fromElement, но другим toElement',
+            initial: [connection('A', 'C')],
+            fromShapeId: 'A',
+            toShapeId: 'B',
+            expected: [['A', 'C']],
+        },
+        {
+            name: 'не удаляет связь с тем же toElement, но другим fromElement',
+            initial: [connection('C', 'B')],
+            fromShapeId: 'A',
+            toShapeId: 'B',
+            expected: [['C', 'B']],
+        },
+    ])('removeByShapeIds: $name', ({ initial, fromShapeId, toShapeId, expected }) => {
+        connections.set(initial);
+
+        connectionStoreManager.removeByShapeIds(fromShapeId, toShapeId);
+
+        expect(storedPairs()).toEqual(expected);
+    });
+
     it('removeByConnectionObject удаляет только указанную связь', () => {
         const object = group('conn-AB');
         connections.set([connection('A', 'B', object), connection('A', 'B', group('other'))]);

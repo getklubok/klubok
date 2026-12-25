@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
+	"unsafe"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/ogen-go/ogen/middleware"
@@ -26,6 +28,8 @@ func TestQueryName(t *testing.T) {
 		{name: "select", sql: "SELECT * FROM users", want: "SELECT"},
 		{name: "lowercase insert", sql: "  insert into users values ($1)", want: "INSERT"},
 		{name: "sqlc query name", sql: "-- name: AuthCodeCancelOld :exec\nDELETE FROM auth_codes", want: "AuthCodeCancelOld"},
+		{name: "sqlc query name without fields", sql: "-- name:", want: "--"},
+		{name: "sqlc query name with blank fields", sql: "-- name:   ", want: "--"},
 		{name: "empty", sql: "", want: "query"},
 		{name: "whitespace", sql: " \n\t ", want: "query"},
 	}
@@ -58,6 +62,36 @@ func TestPGXTraceQuery(t *testing.T) {
 	system, ok := findAttr(span.Attributes(), semconv.DBSystemNameKey)
 	require.True(t, ok)
 	assert.Equal(t, "postgresql", system.AsString())
+}
+
+func TestPGXTraceQuery_DatabaseAttribute(t *testing.T) {
+	recorder := setupTestProvider(t)
+	pgxTracer := NewPGX()
+
+	ctx := pgxTracer.TraceQueryStart(context.Background(), connWithDatabase(t, "klubok"), pgx.TraceQueryStartData{SQL: "select 1"})
+	pgxTracer.TraceQueryEnd(ctx, nil, pgx.TraceQueryEndData{})
+
+	spans := recorder.Ended()
+	require.Len(t, spans, 1)
+
+	db, ok := findAttr(spans[0].Attributes(), semconv.DBNamespaceKey)
+	require.True(t, ok)
+	assert.Equal(t, "klubok", db.AsString())
+}
+
+// connWithDatabase создаёт pgx.Conn без подключения к БД: трейсеру нужен
+// только Config().Database.
+func connWithDatabase(t *testing.T, database string) *pgx.Conn {
+	t.Helper()
+
+	cfg, err := pgx.ParseConfig("postgres://user:pass@localhost:5432/" + database)
+	require.NoError(t, err)
+
+	conn := &pgx.Conn{}
+	field := reflect.ValueOf(conn).Elem().FieldByName("config")
+	reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem().Set(reflect.ValueOf(cfg))
+
+	return conn
 }
 
 func TestOgenMiddleware_Error(t *testing.T) {

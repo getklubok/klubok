@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -13,6 +14,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestServer_Stop(t *testing.T) {
@@ -54,15 +57,36 @@ func freeListener(t *testing.T) net.Listener {
 type readyListener struct {
 	net.Listener
 
-	once  sync.Once
-	ready chan struct{}
+	once     sync.Once
+	ready    chan struct{}
+	doneOnce sync.Once
+	done     chan struct{}
 }
 
 func (l *readyListener) Accept() (net.Conn, error) {
 	l.once.Do(func() { close(l.ready) })
 
+	conn, err := l.Listener.Accept()
+	if err != nil && l.done != nil {
+		l.doneOnce.Do(func() { close(l.done) })
+	}
+
 	//nolint:wrapcheck // прозрачная обёртка: http.Server проверяет net.Error напрямую
-	return l.Listener.Accept()
+	return conn, err
+}
+
+type errorListener struct {
+	net.Listener
+
+	err      error
+	accepted chan struct{}
+	once     sync.Once
+}
+
+func (l *errorListener) Accept() (net.Conn, error) {
+	l.once.Do(func() { close(l.accepted) })
+
+	return nil, l.err
 }
 
 // TestServer_StartStop проверяет полный жизненный цикл сервера метрик:
@@ -113,18 +137,110 @@ func TestServer_StartStop(t *testing.T) {
 
 	s.Stop()
 
-	// После Stop новые соединения не принимаются.
-	conn, err := (&net.Dialer{Timeout: 200 * time.Millisecond}).DialContext(
-		ctx,
-		"tcp",
-		fmt.Sprintf("127.0.0.1:%d", port),
-	)
-	if err == nil {
-		_ = conn.Close()
-	}
+	// После Stop новые соединения не принимаются. Ядро может ещё короткое
+	// время завершать handshake по закрытому слушателю, поэтому ждём отказа.
+	require.Eventually(t, func() bool {
+		conn, err := (&net.Dialer{Timeout: 200 * time.Millisecond}).DialContext(
+			ctx,
+			"tcp",
+			fmt.Sprintf("127.0.0.1:%d", port),
+		)
+		if err != nil {
+			return true
+		}
 
-	require.Error(t, err, "metrics server must stop accepting connections")
+		_ = conn.Close()
+
+		return false
+	}, time.Second, 10*time.Millisecond, "metrics server must stop accepting connections")
 
 	// Повторный Stop — безопасный no-op.
 	assert.NotPanics(t, s.Stop)
+}
+
+func TestServer_LogsServeErrors(t *testing.T) {
+	tests := []struct {
+		name       string
+		err        error
+		wantLogMsg bool
+	}{
+		{
+			name:       "non-server error is logged",
+			err:        errors.New("accept failed"),
+			wantLogMsg: true,
+		},
+		{
+			name:       "http.ErrServerClosed is not logged",
+			err:        http.ErrServerClosed,
+			wantLogMsg: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			core, logs := observer.New(zapcore.DebugLevel)
+			l := &errorListener{
+				Listener: freeListener(t),
+				err:      tt.err,
+				accepted: make(chan struct{}),
+			}
+			t.Cleanup(func() { _ = l.Close() })
+
+			m := New(zap.NewNop(), func() int { return 0 }, nil, nil)
+			NewServer(ServerConfig{
+				Metrics: m,
+				HTTP:    ServerConfigHTTP{Listener: l},
+			}, zap.New(core))
+
+			select {
+			case <-l.accepted:
+			case <-time.After(time.Second):
+				t.Fatal("metrics server did not start accepting")
+			}
+
+			if tt.wantLogMsg {
+				require.Eventually(t, func() bool {
+					return logs.FilterMessage("Metrics listen").Len() == 1
+				}, time.Second, time.Millisecond)
+
+				return
+			}
+
+			time.Sleep(50 * time.Millisecond)
+			assert.Equal(t, 0, logs.FilterMessage("Metrics listen").Len())
+		})
+	}
+}
+
+func TestServer_StopDoesNotLogErrors(t *testing.T) {
+	core, logs := observer.New(zapcore.DebugLevel)
+	l := &readyListener{
+		Listener: freeListener(t),
+		ready:    make(chan struct{}),
+		done:     make(chan struct{}),
+	}
+
+	m := New(zap.NewNop(), func() int { return 0 }, nil, nil)
+	s := NewServer(ServerConfig{
+		Metrics: m,
+		HTTP:    ServerConfigHTTP{Listener: l},
+	}, zap.New(core))
+
+	select {
+	case <-l.ready:
+	case <-time.After(time.Second):
+		t.Fatal("metrics server did not start serving")
+	}
+
+	s.Stop()
+
+	select {
+	case <-l.done:
+	case <-time.After(time.Second):
+		t.Fatal("metrics server did not stop serving")
+	}
+
+	time.Sleep(50 * time.Millisecond)
+	assert.Equal(t, 0, logs.FilterMessage("Metrics listen").Len())
+	assert.Equal(t, 0, logs.FilterMessage("Metrics stop").Len())
 }

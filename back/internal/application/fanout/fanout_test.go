@@ -794,3 +794,7 @@ func TestFanout_JanitorLoop(t *testing.T) {
 		synctest.Wait()
 	})
 }
+
+func TestFanout_DefaultPublishTimeout(t *testing.T) {
+	assert.Equal(t, 3*time.Second, defaultPublishTimeout)
+}

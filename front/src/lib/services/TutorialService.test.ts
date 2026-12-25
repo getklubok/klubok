@@ -16,13 +16,14 @@ import {
 type FakeDriver = Pick<Driver, 'destroy' | 'drive' | 'isActive' | 'getActiveIndex' | 'moveNext'> & {
     movedFrom: number[];
     highlight: (index: number) => void;
+    options: { steps: DriveStep[]; showProgress?: boolean };
 };
 
 // Созданные драйверы: последний — активный тур.
 const fakeDrivers: FakeDriver[] = [];
 
 vi.mock('driver.js', () => ({
-    driver: (options: { steps: DriveStep[]; onDestroyed?: () => void }): FakeDriver => {
+    driver: (options: { steps: DriveStep[]; showProgress?: boolean; onDestroyed?: () => void }): FakeDriver => {
         let activeIndex = -1;
         const call = (name: 'onHighlighted' | 'onDeselected', index: number) => {
             const step = options.steps[index];
@@ -31,6 +32,7 @@ vi.mock('driver.js', () => ({
         };
 
         const fake: FakeDriver = {
+            options,
             movedFrom: [],
             isActive: () => activeIndex >= 0,
             getActiveIndex: () => activeIndex,
@@ -295,5 +297,47 @@ describe('TutorialService.waitFor', () => {
         await flushTimer();
 
         expect(drv.movedFrom).toEqual([COMMENTS]);
+    });
+
+    it('очищает запланированный таймер при уходе со шага', () => {
+        drawingMode.set('square');
+        const drv = startAt(SQUARE_TOOL);
+        expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+        drv.moveNext();
+
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('не переходит, если драйвер неактивен, хотя индекс совпадает', async () => {
+        const drv = startAt(SQUARE_TOOL);
+        await flushTimer();
+
+        drawingMode.set('square');
+        vi.spyOn(drv, 'isActive').mockReturnValue(false);
+        await flushTimer();
+
+        expect(drv.movedFrom).toEqual([]);
+    });
+
+    it('передаёт driver.js настройки и корректные описания шагов', () => {
+        tutorialService.start();
+        const drv = fakeDrivers[fakeDrivers.length - 1];
+        const steps = drv.options.steps;
+
+        expect(drv.options.showProgress).toBe(true);
+        expect(steps[2].allowPageInteraction).toBe(true);
+        expect(steps[4].allowPageInteraction).toBe(true);
+        expect(steps[5].allowPageInteraction).toBe(true);
+        expect(steps[8].allowPageInteraction).toBe(true);
+        expect(steps[6].allowPageInteraction).toBe(true);
+
+        const intro = (steps[0].popover?.description ?? '') as string;
+        expect(intro).toContain('связи, оставляйте');
+        expect(intro).toContain('файл. Давайте');
+
+        expect(steps[7].popover?.description).toContain('редактирование, клонирование');
+        expect(steps[8].popover?.description).toContain('нажатие. Откройте');
+        expect(steps[11].popover?.description).toContain('элементы. Приятной');
     });
 });

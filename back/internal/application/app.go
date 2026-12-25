@@ -2,12 +2,14 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/microcosm-cc/bluemonday"
@@ -76,11 +78,7 @@ func Run() error {
 	}
 	defer stack.stop()
 
-	go func() {
-		if err := stack.wsStart(); err != nil {
-			panic(fmt.Errorf("start websocket: %w", err))
-		}
-	}()
+	go startWebSocket(stack)
 
 	addr := fmt.Sprintf(":%d", cfg.HTTP.Port)
 
@@ -96,7 +94,7 @@ func Run() error {
 	errCh := make(chan error, 1)
 	go func() {
 		log.Info("HTTP server listen", zap.String("addr", addr))
-		if err := s.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := s.ListenAndServe(); isListenError(err) {
 			errCh <- fmt.Errorf("listen: %w", err)
 		}
 	}()
@@ -111,16 +109,30 @@ func Run() error {
 		log.Info("Shutting down HTTP server...")
 	}
 
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), cfg.HTTP.WriteTimeout)
+	shutdownHTTPServer(s, cfg.HTTP.WriteTimeout, log)
+
+	log.Info("HTTP server stopped")
+
+	return nil
+}
+
+func startWebSocket(stack *appStack) {
+	if err := stack.wsStart(); err != nil {
+		panic(fmt.Errorf("start websocket: %w", err))
+	}
+}
+
+func isListenError(err error) bool {
+	return err != nil && !errors.Is(err, http.ErrServerClosed)
+}
+
+func shutdownHTTPServer(s *http.Server, timeout time.Duration, log *zap.Logger) {
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), timeout)
 	defer shutdownCancel()
 
 	if err := s.Shutdown(shutdownCtx); err != nil {
 		log.Error("HTTP server shutdown failed", zap.Error(err))
 	}
-
-	log.Info("HTTP server stopped")
-
-	return nil
 }
 
 // appStack — собранный стек приложения: HTTP-mux, запуск WS-сервера и функция

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -138,6 +139,22 @@ func TestCaptchaService_Check(t *testing.T) {
 			},
 			want: true,
 		},
+		{
+			name: "Should allow access on response body read error",
+			transport: func(t *testing.T) *MockTransport {
+				t.Helper()
+
+				return &MockTransport{
+					RoundTripFunc: func(*http.Request) (*http.Response, error) {
+						return &http.Response{
+							StatusCode: http.StatusOK,
+							Body:       io.NopCloser(iotest.ErrReader(errors.New("read failed"))),
+						}, nil
+					},
+				}
+			},
+			want: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -147,7 +164,6 @@ func TestCaptchaService_Check(t *testing.T) {
 				ctx, cancel = context.WithCancel(ctx)
 				cancel()
 			}
-
 			srv := NewCaptchaService("key", zap.NewNop())
 			srv.client.Transport = tt.transport(t)
 

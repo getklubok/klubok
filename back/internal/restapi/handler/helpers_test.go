@@ -56,6 +56,12 @@ func openImage(
 	return svc
 }
 
+// identitySanitizer возвращает строку без изменений — для тестов, где важна
+// только ветка обработчика, а не правила санитизации.
+type identitySanitizer struct{}
+
+func (identitySanitizer) Sanitize(s string) string { return s }
+
 func embedByToken(
 	t *testing.T,
 	token string,

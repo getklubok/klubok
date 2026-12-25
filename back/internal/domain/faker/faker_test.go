@@ -1,12 +1,16 @@
 package faker
 
 import (
+	"bytes"
+	cryptorand "crypto/rand"
+	"encoding/binary"
 	"math"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestID(t *testing.T) {
@@ -69,25 +73,66 @@ func TestNumber(t *testing.T) {
 			min:  -50,
 			max:  50,
 		},
+		{
+			name: "adjacent bounds",
+			min:  0,
+			max:  1,
+		},
+		{
+			name: "reverse adjacent bounds",
+			min:  1,
+			max:  0,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Number(tt.min, tt.max)
-
 			lo, hi := tt.min, tt.max
 			if lo > hi {
 				lo, hi = hi, lo
 			}
 
-			assert.GreaterOrEqual(t, got, lo)
-			assert.LessOrEqual(t, got, hi)
+			for range 100 {
+				got := Number(tt.min, tt.max)
 
-			if tt.fixed {
-				assert.Equal(t, tt.want, got)
+				assert.GreaterOrEqual(t, got, lo)
+				assert.LessOrEqual(t, got, hi)
+
+				if tt.fixed {
+					assert.Equal(t, tt.want, got)
+				}
 			}
 		})
 	}
+}
+
+func TestNumber_CoversBothBounds(t *testing.T) {
+	seen := make(map[int]struct{})
+
+	for range 200 {
+		seen[Number(0, 1)] = struct{}{}
+	}
+
+	assert.Len(t, seen, 2, "Number(0, 1) must be able to return both bounds")
+}
+
+func TestRandUintNRejectsLimit(t *testing.T) {
+	const n = uint64(10)
+
+	limit := ^uint64(0) - ^uint64(0)%n
+	if limit%n != 0 {
+		t.Fatalf("test setup: limit %d must be divisible by %d", limit, n)
+	}
+
+	var buf [16]byte
+	binary.LittleEndian.PutUint64(buf[:8], limit)
+	binary.LittleEndian.PutUint64(buf[8:], 3)
+
+	original := cryptorand.Reader
+	cryptorand.Reader = bytes.NewReader(buf[:])
+	t.Cleanup(func() { cryptorand.Reader = original })
+
+	require.Equal(t, uint64(3), randUintN(n))
 }
 
 func TestDigitN(t *testing.T) {

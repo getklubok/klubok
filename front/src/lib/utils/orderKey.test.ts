@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { calculateOrderKey, sortByOrderKey } from './orderKey';
 
 describe('calculateOrderKey', () => {
@@ -50,5 +50,24 @@ describe('sortByOrderKey', () => {
         expect(sortByOrderKey(items).map((item) => item.order)).toEqual(expected);
         // Исходный массив не мутируется
         expect(items.map((item) => item.order)).toEqual(orders);
+    });
+
+    it('сохраняет исходный порядок элементов с одинаковым order', () => {
+        const items = [
+            { order: 'a0', id: 1 },
+            { order: 'a0', id: 2 },
+            { order: 'a0', id: 3 },
+        ];
+
+        expect(sortByOrderKey(items).map((item) => item.id)).toEqual([1, 2, 3]);
+    });
+
+    it('компаратор считает элементы с одинаковым order равными', () => {
+        const sortSpy = vi.spyOn(Array.prototype, 'sort');
+        sortByOrderKey([{ order: 'a0' }, { order: 'a0' }]);
+        const comparator = sortSpy.mock.calls[0]?.[0] as (a: { order: string }, b: { order: string }) => number;
+        sortSpy.mockRestore();
+
+        expect(comparator({ order: 'a0' }, { order: 'a0' })).toBe(0);
     });
 });

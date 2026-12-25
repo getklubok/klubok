@@ -208,6 +208,36 @@ func TestLoggerWithContext_Caller(t *testing.T) {
 	assert.Equal(t, wantCaller, logs.All()[0].ContextMap()["caller"])
 }
 
+func TestNewLogger_DisablesCaller(t *testing.T) {
+	core, logs := observer.New(zapcore.DebugLevel)
+	ctxLog := NewLogger(zap.New(core, zap.AddCaller()))
+
+	ctxLog.Bare().Info("test")
+
+	require.Equal(t, 1, logs.Len())
+	assert.False(t, logs.All()[0].Caller.Defined, "NewLogger must disable zap built-in caller")
+}
+
+func TestGetShortPath(t *testing.T) {
+	tests := []struct {
+		name string
+		file string
+		want string
+	}{
+		{name: "file without slash", file: "file.go", want: "file.go"},
+		{name: "two-level path", file: "a/b", want: "a/b"},
+		{name: "inner slash at index one", file: "a/b/c.go", want: "b/c.go"},
+		{name: "absolute path", file: "/a/b/c", want: "b/c"},
+		{name: "root file", file: "/file.go", want: "/file.go"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, getShortPath(tt.file))
+		})
+	}
+}
+
 func TestLoggerWithContext_EmptyContext(t *testing.T) {
 	core, logs := observer.New(zapcore.DebugLevel)
 	ctxLog := NewLogger(zap.New(core))

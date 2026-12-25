@@ -127,4 +127,12 @@ describe('theme store', () => {
         expect(get(resolvedThemeStore)).toBe('dark');
         expect(media.addEventListener).not.toHaveBeenCalled();
     });
+
+    it('без matchMedia считает системную тему светлой', async () => {
+        installMatchMedia(false);
+        Reflect.deleteProperty(window, 'matchMedia');
+        const { resolvedThemeStore } = await import('./theme');
+
+        expect(get(resolvedThemeStore)).toBe('light');
+    });
 });

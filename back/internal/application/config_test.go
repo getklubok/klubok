@@ -1500,6 +1500,19 @@ func TestIPMasking_Validate(t *testing.T) {
 			wantErr: nil,
 		},
 		{
+			name: "Should validate ip masking - enabled with upper v4 and lower v6 bounds",
+			srvFunc: func(t *testing.T) IPMasking {
+				t.Helper()
+
+				return IPMasking{
+					Enabled:  true,
+					V4Octets: 4,
+					V6Octets: 1,
+				}
+			},
+			wantErr: nil,
+		},
+		{
 			name: "Should validate ip masking - disabled with invalid values",
 			srvFunc: func(t *testing.T) IPMasking {
 				t.Helper()

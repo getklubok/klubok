@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
+import { get } from 'svelte/store';
 import { currentUser, avatarVersion } from '../stores';
 import { themeStore } from '../stores/theme';
 
@@ -16,6 +17,8 @@ vi.mock('../Api', () => ({
 vi.mock('./DiagramListModal.svelte', () => ({ default: vi.fn() }));
 vi.mock('./UserAvatar.svelte', () => ({ default: vi.fn() }));
 
+import { api } from '../Api';
+import DiagramListModal from './DiagramListModal.svelte';
 import Tools from './Tools.svelte';
 
 const mounted: { component: ReturnType<typeof mount>; target: HTMLElement }[] = [];
@@ -71,6 +74,7 @@ describe('Tools.svelte', () => {
         });
         const { target } = mountTools();
 
+        expect(target.textContent).not.toContain('Скопировано!');
         await clickCopy(target);
         expect(navigator.clipboard.writeText).toHaveBeenCalledWith('alice');
         expect(target.textContent).toContain('Скопировано!');
@@ -113,5 +117,138 @@ describe('Tools.svelte', () => {
         flushSync();
 
         expect(clearTimeoutSpy).toHaveBeenCalledWith(timerId);
+    });
+    it('обрезает длинный username до 20 символов и не обрезает граничный', () => {
+        unmountAll();
+        currentUser.set({ id: 'u1', username: 'abcdefghijklmnopqrstu' } as never);
+        const first = mountTools();
+        expect(first.target.querySelector('button.dropdown-toggle')?.textContent).toContain('abcdefghijklmnopq...');
+
+        unmountAll();
+        currentUser.set({ id: 'u1', username: 'abcdefghijklmnopqrst' } as never);
+        const second = mountTools();
+        expect(second.target.querySelector('button.dropdown-toggle')?.textContent).toContain('abcdefghijklmnopqrst');
+        expect(second.target.querySelector('button.dropdown-toggle')?.textContent).not.toContain('...');
+    });
+
+    it('показывает список диаграмм только после нажатия кнопки', () => {
+        const { target } = mountTools();
+        const modal = vi.mocked(DiagramListModal);
+        expect(modal).not.toHaveBeenCalled();
+
+        [...target.querySelectorAll<HTMLButtonElement>('button')]
+            .find((button) => button.textContent?.includes('Мои диаграммы'))
+            ?.click();
+        flushSync();
+
+        expect(modal).toHaveBeenCalled();
+    });
+
+    it('кнопки аватарки изначально активны', () => {
+        const { target } = mountTools();
+        const upload = target.querySelector<HTMLButtonElement>('button[title="Сменить аватарку"]');
+        const remove = target.querySelector<HTMLButtonElement>('button[title="Удалить аватарку"]');
+        expect(upload?.disabled).toBe(false);
+        expect(remove?.disabled).toBe(false);
+    });
+
+    it('не вызывает загрузку аватарки без выбранного файла', () => {
+        const { target } = mountTools();
+        const input = target.querySelector<HTMLInputElement>('input[type="file"]')!;
+        Object.defineProperty(input, 'files', { value: [], configurable: true });
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        flushSync();
+
+        expect(api.userService.userAvatarSet).not.toHaveBeenCalled();
+    });
+
+    it('во время загрузки аватарки блокирует кнопки, затем обновляет версию', async () => {
+        let resolveSet!: () => void;
+        vi.mocked(api.userService.userAvatarSet).mockImplementationOnce(
+            () =>
+                new Promise<void>((resolve) => {
+                    resolveSet = resolve;
+                }),
+        );
+        const { target } = mountTools();
+        const input = target.querySelector<HTMLInputElement>('input[type="file"]')!;
+        const file = new File(['x'], 'avatar.png', { type: 'image/png' });
+        Object.defineProperty(input, 'files', { value: [file], configurable: true });
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        await Promise.resolve();
+        flushSync();
+
+        expect(api.userService.userAvatarSet).toHaveBeenCalledWith({ file });
+        const upload = target.querySelector<HTMLButtonElement>('button[title="Сменить аватарку"]');
+        const remove = target.querySelector<HTMLButtonElement>('button[title="Удалить аватарку"]');
+        expect(upload?.disabled).toBe(true);
+        expect(remove?.disabled).toBe(true);
+
+        resolveSet();
+        await Promise.resolve();
+        await Promise.resolve();
+        flushSync();
+
+        expect(avatarVersion).toBeDefined();
+        expect(get(avatarVersion)).toBe(1);
+        expect(upload?.disabled).toBe(false);
+        expect(remove?.disabled).toBe(false);
+    });
+
+    it('показывает ошибку загрузки и удаления аватарки из ответа и fallback', async () => {
+        vi.mocked(api.userService.userAvatarSet).mockRejectedValueOnce(
+            Object.assign(new Error('raw'), { response: { data: { message: 'Слишком большой' } } }),
+        );
+        const { target } = mountTools();
+        const input = target.querySelector<HTMLInputElement>('input[type="file"]')!;
+        Object.defineProperty(input, 'files', { value: [new File(['x'], 'a.png')], configurable: true });
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        await Promise.resolve();
+        await Promise.resolve();
+        flushSync();
+        expect(target.textContent).toContain('Слишком большой');
+
+        vi.mocked(api.userService.userAvatarDelete).mockRejectedValueOnce(new Error('network'));
+        target.querySelector<HTMLButtonElement>('button[title="Удалить аватарку"]')?.click();
+        await Promise.resolve();
+        await Promise.resolve();
+        flushSync();
+        expect(target.textContent).toContain('Не удалось удалить аватарку');
+    });
+
+    it('удаляет аватарку, обновляет версию и снимает блокировку', async () => {
+        const { target } = mountTools();
+        target.querySelector<HTMLButtonElement>('button[title="Удалить аватарку"]')?.click();
+        await Promise.resolve();
+        await Promise.resolve();
+        flushSync();
+
+        expect(api.userService.userAvatarDelete).toHaveBeenCalled();
+        expect(get(avatarVersion)).toBe(1);
+        expect(target.querySelector<HTMLButtonElement>('button[title="Удалить аватарку"]')?.disabled).toBe(false);
+    });
+    it('во время удаления аватарки блокирует кнопки и снимает загрузку после завершения', async () => {
+        let resolveDelete!: () => void;
+        vi.mocked(api.userService.userAvatarDelete).mockImplementationOnce(
+            () =>
+                new Promise<void>((resolve) => {
+                    resolveDelete = resolve;
+                }),
+        );
+        const { target } = mountTools();
+        target.querySelector<HTMLButtonElement>('button[title="Удалить аватарку"]')?.click();
+        await Promise.resolve();
+        flushSync();
+
+        const upload = target.querySelector<HTMLButtonElement>('button[title="Сменить аватарку"]');
+        const remove = target.querySelector<HTMLButtonElement>('button[title="Удалить аватарку"]');
+        expect(upload?.disabled).toBe(true);
+        expect(remove?.disabled).toBe(true);
+
+        resolveDelete();
+        await Promise.resolve();
+        await Promise.resolve();
+        flushSync();
+        expect(remove?.disabled).toBe(false);
     });
 });

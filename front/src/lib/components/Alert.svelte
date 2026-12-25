@@ -8,8 +8,7 @@
         duration?: number;
     }
 
-    let alerts: Array<AlertOptions & { id: number; visible: boolean; progress: number }> = $state([]);
-    let nextId = 1;
+    let alerts: Array<AlertOptions & { id: symbol; visible: boolean; progress: number }> = $state([]);
 
     onMount(() => {
         // Слушаем кастомные события для показа алертов
@@ -26,7 +25,7 @@
 
     export function showAlert(options: AlertOptions | string) {
         const opts = typeof options === 'string' ? { message: options } : options;
-        const id = nextId++;
+        const id = Symbol();
         const duration = opts.duration ?? 0;
         alerts.push({
             id,
@@ -59,7 +58,7 @@
         }
     }
 
-    function closeAlert(id: number) {
+    function closeAlert(id: symbol) {
         const alert = alerts.find((a) => a.id === id);
         if (alert) {
             alert.visible = false;

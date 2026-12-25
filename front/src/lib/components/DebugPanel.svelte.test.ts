@@ -77,6 +77,7 @@ describe('DebugPanel.svelte', () => {
         const { target } = mountPanel();
 
         expect(target.querySelector('.debug-panel')).not.toBeNull();
+        expect(target.textContent).not.toContain('Скопировано!');
         expect(target.textContent).toContain('DEBUG');
         expect(target.textContent).toContain('...ijklmnopqrst');
         expect(target.textContent).toContain('ellipse');

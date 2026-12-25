@@ -3,6 +3,7 @@ package permission
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
@@ -99,6 +100,26 @@ func TestService_HasDiagramPermission(t *testing.T) {
 			},
 			want:    false,
 			wantErr: domain.ErrDiagramNotFound,
+		},
+		{
+			name:        "Generic database error",
+			diagramID:   domain.DiagramID("diagram-1"),
+			userID:      domain.UserID("user-1"),
+			permissions: []domain.DiagramCollaboratorPermission{domain.DiagramCollaboratorPermissionOwner},
+			handler: func(t *testing.T) *Service {
+				t.Helper()
+
+				q := mocks.NewQuerierMock(t)
+				q.EXPECT().
+					DiagramCollaboratorExist(mock.Anything, "diagram-1", "user-1").
+					Return(sqlc.DiagramCollaborator{}, errors.New("db error"))
+
+				return &Service{
+					querier: q,
+				}
+			},
+			want:    false,
+			wantErr: errors.New("check diagram collaborator: db error"),
 		},
 		{
 			name:        "Empty permissions list",

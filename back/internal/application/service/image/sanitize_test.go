@@ -58,6 +58,12 @@ func TestSanitizeOriginalName(t *testing.T) {
 			want: "image.jpg",
 		},
 		{
+			name: "Single leading slash",
+			in:   "/scheme.png",
+			ext:  extPNG,
+			want: "scheme.png",
+		},
+		{
 			name: "Only dots",
 			in:   "..",
 			ext:  extPNG,

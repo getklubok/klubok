@@ -184,9 +184,6 @@
                 canvas.dispose();
                 canvasManager.reset();
             }
-            // Сброс флага: при повторном монтировании (переход обратно на embed) $effect
-            // должен ждать новый canvas, а не красить ссылку на старый.
-            canvasReady = false;
         };
     });
 </script>

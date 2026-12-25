@@ -269,6 +269,7 @@ describe('AutoSaveService', () => {
             expect(deps.shapeBatchUpsert).toHaveBeenCalledWith('d1', {
                 shapes: [expect.objectContaining({ id: 's1' })],
             });
+            expect(deps.connectionBatchUpsert).not.toHaveBeenCalled();
             expect(deps.setSyncStatus).toHaveBeenCalledWith('saved');
             consoleLog.mockRestore();
         });
@@ -309,6 +310,7 @@ describe('AutoSaveService', () => {
             expect(deps.connectionBatchUpsert).toHaveBeenCalledWith('d1', {
                 connections: [{ fid: 'a', tid: 'b' }],
             });
+            expect(deps.shapeBatchUpsert).not.toHaveBeenCalled();
             consoleLog.mockRestore();
         });
 
@@ -674,6 +676,36 @@ describe('AutoSaveService', () => {
 
             expect(service.generateOperations([], [])).toEqual([
                 { type: 'connectionDelete', fromShapeId: 'a', toShapeId: 'b' },
+            ]);
+        });
+
+        it('markShapeDeleted сохраняет связи, не связанные с удалённым шейпом', () => {
+            const service = new AutoSaveService(makeDeps());
+            service.setInitialState([], [{ fromShapeId: 'a', toShapeId: 'b' }]);
+
+            service.markShapeDeleted('z');
+
+            expect(service.generateOperations([], [])).toEqual([
+                { type: 'connectionDelete', fromShapeId: 'a', toShapeId: 'b' },
+            ]);
+        });
+
+        it('markConnectionDeleted удаляет только точно совпадающую связь', () => {
+            const service = new AutoSaveService(makeDeps());
+            service.setInitialState(
+                [],
+                [
+                    { fromShapeId: 'a', toShapeId: 'b' },
+                    { fromShapeId: 'a', toShapeId: 'c' },
+                    { fromShapeId: 'd', toShapeId: 'b' },
+                ],
+            );
+
+            service.markConnectionDeleted({ fromShapeId: 'a', toShapeId: 'b' });
+
+            expect(service.generateOperations([], [])).toEqual([
+                { type: 'connectionDelete', fromShapeId: 'a', toShapeId: 'c' },
+                { type: 'connectionDelete', fromShapeId: 'd', toShapeId: 'b' },
             ]);
         });
 

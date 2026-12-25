@@ -49,6 +49,27 @@ describe('darkenColor', () => {
     ])('граничные ветки max === bn / gn < bn: $input → $expected', ({ input, expected }) => {
         expect(darkenColor(input)).toBe(expected);
     });
+
+    it.each<{ input: string; expected: string }>([
+        // min > 0: d = max - min отличается от max + min
+        { input: '#8080FF', expected: '#0A0A75' },
+        // l === 0.5 (граница l > 0.5) с d != 1
+        { input: '#FF0000', expected: '#EC1313' },
+        // светлый цвет (l > 0.5), ветка s = d / (2 - max - min)
+        { input: '#FFCCCC', expected: '#2F0404' },
+        // тёмный цвет (l < 0.5), ветка s = d / (max + min)
+        { input: '#330000', expected: '#FBD0D0' },
+        // максимум — зелёный, r != b
+        { input: '#00FF80', expected: '#13EC80' },
+        // максимум — синий, g > 0 и d != 1
+        { input: '#4080FF', expected: '#0E45B1' },
+        // тёмный насыщенный: ln < 0.5 в hslToHex
+        { input: '#800000', expected: '#F58989' },
+        // светлый насыщенный: ln > 0.5 в hslToHex
+        { input: '#FF8080', expected: '#750A0A' },
+    ])('ветки rgbToHsl/hslToHex: $input → $expected', ({ input, expected }) => {
+        expect(darkenColor(input)).toBe(expected);
+    });
 });
 
 describe('lightenColor', () => {

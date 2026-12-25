@@ -15,24 +15,32 @@ import (
 
 func TestNewLogger(t *testing.T) {
 	tests := []struct {
-		name  string
-		level zapcore.Level
-		env   domain.Environment
+		name         string
+		level        zapcore.Level
+		env          domain.Environment
+		wantDebug    bool
+		wantSampling bool
 	}{
 		{
-			name:  "development debug logger",
-			level: zapcore.DebugLevel,
-			env:   domain.EnvironmentLocal,
+			name:         "development debug logger",
+			level:        zapcore.DebugLevel,
+			env:          domain.EnvironmentLocal,
+			wantDebug:    true,
+			wantSampling: false,
 		},
 		{
-			name:  "production info logger",
-			level: zapcore.InfoLevel,
-			env:   domain.EnvironmentProd,
+			name:         "production info logger",
+			level:        zapcore.InfoLevel,
+			env:          domain.EnvironmentProd,
+			wantDebug:    false,
+			wantSampling: true,
 		},
 		{
-			name:  "local info logger",
-			level: zapcore.InfoLevel,
-			env:   domain.EnvironmentLocal,
+			name:         "local info logger",
+			level:        zapcore.InfoLevel,
+			env:          domain.EnvironmentLocal,
+			wantDebug:    false,
+			wantSampling: false,
 		},
 	}
 
@@ -41,6 +49,10 @@ func TestNewLogger(t *testing.T) {
 			logger, err := NewLogger(tt.level, tt.env)
 			require.NoError(t, err)
 			require.NotNil(t, logger)
+
+			assert.Equal(t, tt.wantDebug, logger.Core().Enabled(zapcore.DebugLevel))
+			_, isSampling := logger.Core().(*samplingCore)
+			assert.Equal(t, tt.wantSampling, isSampling)
 		})
 	}
 }

@@ -151,6 +151,50 @@ describe('ViewportManager', () => {
             const vpt = vi.mocked(canvas.setViewportTransform).mock.calls[0][0];
             expect(vpt[0]).toBe(1);
         });
+
+        it('учитывает несимметричный padding по горизонтали в scale и центре', () => {
+            const obj = makeObject({ left: 100, top: 100, width: 100, height: 100 });
+            const manager = new ViewportManager(makeDeps());
+            const canvas = makeCanvas({ width: 400, height: 800, objects: [obj] });
+            manager.setCanvas(canvas);
+
+            manager.fitView({
+                padding: { left: 20, right: 30, top: 0, bottom: 0 },
+                maxZoom: 5,
+                minZoom: 0.1,
+            });
+
+            const scale = 400 / 150;
+            const centerX = 100 + 50 - 10 + 15;
+            const centerY = 100 + 50;
+            const vpt = vi.mocked(canvas.setViewportTransform).mock.calls[0][0];
+            expect(vpt[0]).toBeCloseTo(scale);
+            expect(vpt[3]).toBeCloseTo(scale);
+            expect(vpt[4]).toBeCloseTo(200 - centerX * scale);
+            expect(vpt[5]).toBeCloseTo(400 - centerY * scale);
+        });
+
+        it('учитывает несимметричный padding по вертикали в scale и центре', () => {
+            const obj = makeObject({ left: 100, top: 100, width: 100, height: 100 });
+            const manager = new ViewportManager(makeDeps());
+            const canvas = makeCanvas({ width: 800, height: 400, objects: [obj] });
+            manager.setCanvas(canvas);
+
+            manager.fitView({
+                padding: { left: 0, right: 0, top: 40, bottom: 10 },
+                maxZoom: 5,
+                minZoom: 0.1,
+            });
+
+            const scale = 400 / 150;
+            const centerX = 100 + 50;
+            const centerY = 100 + 50 - 20 + 5;
+            const vpt = vi.mocked(canvas.setViewportTransform).mock.calls[0][0];
+            expect(vpt[0]).toBeCloseTo(scale);
+            expect(vpt[3]).toBeCloseTo(scale);
+            expect(vpt[4]).toBeCloseTo(400 - centerX * scale);
+            expect(vpt[5]).toBeCloseTo(200 - centerY * scale);
+        });
     });
 
     describe('centerView', () => {
@@ -242,6 +286,18 @@ describe('ViewportManager', () => {
                 vpt: [2, 0, 0, 2, -100, -50],
                 point: { x: 600, y: 400 }, // screen: (1100, 750) — за правым и нижним краями
                 expectedVpt: [2, 0, 0, 2, -450, -250],
+            },
+            {
+                name: 'точка на правом краю экрана (screenX === width) — камера сдвигается влево',
+                vpt: [1, 0, 0, 1, 0, 0],
+                point: { x: 800, y: 300 },
+                expectedVpt: [1, 0, 0, 1, -50, 0],
+            },
+            {
+                name: 'точка на нижнем краю экрана (screenY === height) — камера сдвигается вверх',
+                vpt: [1, 0, 0, 1, 0, 0],
+                point: { x: 400, y: 600 },
+                expectedVpt: [1, 0, 0, 1, 0, -50],
             },
         ];
 

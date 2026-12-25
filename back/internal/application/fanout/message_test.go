@@ -6,7 +6,108 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"klubok/internal/application/websocket"
+	"klubok/internal/domain"
 )
+
+func TestCursorFromMessage(t *testing.T) {
+	tests := []struct {
+		name   string
+		data   any
+		want   domain.WebSocketCursorPosition
+		wantOK bool
+	}{
+		{
+			name: "valid cursor",
+			data: map[string]any{"userId": "user-1", "username": "alice", "x": 1.5, "y": -2.5},
+			want: domain.WebSocketCursorPosition{
+				UserID: "user-1", Username: "alice", X: 1.5, Y: -2.5,
+			},
+			wantOK: true,
+		},
+		{
+			name:   "non-map data is rejected",
+			data:   "not-a-map",
+			wantOK: false,
+		},
+		{
+			name:   "nil data is rejected",
+			data:   nil,
+			wantOK: false,
+		},
+		{
+			name:   "missing user id is rejected",
+			data:   map[string]any{"username": "alice", "x": 1.5},
+			wantOK: false,
+		},
+		{
+			name:   "empty user id is rejected",
+			data:   map[string]any{"userId": "", "username": "alice"},
+			wantOK: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := cursorFromMessage(websocket.Message{Data: tt.data})
+			assert.Equal(t, tt.wantOK, ok)
+			if tt.wantOK {
+				assert.Equal(t, tt.want, got)
+			} else {
+				assert.Equal(t, domain.WebSocketCursorPosition{}, got)
+			}
+		})
+	}
+}
+
+func TestUserFromMessage(t *testing.T) {
+	tests := []struct {
+		name   string
+		data   any
+		want   domain.WebSocketUser
+		wantOK bool
+	}{
+		{
+			name:   "valid user",
+			data:   map[string]any{"id": "user-1", "username": "alice"},
+			want:   domain.WebSocketUser{ID: "user-1", Username: "alice"},
+			wantOK: true,
+		},
+		{
+			name:   "non-map data is rejected",
+			data:   []any{"user-1"},
+			wantOK: false,
+		},
+		{
+			name:   "nil data is rejected",
+			data:   nil,
+			wantOK: false,
+		},
+		{
+			name:   "missing id is rejected",
+			data:   map[string]any{"username": "alice"},
+			wantOK: false,
+		},
+		{
+			name:   "empty id is rejected",
+			data:   map[string]any{"id": "", "username": "alice"},
+			wantOK: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := userFromMessage(websocket.Message{Data: tt.data})
+			assert.Equal(t, tt.wantOK, ok)
+			if tt.wantOK {
+				assert.Equal(t, tt.want, got)
+			} else {
+				assert.Equal(t, domain.WebSocketUser{}, got)
+			}
+		})
+	}
+}
 
 // FuzzHandlePayload: произвольный payload из Redis-канала не должен ронять
 // реплику — декодирование конверта и восстановление курсора/пользователя

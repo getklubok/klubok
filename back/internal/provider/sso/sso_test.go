@@ -25,12 +25,13 @@ const testClientID = "test-client"
 
 func TestOIDCProvider_Authenticate(t *testing.T) {
 	tests := []struct {
-		name    string
-		claims  func(issuer string) map[string]any
-		token   func(t *testing.T, ts *oidcTestServer) string
-		nonce   string
-		want    Claims
-		wantErr string
+		name         string
+		claims       func(issuer string) map[string]any
+		token        func(t *testing.T, ts *oidcTestServer) string
+		emptyIDToken bool
+		nonce        string
+		want         Claims
+		wantErr      string
 	}{
 		{
 			name:   "verified token claims are extracted",
@@ -52,6 +53,12 @@ func TestOIDCProvider_Authenticate(t *testing.T) {
 			name:    "missing id_token is rejected",
 			nonce:   "nonce-1",
 			wantErr: "id_token missing in token response",
+		},
+		{
+			name:         "empty id_token is rejected",
+			emptyIDToken: true,
+			nonce:        "nonce-1",
+			wantErr:      "id_token missing in token response",
 		},
 		{
 			name: "missing sub is rejected",
@@ -140,6 +147,7 @@ func TestOIDCProvider_Authenticate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ts := newOIDCTestServer(t)
+			ts.emptyIDToken = tt.emptyIDToken
 			switch {
 			case tt.token != nil:
 				ts.idToken = tt.token(t, ts)
@@ -254,6 +262,7 @@ type oidcTestServer struct {
 	srv *httptest.Server
 
 	idToken         string
+	emptyIDToken    bool
 	discoveryStatus int
 	tokenStatus     int
 }
@@ -308,7 +317,7 @@ func newOIDCTestServer(t *testing.T) *oidcTestServer {
 			"token_type":   "Bearer",
 			"expires_in":   3600,
 		}
-		if ts.idToken != "" {
+		if ts.idToken != "" || ts.emptyIDToken {
 			response["id_token"] = ts.idToken
 		}
 

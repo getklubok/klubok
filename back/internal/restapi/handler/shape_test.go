@@ -134,6 +134,58 @@ func TestDiagramShapeImage(t *testing.T) {
 	})
 }
 
+func TestDiagramShapeFromDomainDefaultSize(t *testing.T) {
+	tests := []struct {
+		name       string
+		width      float64
+		height     float64
+		wantWidth  float64
+		wantHeight float64
+	}{
+		{
+			name:       "zero width defaults",
+			width:      0,
+			height:     20,
+			wantWidth:  domain.DefaultShapeSize,
+			wantHeight: 20,
+		},
+		{
+			name:       "zero height defaults",
+			width:      10,
+			height:     0,
+			wantWidth:  10,
+			wantHeight: domain.DefaultShapeSize,
+		},
+		{
+			name:       "both zero default",
+			width:      0,
+			height:     0,
+			wantWidth:  domain.DefaultShapeSize,
+			wantHeight: domain.DefaultShapeSize,
+		},
+		{
+			name:       "non-zero preserved",
+			width:      10,
+			height:     20,
+			wantWidth:  10,
+			wantHeight: 20,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := diagramShapeFromDomain(domain.DiagramShape{
+				Type:   domain.DiagramShapeTypeSquare,
+				Width:  tt.width,
+				Height: tt.height,
+			})
+			require.NoError(t, err)
+			assert.InDelta(t, tt.wantWidth, got.W, 0)
+			assert.InDelta(t, tt.wantHeight, got.H, 0)
+		})
+	}
+}
+
 func TestValidateShape(t *testing.T) {
 	const imageID = "01KM5CJP5ZHAGX8MJ0CN6988AF"
 

@@ -385,12 +385,7 @@ export class HistoryManager {
 
         const connTouched = (side: HistorySide) => side.connections.some((c) => connSet.has(connKey(c)));
 
-        return (
-            shapeTouched(entry.before) ||
-            shapeTouched(entry.after) ||
-            connTouched(entry.before) ||
-            connTouched(entry.after)
-        );
+        return [entry.before, entry.after].some((side) => shapeTouched(side) || connTouched(side));
     }
 
     private updateAvailability(): void {

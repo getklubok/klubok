@@ -119,6 +119,7 @@ describe('SmartCaptcha Service', () => {
 
             const scripts = document.head.querySelectorAll<HTMLScriptElement>(`script[src="${smartCaptchaScriptURL}"]`);
             expect(scripts).toHaveLength(1);
+            expect(scripts[0].async).toBe(true);
 
             const render = vi.fn();
             window.smartCaptcha = { render };

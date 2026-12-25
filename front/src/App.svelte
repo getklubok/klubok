@@ -29,7 +29,8 @@
     let authStatus: 'loading' | 'authenticated' | 'unauthenticated' | 'inactive' | 'activationerror' =
         $state('loading');
 
-    let showAuthModal = $state(false);
+    // AuthModal рендерится только при unauthenticated, поэтому по умолчанию открыта
+    let showAuthModal = $state(true);
     let activationError = $state<string | null>(null);
     let currentDiagramId = $state<string | null>(null);
     let diagramInfo = $state<DiagramInfo | null>(null);
@@ -98,14 +99,12 @@
                     // Флаг выключен (404) или иная ошибка — показываем форму входа/регистрации.
                     logger.error('Ошибка создания автоматического аккаунта:', fakeErr);
                     authStatus = 'unauthenticated';
-                    showAuthModal = true;
                 }
             } else if (axiosErr.response?.status === 403) {
                 authStatus = 'inactive';
             } else {
                 logger.error('Ошибка проверки статуса:', err);
                 authStatus = 'unauthenticated';
-                showAuthModal = true;
             }
         }
 
@@ -169,7 +168,7 @@
     async function updateCurrentDiagramId() {
         logger.log('Обновляем currentDiagramId');
         const hash = window.location.hash.substring(1);
-        if (hash.startsWith('/diagrams/') && hash.length > 1) {
+        if (hash.startsWith('/diagrams/')) {
             const diagramId = hash.substring('/diagrams/'.length);
             logger.log('Активная диаграмма', diagramId);
             fetchDiagramInfo(diagramId);

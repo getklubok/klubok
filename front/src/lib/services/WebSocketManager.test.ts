@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { WebSocketManager, type WebSocketManagerDependencies } from './WebSocketManager';
 import type { CursorData } from '../stores';
+import logger from './logger';
 
 type MockWs = {
     send: ReturnType<typeof vi.fn>;
@@ -313,6 +314,7 @@ describe('WebSocketManager', () => {
         it('переподключается при неожиданном закрытии', async () => {
             const { deps, wsFactory } = makeDeps();
             const manager = new WebSocketManager(deps);
+            const infoSpy = vi.spyOn(logger, 'info').mockImplementation(() => {});
 
             await manager.connect('d1');
             const firstWs = wsFactory.mock.results[0].value as MockWs;
@@ -324,6 +326,7 @@ describe('WebSocketManager', () => {
             // Через backoff создаётся новое соединение
             vi.advanceTimersByTime(2000);
 
+            expect(infoSpy).toHaveBeenCalledWith(expect.stringContaining('in 1s'));
             expect(deps.wsFactory).toHaveBeenCalledTimes(2);
             const secondWs = wsFactory.mock.results[1].value as MockWs;
             expect(secondWs).not.toBe(firstWs);

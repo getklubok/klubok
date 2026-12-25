@@ -2,13 +2,18 @@ package image
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
+	"io"
+	"net"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -249,6 +254,114 @@ func assertWithLockOutcome(
 		assert.False(t, conn.lockCtxCanceled, "lock must run on a live context")
 		assert.False(t, conn.unlockCtxCanceled, "unlock must run on a non-cancelled context")
 	}
+}
+
+func TestAdvisoryLocker_AcquireError(t *testing.T) {
+	cfg, err := pgxpool.ParseConfig("postgres://user:pass@127.0.0.1:5432/db?sslmode=disable")
+	require.NoError(t, err)
+
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	require.NoError(t, err)
+	pool.Close()
+
+	locker := newAdvisoryLocker(pool)
+	conn, err := locker.acquire(context.Background())
+	require.Error(t, err)
+	assert.Nil(t, conn)
+}
+
+func TestPooledConn_CloseConn(t *testing.T) {
+	host, port := startFakePostgres(t)
+
+	cfg, err := pgxpool.ParseConfig("postgres://user:pass@localhost:5432/db?sslmode=disable")
+	require.NoError(t, err)
+	cfg.ConnConfig.Host = host
+	cfg.ConnConfig.Port = port
+	cfg.ConnConfig.TLSConfig = nil
+
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	conn, err := pool.Acquire(ctx)
+	require.NoError(t, err)
+
+	err = pooledConn{Conn: conn}.CloseConn(ctx)
+	require.NoError(t, err)
+
+	conn.Release()
+}
+
+func startFakePostgres(t *testing.T) (string, uint16) {
+	t.Helper()
+
+	var listenConfig net.ListenConfig
+
+	ln, err := listenConfig.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ln.Close() })
+
+	go func() {
+		for {
+			conn, acceptErr := ln.Accept()
+			if acceptErr != nil {
+				return
+			}
+
+			go serveFakePostgres(conn)
+		}
+	}()
+
+	addr, ok := ln.Addr().(*net.TCPAddr)
+	require.True(t, ok)
+
+	return "127.0.0.1", uint16(addr.Port) //nolint:gosec // test port fits uint16
+}
+
+func serveFakePostgres(conn net.Conn) {
+	defer conn.Close()
+
+	var lengthBuf [4]byte
+	if _, err := io.ReadFull(conn, lengthBuf[:]); err != nil {
+		return
+	}
+	length := int(binary.BigEndian.Uint32(lengthBuf[:]))
+	if length < 4 {
+		return
+	}
+	if _, err := io.CopyN(io.Discard, conn, int64(length-4)); err != nil {
+		return
+	}
+
+	writeMessage := func(typ byte, payload []byte) bool {
+		buf := make([]byte, 5+len(payload))
+		buf[0] = typ
+		binary.BigEndian.PutUint32(buf[1:5], uint32(4+len(payload))) //nolint:gosec // small test payload
+		copy(buf[5:], payload)
+
+		_, err := conn.Write(buf)
+
+		return err == nil
+	}
+	parameter := func(key, value string) []byte {
+		return append(append([]byte(key), 0), append([]byte(value), 0)...)
+	}
+
+	if !writeMessage('R', []byte{0, 0, 0, 0}) {
+		return
+	}
+	if !writeMessage('S', parameter("server_version", "16.0")) ||
+		!writeMessage('S', parameter("client_encoding", "UTF8")) ||
+		!writeMessage('S', parameter("standard_conforming_strings", "on")) ||
+		!writeMessage('K', []byte{0, 0, 0, 1, 0, 0, 0, 2}) ||
+		!writeMessage('Z', []byte{'I'}) {
+		return
+	}
+
+	_, _ = io.Copy(io.Discard, conn)
 }
 
 func TestAdvisoryLocker_WithLock(t *testing.T) {

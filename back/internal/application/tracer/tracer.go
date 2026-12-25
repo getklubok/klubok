@@ -48,15 +48,7 @@ func New(ctx context.Context, cfg Config) (*sdktrace.TracerProvider, error) {
 		return nil, fmt.Errorf("create otlp exporter: %w", err)
 	}
 
-	var sampler sdktrace.Sampler
-	switch {
-	case cfg.SamplerRatio >= 1.0:
-		sampler = sdktrace.AlwaysSample()
-	case cfg.SamplerRatio <= 0.0:
-		sampler = sdktrace.NeverSample()
-	default:
-		sampler = sdktrace.TraceIDRatioBased(cfg.SamplerRatio)
-	}
+	sampler := samplerForRatio(cfg.SamplerRatio)
 
 	tp := sdktrace.NewTracerProvider(
 		sdktrace.WithBatcher(exporter),
@@ -74,4 +66,15 @@ func New(ctx context.Context, cfg Config) (*sdktrace.TracerProvider, error) {
 	))
 
 	return tp, nil
+}
+
+func samplerForRatio(ratio float64) sdktrace.Sampler {
+	switch {
+	case ratio >= 1.0:
+		return sdktrace.AlwaysSample()
+	case ratio <= 0.0:
+		return sdktrace.NeverSample()
+	default:
+		return sdktrace.TraceIDRatioBased(ratio)
+	}
 }

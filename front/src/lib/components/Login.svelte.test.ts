@@ -106,6 +106,102 @@ describe('Login.svelte', () => {
         unmountAll();
     });
 
+    it('изначально кнопки активны и без спиннеров загрузки', () => {
+        setFeatures({ devLoginEnabled: true });
+        const { target } = mountLogin();
+
+        const submit = target.querySelector<HTMLButtonElement>('button[type="submit"]');
+        expect(submit?.disabled).toBe(false);
+        expect(submit?.textContent).toContain('Отправить код');
+        const devButton = [...target.querySelectorAll<HTMLButtonElement>('button')].find(
+            (button) => button.textContent?.trim() === 'Войти',
+        );
+        expect(devButton?.disabled).toBe(false);
+    });
+
+    it('во время отправки кода показывает спиннер и блокирует кнопку, затем снимает загрузку', async () => {
+        let resolveLogin!: () => void;
+        mockApi.userService.userLogin.mockImplementationOnce(
+            () =>
+                new Promise<void>((resolve) => {
+                    resolveLogin = resolve;
+                }),
+        );
+        const { target } = mountLogin();
+        await setInput('#login-email', 'user@example.com');
+        submitForm('#login-email');
+        await tick();
+        flushSync();
+
+        const submit = target.querySelector<HTMLButtonElement>('button[type="submit"]');
+        expect(submit?.disabled).toBe(true);
+        expect(submit?.textContent).toContain('Отправка...');
+
+        resolveLogin();
+        await settle();
+        expect(target.querySelector('#login-code')).not.toBeNull();
+        const verifyButton = target.querySelector<HTMLButtonElement>('button[type="submit"]');
+        expect(verifyButton?.disabled).toBe(false);
+        expect(verifyButton?.textContent).toContain('Войти');
+    });
+
+    it('во время верификации кода показывает спиннер и снимает загрузку после ошибки', async () => {
+        const { target } = mountLogin();
+        await setInput('#login-email', 'user@example.com');
+        submitForm('#login-email');
+        await settle();
+
+        let rejectVerify!: (error: Error) => void;
+        mockApi.userService.userLoginVerify.mockImplementationOnce(
+            () =>
+                new Promise<void>((_resolve, reject) => {
+                    rejectVerify = reject;
+                }),
+        );
+        await setInput('#login-code', '123456');
+        submitForm('#login-code');
+        await tick();
+        flushSync();
+
+        const submit = target.querySelector<HTMLButtonElement>('button[type="submit"]');
+        expect(submit?.disabled).toBe(true);
+        expect(submit?.textContent).toContain('Вход...');
+
+        rejectVerify(new Error('fail'));
+        await settle();
+        const after = target.querySelector<HTMLButtonElement>('button[type="submit"]');
+        expect(after?.disabled).toBe(false);
+        expect(target.textContent).toContain('Ошибка верификации кода');
+    });
+
+    it('во время dev-входа показывает загрузку и снимает её после успеха', async () => {
+        setFeatures({ devLoginEnabled: true });
+        let resolveDev!: () => void;
+        mockApi.userService.userDevLogin.mockImplementationOnce(
+            () =>
+                new Promise<void>((resolve) => {
+                    resolveDev = resolve;
+                }),
+        );
+        const { target } = mountLogin();
+        await setInput('#login-dev-email', 'dev@example.com');
+        submitForm('#login-dev-email');
+        await tick();
+        flushSync();
+
+        const devButton = [...target.querySelectorAll<HTMLButtonElement>('button')].find(
+            (button) => button.textContent?.trim() === 'Войти',
+        );
+        expect(devButton?.disabled).toBe(true);
+
+        resolveDev();
+        await settle();
+        expect((target.querySelector('#login-dev-email') as HTMLInputElement).value).toBe('dev@example.com');
+        const after = [...target.querySelectorAll<HTMLButtonElement>('button')].find(
+            (button) => button.textContent?.trim() === 'Войти',
+        );
+        expect(after?.disabled).toBe(false);
+    });
     it('показывает SSO-ссылку только при включённом SSO', () => {
         setFeatures({ authSsoEnabled: true });
         const first = mountLogin();
@@ -142,6 +238,10 @@ describe('Login.svelte', () => {
 
         if (expected) {
             expect(mockRenderSmartCaptcha).toHaveBeenCalledWith('js-login-captcha-container', get(smartCaptchaConfig));
+            expect(mockRenderSmartCaptcha).toHaveBeenCalledTimes(1);
+            setFeatures({ captchaEnabled: true, authEmailEnabled: true, captchaSiteKey: 'site-key-2' });
+            flushSync();
+            expect(mockRenderSmartCaptcha).toHaveBeenCalledTimes(1);
             expect(target.querySelector('#js-login-captcha-container')).not.toBeNull();
         } else {
             expect(mockRenderSmartCaptcha).not.toHaveBeenCalled();

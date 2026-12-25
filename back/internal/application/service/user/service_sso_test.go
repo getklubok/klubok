@@ -349,6 +349,8 @@ func TestSanitizeSSOUsername(t *testing.T) {
 		{name: "Empty preferred uses email prefix", preferred: "", email: "Alice@Example.COM", want: "alice"},
 		{name: "Preferred with space uses email prefix", preferred: "red fox", email: "a@b.c", want: "a"},
 		{name: "Email without at-sign sanitized", preferred: "!!!", email: "plainaddress", want: "plainaddress"},
+		{name: "At-sign at start yields empty prefix", preferred: "!!!", email: "@example.com", want: "user"},
+		{name: "Boundary lowercase and digits kept", preferred: "az09", email: "x@y.z", want: "az09"},
 		{name: "Empty result falls back to user", preferred: "!!!", email: "!!!@example.com", want: "user"},
 		{name: "Uppercase email prefix lowercased", preferred: "", email: "JOHN.DOE@Example.com", want: "johndoe"},
 		{name: "Digits preserved", preferred: "x y", email: "user123@x.io", want: "user123"},

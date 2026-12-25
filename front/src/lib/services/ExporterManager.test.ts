@@ -604,6 +604,17 @@ describe('ExporterManager', () => {
             expect(json.connections).toEqual([]);
         });
 
+        it('пропускает соединение с пустым именем даже при фигуре с пустым id', () => {
+            const shape1 = makeShape({ id: '' });
+            const shape2 = makeShape({ id: 's2' });
+            const conn = makeConnection({ fromElement: { name: '' }, toElement: { name: 's2' } });
+            setStores([shape1, shape2], [conn]);
+
+            const json = toFileJson();
+
+            expect(json.connections).toEqual([]);
+        });
+
         it('использует текущее время в имени файла', () => {
             const { link: mockLink, spy: clickSpy } = mockDownload();
 

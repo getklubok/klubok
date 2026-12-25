@@ -10,6 +10,7 @@ import {
     type ConnectionElement,
     type ShapeElement,
 } from '../stores';
+import logger from './logger';
 import { canvasManager } from './CanvasManager';
 import { shapeStoreManager } from './ShapeStoreManager';
 import { HISTORY_LIMIT } from '../constants';
@@ -354,6 +355,26 @@ describe('HistoryManager', () => {
             expect(get(canUndo)).toBe(false);
         });
 
+        it('инвалидирует запись о созданной фигуре по её id', () => {
+            const harness = makeHarness();
+
+            harness.manager.run('create', () => harness.shapes.set('a', makeShape({ id: 'a' })));
+
+            harness.manager.invalidateEntities(['a'], []);
+
+            expect(get(canUndo)).toBe(false);
+        });
+
+        it('инвалидирует запись об удалённой фигуре по её id', () => {
+            const harness = makeHarness([makeShape({ id: 'a' })]);
+
+            harness.manager.run('delete', () => harness.shapes.delete('a'));
+
+            harness.manager.invalidateEntities(['a'], []);
+
+            expect(get(canUndo)).toBe(false);
+        });
+
         it('инвалидация по ключу связи', () => {
             const harness = makeHarness([makeShape({ id: 'a' }), makeShape({ id: 'b' })]);
 
@@ -385,6 +406,38 @@ describe('HistoryManager', () => {
             expect(get(canUndo)).toBe(true);
             harness.manager.undo();
             expect(harness.shapes.get('a')?.left).toBe(0);
+        });
+
+        it('инвалидация применённой записи сохраняет указатель на redo-записи', () => {
+            const harness = makeHarness([
+                makeShape({ id: 'a', left: 0 }),
+                makeShape({ id: 'b', left: 0 }),
+                makeShape({ id: 'c', left: 0 }),
+            ]);
+
+            harness.manager.run('move-a', () => harness.shapes.set('a', makeShape({ id: 'a', left: 10 })));
+            harness.manager.run('move-b', () => harness.shapes.set('b', makeShape({ id: 'b', left: 10 })));
+            harness.manager.run('move-c', () => harness.shapes.set('c', makeShape({ id: 'c', left: 10 })));
+            harness.manager.undo();
+
+            harness.manager.invalidateEntities(['a'], []);
+
+            expect(get(canRedo)).toBe(true);
+            harness.manager.redo();
+            expect(harness.shapes.get('c')?.left).toBe(10);
+        });
+
+        it('логирует число инвалидированных записей', () => {
+            const log = vi.spyOn(logger, 'log').mockImplementation(() => {});
+            const harness = makeHarness([makeShape({ id: 'a', left: 0 }), makeShape({ id: 'b', left: 0 })]);
+
+            harness.manager.run('move-a', () => harness.shapes.set('a', makeShape({ id: 'a', left: 10 })));
+            harness.manager.run('move-b', () => harness.shapes.set('b', makeShape({ id: 'b', left: 10 })));
+
+            harness.manager.invalidateEntities(['a'], []);
+
+            expect(log).toHaveBeenCalledWith(expect.stringContaining('invalidated 1 entries'), ['a'], []);
+            log.mockRestore();
         });
     });
 

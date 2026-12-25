@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"klubok/internal/domain"
 	"klubok/internal/provider/sso"
@@ -161,13 +163,21 @@ func TestSSO_SSOCallback(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				// No provider expectation: Authenticate не должен вызываться.
-				h, _, _, _ := newEnabled(t)
+				core, logs := observer.New(zapcore.WarnLevel)
+				h := NewSSO(
+					SSOConfig{Enabled: true, Issuer: "https://provider.example", CookieSecure: true, PostLoginRedirectURL: "http://localhost:5173"},
+					mocks.NewSSOProviderMock(t),
+					mocks.NewUserServiceMock(t),
+					mocks.NewCookieServiceMock(t),
+					zap.New(core),
+				)
 
 				got, err := h.SSOCallback(context.Background(), tt.params)
 				assert.NoError(t, err)
 				assert.Equal(t, &oas.SSOCallbackBadRequest{
 					Message: oas.NewOptString("invalid state"),
 				}, got)
+				assert.Equal(t, 1, logs.FilterMessage("SSO state is empty").Len())
 			})
 		}
 	})

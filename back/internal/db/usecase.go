@@ -13,8 +13,14 @@ import (
 	"klubok/internal/domain"
 )
 
+type dbPool interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+var _ dbPool = (*pgxpool.Pool)(nil)
+
 type UseCase struct {
-	db      *pgxpool.Pool
+	db      dbPool
 	queries *sqlc.Queries
 
 	idFunc func() string

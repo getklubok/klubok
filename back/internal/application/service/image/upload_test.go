@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"image"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -430,6 +431,76 @@ func TestService_Upload_InsertErrorEnqueuesCleanup(t *testing.T) {
 	task := <-svc.cleaner.queue
 	require.Len(t, task, 1)
 	assert.Equal(t, Blob{Hash: hash, Mime: mimePNG}, task[0])
+}
+
+func TestDecodeSize(t *testing.T) {
+	tests := []struct {
+		name        string
+		file        []byte
+		maxPixels   int
+		wantWidth   int
+		wantHeight  int
+		wantErr     error
+		wantErrText string
+	}{
+		{
+			name:       "Valid PNG returns dimensions",
+			file:       encodePNG(t, 40, 30),
+			maxPixels:  10000,
+			wantWidth:  40,
+			wantHeight: 30,
+		},
+		{
+			name:      "Zero width is invalid",
+			file:      fakeImageFile(0, 10),
+			maxPixels: 10000,
+			wantErr:   ErrInvalidImage,
+		},
+		{
+			name:      "Zero height is invalid",
+			file:      fakeImageFile(10, 0),
+			maxPixels: 10000,
+			wantErr:   ErrInvalidImage,
+		},
+		{
+			name:       "Pixel count equals limit is allowed",
+			file:       encodePNG(t, 40, 30),
+			maxPixels:  40 * 30,
+			wantWidth:  40,
+			wantHeight: 30,
+		},
+		{
+			name:        "Pixel count over limit reports actual pixels",
+			file:        encodePNG(t, 40, 30),
+			maxPixels:   1199,
+			wantErr:     ErrInvalidImage,
+			wantErrText: "1200 pixels exceed limit 1199",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, err := os.CreateTemp(t.TempDir(), "decode-size-*")
+			require.NoError(t, err)
+			_, err = f.Write(tt.file)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = f.Close() })
+
+			width, height, err := decodeSize(f, tt.maxPixels)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				if tt.wantErrText != "" {
+					assert.Contains(t, err.Error(), tt.wantErrText)
+				}
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantWidth, width)
+			assert.Equal(t, tt.wantHeight, height)
+		})
+	}
 }
 
 func sha256Hex(data []byte) string {

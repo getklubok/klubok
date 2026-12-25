@@ -126,6 +126,10 @@ describe('Register.svelte', () => {
                 'js-register-captcha-container',
                 get(smartCaptchaConfig),
             );
+            expect(mockRenderSmartCaptcha).toHaveBeenCalledTimes(1);
+            setFeatures({ captchaEnabled: true, authEmailEnabled: true, captchaSiteKey: 'site-key-2' });
+            flushSync();
+            expect(mockRenderSmartCaptcha).toHaveBeenCalledTimes(1);
             expect(target.querySelector('#js-register-captcha-container')).not.toBeNull();
         } else {
             expect(mockRenderSmartCaptcha).not.toHaveBeenCalled();
@@ -155,6 +159,7 @@ describe('Register.svelte', () => {
         const checkbox = target.querySelector<HTMLInputElement>('#acceptPrivacy') as HTMLInputElement;
 
         expect(button.disabled).toBe(true);
+        expect(button.textContent).toContain('Зарегистрироваться');
 
         checkbox.click();
         flushSync();
@@ -219,5 +224,32 @@ describe('Register.svelte', () => {
         expect(target.textContent).toContain(expectedMessage);
         expect(onSuccess).not.toHaveBeenCalled();
         expect((target.querySelector('#email') as HTMLInputElement).value).toBe('user@example.com');
+    });
+    it('во время регистрации показывает спиннер и блокирует кнопку, после успеха снимает загрузку', async () => {
+        let resolveRegister!: () => void;
+        mockApi.userService.userRegister.mockImplementationOnce(
+            () =>
+                new Promise<void>((resolve) => {
+                    resolveRegister = resolve;
+                }),
+        );
+        const { target } = mountRegister();
+        await setInput('#email', 'user@example.com');
+        await setInput('#username', 'user1');
+        (target.querySelector('#acceptPrivacy') as HTMLInputElement).click();
+        flushSync();
+        submitRegisterForm();
+        await tick();
+        flushSync();
+
+        const submit = target.querySelector<HTMLButtonElement>('button[type="submit"]');
+        expect(submit?.disabled).toBe(true);
+        expect(submit?.textContent).toContain('Регистрация...');
+
+        resolveRegister();
+        await settle();
+        const after = target.querySelector<HTMLButtonElement>('button[type="submit"]');
+        expect(after?.disabled).toBe(false);
+        expect(after?.textContent).toContain('Зарегистрироваться');
     });
 });

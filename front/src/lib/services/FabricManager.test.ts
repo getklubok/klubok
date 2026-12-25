@@ -162,4 +162,237 @@ describe('FabricManager (изолированные ветки, реальный
         expect(text.fill).toBe(darkenColor('#fff'));
         expect(pointer.fill).toBe(darkenColor('#000'));
     });
+
+    function fakeGroup(shape: Record<string, unknown>, cx: number, cy: number, scaleX = 1, scaleY = 1): Group {
+        return {
+            getCenterPoint: () => ({ x: cx, y: cy }),
+            getObjects: () => [shape],
+            scaleX,
+            scaleY,
+            calcTransformMatrix: () => [1, 0, 0, 1, cx, cy],
+        } as unknown as Group;
+    }
+
+    function connectionBetween(from: Group, to: Group) {
+        const connection = fabricManager.createConnection(from, to);
+        return {
+            connection,
+            line: connection.getObjects()[0] as Polyline,
+            arrow: connection.getObjects()[1],
+        };
+    }
+
+    it('createConnection считает диагональное пересечение с прямоугольниками', () => {
+        const from = fakeGroup({ type: 'rect', width: 100, height: 60, left: 0, top: 0 }, 0, 0);
+        const to = fakeGroup({ type: 'rect', width: 60, height: 40, left: 0, top: 0 }, 200, 200);
+        const { line, arrow } = connectionBetween(from, to);
+
+        const start = line.points[0];
+        const end = line.points[1];
+        expect(start.x).toBeCloseTo(30);
+        expect(start.y).toBeCloseTo(30);
+        expect(end.x).toBeCloseTo(180 - Math.cos(Math.PI / 4) * 5);
+        expect(end.y).toBeCloseTo(180 - Math.sin(Math.PI / 4) * 5);
+        expect((arrow as { angle: number }).angle).toBeCloseTo(135);
+    });
+
+    it('createConnection использует fallback середины при вырожденных прямоугольниках', () => {
+        const from = fakeGroup({ type: 'rect', width: 0, height: 0, left: 0, top: 0 }, 10, 20);
+        const to = fakeGroup({ type: 'rect', width: 0, height: 0, left: 0, top: 0 }, 110, 120);
+        const { line } = connectionBetween(from, to);
+
+        const start = line.points[0];
+        const end = line.points[1];
+        expect(start.x).toBeCloseTo(60);
+        expect(start.y).toBeCloseTo(70);
+        expect(end.x).toBeCloseTo(55);
+        expect(end.y).toBeCloseTo(70);
+    });
+
+    it('createConnection включает пересечение в вершине прямоугольника и на границе луча', () => {
+        const cornerFrom = fakeGroup({ type: 'rect', width: 40, height: 40, left: 0, top: 0 }, 0, 0);
+        const cornerTo = fakeGroup({ type: 'rect', width: 40, height: 40, left: 0, top: 0 }, 100, 100);
+        const corner = connectionBetween(cornerFrom, cornerTo);
+        expect(corner.line.points[0].x).toBeCloseTo(20);
+        expect(corner.line.points[0].y).toBeCloseTo(20);
+
+        const zeroFrom = fakeGroup({ type: 'rect', width: 0, height: 40, left: 0, top: 0 }, 0, 0);
+        const zeroTo = fakeGroup({ type: 'rect', width: 40, height: 40, left: 0, top: 0 }, 100, 0);
+        const zero = connectionBetween(zeroFrom, zeroTo);
+        expect(zero.line.points[0].x).toBeCloseTo(0);
+        expect(zero.line.points[0].y).toBeCloseTo(0);
+    });
+
+    it('createConnection считает границы эллипса с разными радиусами и масштабами', () => {
+        const ellipse = (shape: Record<string, unknown>, scaleX = 1, scaleY = 1) =>
+            fakeGroup({ type: 'ellipse', ...shape }, 0, 0, scaleX, scaleY);
+        const rightPoint = fakeGroup({ type: 'rect', width: 0, height: 0 }, 300, 0);
+        const downPoint = fakeGroup({ type: 'rect', width: 0, height: 0 }, 0, 300);
+
+        // dx и rx
+        const horizontal = connectionBetween(ellipse({ rx: 20, ry: 30, width: 100, height: 80 }), rightPoint);
+        expect(horizontal.line.points[0].x).toBeCloseTo(20);
+        // fallback по width/2 без rx
+        const fallback = connectionBetween(ellipse({ width: 100, height: 80 }), rightPoint);
+        expect(fallback.line.points[0].x).toBeCloseTo(50);
+        // масштаб по X учитывается
+        const scaled = connectionBetween(ellipse({ rx: 20, ry: 30, width: 100, height: 80 }, 2, 1), rightPoint);
+        expect(scaled.line.points[0].x).toBeCloseTo(40);
+        // нулевой масштаб заменяется DEFAULT_SCALE
+        const zeroScale = connectionBetween(ellipse({ width: 100, height: 80 }, 0, 0), rightPoint);
+        expect(zeroScale.line.points[0].x).toBeCloseTo(50);
+
+        // dy и ry (вертикальный луч)
+        const vertical = connectionBetween(ellipse({ rx: 20, ry: 30, width: 100, height: 80 }), downPoint);
+        expect(vertical.line.points[0].y).toBeCloseTo(30);
+        const fallbackY = connectionBetween(ellipse({ width: 100, height: 80 }), downPoint);
+        expect(fallbackY.line.points[0].y).toBeCloseTo(40);
+
+        // диагональный луч учитывает оба радиуса
+        const diagonal = connectionBetween(
+            ellipse({ rx: 20, ry: 40 }),
+            fakeGroup({ type: 'rect', width: 0, height: 0 }, 100, 100),
+        );
+        expect(diagonal.line.points[0].x).toBeCloseTo(100 / Math.sqrt(31.25));
+        expect(diagonal.line.points[0].y).toBeCloseTo(100 / Math.sqrt(31.25));
+    });
+
+    it('createConnection считает границы ромба по точкам и fallback', () => {
+        const diamond = fakeGroup({ type: 'polygon', points: undefined }, 0, 0);
+        const target = fakeGroup({ type: 'rect', width: 40, height: 20, left: 0, top: 0 }, -100, -100);
+        const { line } = connectionBetween(diamond, target);
+        expect(line.points[0].x).toBeCloseTo(-25);
+        expect(line.points[0].y).toBeCloseTo(-25);
+
+        const degenerate = fakeGroup(
+            {
+                type: 'polygon',
+                points: [
+                    { x: 0, y: 0 },
+                    { x: 0, y: 0 },
+                    { x: 0, y: 0 },
+                    { x: 0, y: 0 },
+                ],
+            },
+            10,
+            20,
+        );
+        const other = fakeGroup({ type: 'rect', width: 0, height: 0, left: 0, top: 0 }, 110, 120);
+        const fallback = connectionBetween(degenerate, other);
+        expect(fallback.line.points[0].x).toBeCloseTo(60);
+        expect(fallback.line.points[0].y).toBeCloseTo(70);
+    });
+
+    it('box компенсирует масштаб текста и разделителя', () => {
+        const group = fabricManager.createShape(
+            makeShape({ type: 'box', scaleX: 2, scaleY: 4, width: 200, height: 120 }),
+        );
+        const text = group.item(1);
+        const separator = group.item(2);
+        expect(text.scaleX).toBeCloseTo(0.5);
+        expect(text.scaleY).toBeCloseTo(0.25);
+        expect(separator.scaleX).toBeCloseTo(0.5);
+        expect(separator.scaleY).toBeCloseTo(0.25);
+    });
+
+    it('image preview и аватарка курсора не перехватывают события', async () => {
+        const element = makeShape({
+            type: 'image',
+            width: 100,
+            height: 100,
+            img: '01IMAGE',
+            pv: 'data:image/jpeg;base64,AAAA',
+        }) as ShapeElement;
+        const loaded = (() => {
+            const img = document.createElement('img');
+            const image = new FabricImage(img, { width: 100, height: 100 });
+            vi.spyOn(image, 'getOriginalSize').mockReturnValue({ width: 100, height: 100 });
+            return image;
+        })();
+        vi.spyOn(FabricImage, 'fromURL').mockResolvedValueOnce(loaded);
+        const group = fabricManager.createShape(element);
+        await vi.waitFor(() => expect(group.getObjects()).toHaveLength(3));
+        const preview = group.getObjects().find((obj) => obj.type === 'image')!;
+        expect(preview.selectable).toBe(false);
+        expect(preview.evented).toBe(false);
+
+        const avatar = (() => {
+            const img = document.createElement('img');
+            const image = new FabricImage(img, { width: 100, height: 100 });
+            return image;
+        })();
+        vi.spyOn(FabricImage, 'fromURL').mockResolvedValueOnce(avatar);
+        const cursor = fabricManager.createRemoteCursor({
+            user: { id: 'u1', userName: 'alice' } as never,
+            x: 10,
+            y: 20,
+        });
+        const text = cursor.getObjects().find((obj) => obj.type === 'text')!;
+        expect(text.left).toBeCloseTo(0);
+        expect(text.top).toBeCloseTo(0);
+        const pointer = cursor.getObjects().find((obj) => obj.type === 'polygon')!;
+        const circle = cursor.getObjects().find((obj) => obj.type === 'circle')!;
+        for (const child of [text, pointer, circle]) {
+            expect(child.selectable).toBe(false);
+            expect(child.evented).toBe(false);
+        }
+
+        await vi.waitFor(() => expect(cursor.getObjects()).toHaveLength(4));
+        const avatarImage = cursor.getObjects().find((obj) => obj.type === 'image')!;
+        expect(avatarImage.selectable).toBe(false);
+        expect(avatarImage.evented).toBe(false);
+    });
+
+    it('applyThemeColor пропускает transparent fill и stroke', () => {
+        const obj = fabricManager
+            .createShape(makeShape({ fill: 'transparent', stroke: 'transparent' }))
+            .getObjects()[0];
+        fabricManager.applyThemeColor(obj, true);
+
+        expect(obj.sourceFill).toBeUndefined();
+        expect(obj.sourceStroke).toBeUndefined();
+    });
+
+    it('createConnection учитывает вертикальный масштаб и ненулевой центр эллипса', () => {
+        const ellipse = (shape: Record<string, unknown>, cx: number, cy: number, scaleX = 1, scaleY = 1) =>
+            fakeGroup({ type: 'ellipse', ...shape }, cx, cy, scaleX, scaleY);
+        const downPoint = fakeGroup({ type: 'rect', width: 0, height: 0 }, 0, 300);
+
+        const scaledY = connectionBetween(ellipse({ rx: 20, ry: 30 }, 0, 0, 1, 2), downPoint);
+        expect(scaledY.line.points[0].y).toBeCloseTo(60);
+
+        const zeroScaleY = connectionBetween(ellipse({ width: 100, height: 80 }, 0, 0, 1, 0), downPoint);
+        expect(zeroScaleY.line.points[0].y).toBeCloseTo(40);
+
+        const shifted = connectionBetween(
+            ellipse({ rx: 20, ry: 30 }, 10, 20),
+            fakeGroup({ type: 'rect', width: 0, height: 0 }, 310, 20),
+        );
+        expect(shifted.line.points[0].x).toBeCloseTo(30);
+        expect(shifted.line.points[0].y).toBeCloseTo(20);
+    });
+
+    it('createConnection считает все стороны прямоугольника при наклонных лучах', () => {
+        const from = fakeGroup({ type: 'rect', width: 100, height: 60, left: 0, top: 0 }, 0, 0);
+        const rays: Array<[number, number, number, number]> = [
+            [1000, 10, 50, 0.5],
+            [1000, -10, 50, -0.5],
+            [-1000, 10, -50, 0.5],
+            [-1000, -10, -50, -0.5],
+        ];
+        for (const [x, y, ex, ey] of rays) {
+            const to = fakeGroup({ type: 'rect', width: 0, height: 0, left: 0, top: 0 }, x, y);
+            const { line } = connectionBetween(from, to);
+            expect(line.points[0].x).toBeCloseTo(ex);
+            expect(line.points[0].y).toBeCloseTo(ey);
+        }
+    });
+
+    it('createConnection включает пересечение на конце луча (ua=1)', () => {
+        const from = fakeGroup({ type: 'rect', width: 40, height: 40, left: 0, top: 0 }, 0, 0);
+        const to = fakeGroup({ type: 'rect', width: 0, height: 0, left: 0, top: 0 }, 20, 0);
+        const { line } = connectionBetween(from, to);
+        expect(line.points[0].x).toBeCloseTo(20);
+        expect(line.points[0].y).toBeCloseTo(0);
+    });
 });

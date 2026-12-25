@@ -103,6 +103,26 @@ func TestCleaner_Process(t *testing.T) {
 	}
 }
 
+func TestCleaner_ProcessLogsAttempts(t *testing.T) {
+	core, logs := observer.New(zapcore.WarnLevel)
+	querier := mocks.NewQuerierMock(t)
+	querier.EXPECT().
+		ImageExistsByBlobHash(mock.Anything, "hash").
+		Return(false, errDB)
+
+	cleaner := newCleaner(newFakeStorage(), querier, newBlobLocker(), nil, zapctx.NewLogger(zap.New(core)))
+	cleaner.sleep = func(context.Context, time.Duration) {}
+
+	cleaner.process(context.Background(), Blob{Hash: "hash", Mime: mimePNG})
+
+	entries := logs.FilterMessage("Failed to delete image blob").All()
+	require.Len(t, entries, cleanupAttempts)
+	for i, entry := range entries {
+		assert.Equal(t, int64(i+1), entry.ContextMap()["attempt"])
+	}
+	assert.Equal(t, 1, logs.FilterMessage("Gave up deleting image blob").Len())
+}
+
 func TestCleaner_EnqueueOverflow(t *testing.T) {
 	observedCore, observedLogs := observer.New(zapcore.InfoLevel)
 	cleaner := newCleaner(newFakeStorage(), mocks.NewQuerierMock(t), newBlobLocker(), nil, zapctx.NewLogger(zap.New(observedCore)))

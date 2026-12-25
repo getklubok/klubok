@@ -39,6 +39,28 @@ describe('HelpModal.svelte', () => {
         expect(target.querySelector('.help-overlay')).toBeNull();
     });
 
+    it('по умолчанию скрыт, если show не передан', () => {
+        const target = document.createElement('div');
+        document.body.appendChild(target);
+        const component = mount(HelpModal, { target });
+        mounted.push({ component, target });
+        flushSync();
+
+        expect(target.querySelector('.help-overlay')).toBeNull();
+    });
+
+    it('по умолчанию panAlways=false и показывает обычные подсказки', () => {
+        const target = document.createElement('div');
+        document.body.appendChild(target);
+        const component = mount(HelpModal, { target, props: { show: true } });
+        mounted.push({ component, target });
+        flushSync();
+
+        const items = [...target.querySelectorAll('.help-modal li')].map((li) => li.textContent?.trim());
+        expect(items).toContain('Инструмент «Рука» — панорамирование');
+        expect(items).not.toContain('ЛКМ — панорамирование');
+    });
+
     it('показывает подсказки для обычного режима', () => {
         const { target } = mountHelp();
 

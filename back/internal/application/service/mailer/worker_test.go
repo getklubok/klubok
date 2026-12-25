@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wneessen/go-mail"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"klubok/internal/application/service/mailer/mocks"
 )
@@ -349,6 +351,40 @@ func TestWorker_SendError_DoesNotCrash(t *testing.T) {
 
 	// Wait for the second call.
 	await(t, done, "timed out waiting for second call")
+}
+
+func TestWorker_SendErrorLogsFailure(t *testing.T) {
+	client := mocks.NewMailClientMock(t)
+	ch := make(chan EmailTask, 1)
+
+	client.EXPECT().
+		DialAndSendWithContext(mock.Anything, mock.Anything).
+		Return(errors.New("smtp connection refused")).
+		Once()
+
+	core, logs := observer.New(zapcore.DebugLevel)
+	worker := NewWorker(newTestMailer(client), ch, time.Microsecond, zap.New(core))
+	worker.Start(t.Context())
+	defer worker.Stop()
+
+	mustSendTask(t, ch, EmailTask{
+		Recipients: []string{"user@example.com"},
+		Subject:    "Error log test",
+		Template:   TemplateAuthCode,
+		Data:       map[string]any{"code": "err", "timeString": "5 минут"},
+	})
+
+	require.Eventually(t, func() bool {
+		return logs.FilterMessage("Failed to send email").Len() == 1
+	}, testTimeout, 5*time.Millisecond)
+
+	entry := logs.FilterMessage("Failed to send email").All()[0]
+	assert.Equal(t, zapcore.ErrorLevel, entry.Level)
+
+	fields := entry.ContextMap()
+	assert.Equal(t, "Error log test", fields["subject"])
+	assert.Contains(t, fields, "recipients")
+	assert.Contains(t, fields, "error")
 }
 
 // ---------------------------------------------------------------------------

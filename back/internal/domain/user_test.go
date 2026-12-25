@@ -32,6 +32,28 @@ func FuzzIsUsernameDenied(f *testing.F) {
 	})
 }
 
+func TestIsUsernameDenied(t *testing.T) {
+	tests := []struct {
+		name     string
+		username string
+		want     bool
+	}{
+		{name: "exact forbidden", username: "admin", want: true},
+		{name: "case insensitive forbidden", username: "Admin", want: true},
+		{name: "forbidden prefix", username: "administrator", want: true},
+		{name: "forbidden substring not prefix", username: "myadmin", want: true},
+		{name: "forbidden substring in middle", username: "xadminx", want: true},
+		{name: "allowed username", username: "alice", want: false},
+		{name: "empty username", username: "", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, IsUsernameDenied(tt.username))
+		})
+	}
+}
+
 func TestEmailDomainAllowed(t *testing.T) {
 	tests := []struct {
 		name            string
@@ -116,6 +138,30 @@ func TestEmailDomainAllowed(t *testing.T) {
 			email:           "john@example.com",
 			allowedSuffixes: []string{"", "example.com"},
 			want:            true,
+		},
+		{
+			name:            "Email with at-sign at position zero is allowed by domain",
+			email:           "@example.com",
+			allowedSuffixes: []string{"example.com"},
+			want:            true,
+		},
+		{
+			name:            "Email with empty local part matching suffix is allowed by domain check",
+			email:           "@example.com",
+			allowedSuffixes: []string{"example.com"},
+			want:            true,
+		},
+		{
+			name:            "Email without at-sign matching suffix is rejected",
+			email:           "example.com",
+			allowedSuffixes: []string{"example.com"},
+			want:            false,
+		},
+		{
+			name:            "Email ending with at-sign is rejected",
+			email:           "john@",
+			allowedSuffixes: []string{"example.com"},
+			want:            false,
 		},
 	}
 	for _, tt := range tests {

@@ -621,12 +621,16 @@ func TestManager_handleCursorMove_DiagramIsolation(t *testing.T) {
 					},
 				},
 			}
+			core, logs := observer.New(zapcore.DebugLevel)
+			wm.log = zap.New(core)
 
 			wm.handleCursorMove(conn, Message{
 				Type:      domain.WebSocketMessageTypeCursorMove,
 				DiagramID: tt.msgDiagram,
 				Data:      map[string]any{"x": 10.0, "y": 20.0},
 			})
+
+			assert.Empty(t, logs.FilterMessage("Broadcast cursor move failed").All())
 
 			assert.Equal(t, tt.wantBroadcasts, broadcasts)
 			if tt.wantBroadcasts == nil {

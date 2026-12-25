@@ -39,9 +39,8 @@
     let embedModalShow = $state(false);
     let selectedDiagram: Diagram | null = $state(null);
 
-    // стражи однократности автосоздания и параллельных запросов создания (D3/D4 design.md)
+    // страж параллельных запросов создания (D4 design.md)
     let creating = false;
-    let autoCreateAttempted = $state(false);
     let autoCreatedNavigated = false; // автосоздание этого показа успешно и уводило на диаграмму (D6); сбрасывается при повторном открытии
 
     const AUTO_CREATE_TITLE = 'Моя диаграмма';
@@ -50,8 +49,7 @@
         try {
             const response = await api.diagramService.diagramList();
             diagrams = response.diagrams;
-            if (error === null && diagrams.length === 0 && !autoCreateAttempted) {
-                autoCreateAttempted = true; // одна попытка за показ списка (D3)
+            if (error === null && diagrams.length === 0) {
                 const newDiagram = await createDiagram(AUTO_CREATE_TITLE);
                 if (newDiagram) {
                     autoCreatedNavigated = true;

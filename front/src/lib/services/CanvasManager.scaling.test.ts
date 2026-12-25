@@ -238,6 +238,8 @@ describe('CanvasManager', () => {
             expect(mockShapeStoreManager.update).toHaveBeenCalledWith(
                 expect.objectContaining({ id: 's2', left: 80, top: 100 }),
             );
+            expect(mockConnectionStoreManager.getByShapeId).toHaveBeenCalledWith('s1');
+            expect(mockConnectionStoreManager.getByShapeId).toHaveBeenCalledWith('s2');
         });
 
         it('игнорирует элементы выделения, не являющиеся фигурами', () => {

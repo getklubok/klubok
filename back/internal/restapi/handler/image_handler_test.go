@@ -156,6 +156,53 @@ func TestImage_EmbedImageGet(t *testing.T) {
 	}
 }
 
+func TestEmbedImageGetResponse(t *testing.T) {
+	tests := []struct {
+		name     string
+		mime     string
+		wantType any
+		wantErr  string
+	}{
+		{
+			name:     "png",
+			mime:     imageMimePNG,
+			wantType: &oas.ImageVariantsImagePNGHeaders{},
+		},
+		{
+			name:     "jpeg",
+			mime:     imageMimeJPEG,
+			wantType: &oas.ImageVariantsImageJpegHeaders{},
+		},
+		{
+			name:    "unsupported mime",
+			mime:    "image/gif",
+			wantErr: `unsupported image mime "image/gif"`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			file := image.File{
+				Reader:       &trackingReader{Reader: strings.NewReader("image bytes")},
+				Mime:         tt.mime,
+				OriginalName: "scheme.png",
+				Size:         11,
+			}
+
+			got, err := embedImageGetResponse(file)
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
+				assert.Nil(t, got)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.IsType(t, tt.wantType, got)
+		})
+	}
+}
+
 func TestContentDisposition(t *testing.T) {
 	tests := []struct {
 		name    string

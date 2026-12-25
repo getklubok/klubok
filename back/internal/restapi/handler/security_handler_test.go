@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 
 	"klubok/internal/domain"
 	"klubok/internal/restapi/handler/mocks"
@@ -217,6 +219,51 @@ func TestSecurity_Invalidate(t *testing.T) {
 	}
 }
 
+func TestSecurity_InvalidatePublishLog(t *testing.T) {
+	tests := []struct {
+		name       string
+		publishErr error
+		wantWarn   bool
+	}{
+		{
+			name:       "publish success does not warn",
+			publishErr: nil,
+			wantWarn:   false,
+		},
+		{
+			name:       "publish error logs warning",
+			publishErr: assert.AnError,
+			wantWarn:   true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			core, logs := observer.New(zapcore.WarnLevel)
+			h := NewSecurity(mocks.NewSessionServiceMock(t), nil, zap.New(core))
+
+			var published [][]byte
+			h.SetInvalidationPublisher(func(_ context.Context, payload []byte) error {
+				published = append(published, append([]byte(nil), payload...))
+
+				return tt.publishErr
+			})
+
+			h.Invalidate(t.Context(), domain.CookieID("cid-1"))
+
+			require.Len(t, published, 1)
+			assert.Equal(t, "cid-1", string(published[0]))
+
+			warnLogs := logs.FilterMessage("Publish session invalidation")
+			if tt.wantWarn {
+				require.Equal(t, 1, warnLogs.Len())
+			} else {
+				assert.Zero(t, warnLogs.Len())
+			}
+		})
+	}
+}
+
 func TestSecurity_ListenInvalidations(t *testing.T) {
 	session := domain.Session{
 		ID:        "session01",
@@ -246,4 +293,8 @@ func TestSecurity_ListenInvalidations(t *testing.T) {
 	// Сессия удалена из локального кэша — следующий запрос снова идёт в сервис.
 	_, err = h.HandleSessionCookie(t.Context(), oas.OperationName("test"), sessionCookie("cid-1"))
 	require.NoError(t, err)
+}
+
+func TestSecurity_DefaultSessionCacheTTL(t *testing.T) {
+	assert.Equal(t, 10*time.Minute, defaultSessionCacheTTL)
 }

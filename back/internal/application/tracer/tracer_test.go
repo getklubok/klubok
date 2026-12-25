@@ -90,6 +90,98 @@ func TestNew(t *testing.T) {
 	}
 }
 
+func TestNew_EndpointUsed(t *testing.T) {
+	exported := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+
+		select {
+		case exported <- struct{}{}:
+		default:
+		}
+
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	previous := otel.GetTracerProvider()
+	tp, err := New(t.Context(), Config{
+		ServiceName:   "test",
+		Endpoint:      strings.TrimPrefix(srv.URL, "http://"),
+		Insecure:      true,
+		SamplerRatio:  1,
+		ExportTimeout: time.Second,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		otel.SetTracerProvider(previous)
+		_ = tp.Shutdown(context.Background())
+	})
+
+	_, span := Start(t.Context(), "test-span")
+	span.End()
+	require.NoError(t, tp.ForceFlush(t.Context()))
+
+	select {
+	case <-exported:
+	default:
+		t.Fatal("span was not exported to the configured endpoint")
+	}
+}
+
+func TestNew_ZeroExportTimeoutKeepsDefaultTimeout(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "100")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT", "100")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		time.Sleep(300 * time.Millisecond)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	previous := otel.GetTracerProvider()
+	tp, err := New(t.Context(), Config{
+		ServiceName:  "test",
+		Endpoint:     strings.TrimPrefix(srv.URL, "http://"),
+		Insecure:     true,
+		SamplerRatio: 1,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		otel.SetTracerProvider(previous)
+		_ = tp.Shutdown(context.Background())
+	})
+
+	_, span := Start(t.Context(), "test-span")
+	span.End()
+
+	flushCtx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+
+	require.Error(t, tp.ForceFlush(flushCtx), "zero ExportTimeout must preserve the exporter default timeout")
+}
+
+func TestSamplerForRatio(t *testing.T) {
+	tests := []struct {
+		name      string
+		ratio     float64
+		wantDescr string
+	}{
+		{name: "one is always sample", ratio: 1, wantDescr: "AlwaysOnSampler"},
+		{name: "above one is always sample", ratio: 2, wantDescr: "AlwaysOnSampler"},
+		{name: "zero is never sample", ratio: 0, wantDescr: "AlwaysOffSampler"},
+		{name: "below zero is never sample", ratio: -1, wantDescr: "AlwaysOffSampler"},
+		{name: "fraction is ratio based", ratio: 0.5, wantDescr: "TraceIDRatioBased{0.5}"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.wantDescr, samplerForRatio(tt.ratio).Description())
+		})
+	}
+}
+
 func TestNew_Sampler(t *testing.T) {
 	tests := []struct {
 		name        string

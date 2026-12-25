@@ -173,12 +173,12 @@ func TestRouterTimeout(t *testing.T) {
 		{
 			name:         "WriteTimeout выключен",
 			writeTimeout: 0,
-			want:         defaultRouterTimeout,
+			want:         60 * time.Second,
 		},
 		{
 			name:         "отрицательный WriteTimeout",
 			writeTimeout: -time.Second,
-			want:         defaultRouterTimeout,
+			want:         60 * time.Second,
 		},
 		{
 			name:         "WriteTimeout равен запасу",
