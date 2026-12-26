@@ -20,6 +20,7 @@
 | `group-actions`   | `GroupPanel` (выравнивание/слои/клон/удаление), `ImageViewer`, `HelpModal`, `DebugPanel`          |
 | `image-upload`    | `Toolbar` (загрузка и drag&drop), `Canvas`, `StatusBar`                                           |
 | `import-export`   | `DiagramListModal` (импорт), `Tools` (экспорт), `Alert`                                           |
+| `multi-selection` | `Canvas` (мультивыделение Shift+ЛКМ: toggle, исключение связей, drag, запрет зрителю)             |
 | `presence-cursor` | `StatusBar`, курсоры участников на `Canvas`                                                       |
 | `share-access`    | `DiagramAccessModal`, `Toolbar` в режиме VIEW (выданного через UI), `Alert`                       |
 | `theme`           | `Tools` (меню темы), тема на `Canvas`                                                             |

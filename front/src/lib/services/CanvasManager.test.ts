@@ -57,6 +57,7 @@ import {
 } from './CanvasManager.test.helpers';
 import { calculateOrderKey } from '../utils/orderKey';
 import { CanvasManager as CanvasManagerClass } from './CanvasManager';
+import hasPermission from './hasPermission';
 
 describe('CanvasManager', () => {
     beforeEach(() => {
@@ -842,6 +843,20 @@ describe('CanvasManager', () => {
 
             expect(deps.clearState).toHaveBeenCalled();
             expect(canvas.clear).toHaveBeenCalled();
+        });
+
+        it.each([
+            ['OWNER', 'shiftKey'],
+            ['EDIT', 'shiftKey'],
+            ['VIEW', null],
+        ] as const)('%s → selectionKey=%s (мультивыделение только редакторам)', (permission, expected) => {
+            const manager = new CanvasManagerClass(makeDeps({ hasPermission }));
+            const canvas = makeCanvas();
+            manager.init(canvas);
+
+            manager.setDiagramInfo(makeDiagramInfo({ permission }));
+
+            expect(canvas.selectionKey).toBe(expected);
         });
 
         it('маппит shapes и connections из API', () => {

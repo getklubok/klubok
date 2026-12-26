@@ -314,6 +314,8 @@ export class CanvasManager {
         const isPan = this.isPanActive();
         this.canvas.skipTargetFind = isPan;
         this.canvas.selection = !isPan && this.currentDrawingMode === 'select';
+        // Shift+ЛКМ добавляет/снимает объект из выделения — только редакторам.
+        this.canvas.selectionKey = this.deps.hasPermission(this.diagramInfo?.permission) ? 'shiftKey' : null;
     }
 
     private isPanActive(): boolean {
