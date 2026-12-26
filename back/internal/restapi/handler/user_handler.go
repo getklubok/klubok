@@ -294,7 +294,11 @@ func (h *User) UserLoginVerify(ctx context.Context, req *oas.UserLoginVerifyRequ
 
 // Create fake user.
 //
+// Коллизия email или никнейма на обеих попытках – редкий случай, подходящего ответа в oas нет.
+//
 // POST /users/fake.
+//
+//errcover:allow ErrUserAlreadyExists допустимо уходит в 500.
 func (h *User) UserFake(ctx context.Context) (oas.UserFakeRes, error) { //nolint:unparam // It's ok
 	log := zapctx.Grasp(ctx, h.log)
 

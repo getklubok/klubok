@@ -45,6 +45,11 @@ func (h *EmbedPublic) EmbedData(ctx context.Context, params oas.EmbedDataParams)
 
 	diagramInfo, err := h.diagramService.Info(ctx, embed.DiagramID)
 	if err != nil {
+		if errors.Is(err, domain.ErrDiagramNotFound) {
+			zapctx.Grasp(ctx, h.log).Warn("Diagram not found for embed")
+			return &oas.EmbedDataNotFound{}, nil
+		}
+
 		zapctx.Grasp(ctx, h.log).Error("Get diagram info for embed", zap.Error(err))
 		return &oas.EmbedDataInternalServerError{}, nil
 	}
