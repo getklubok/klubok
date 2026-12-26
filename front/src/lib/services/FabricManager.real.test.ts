@@ -244,12 +244,13 @@ describe('FabricManager (реальный fabric/es)', () => {
             expect(arrow).toBeInstanceOf(Triangle);
             const points = (line as Polyline).points;
             expect(points[0].x).toBeCloseTo(60);
-            expect(points[0].y).toBeCloseTo(0);
+            // У box связь привязана к заголовку: луч идёт из его центра (y = -20)
+            expect(points[0].y).toBeCloseTo(type === 'box' ? -20 : 0);
             expect(points[1].x).toBeCloseTo(335);
-            expect(points[1].y).toBeCloseTo(0);
+            expect(points[1].y).toBeCloseTo(type === 'box' ? -20 : 0);
             const arrowCenter = util.transformPoint(new Point(0, 0), arrow.calcTransformMatrix());
             expect(arrowCenter.x).toBeCloseTo(335);
-            expect(arrowCenter.y).toBeCloseTo(0);
+            expect(arrowCenter.y).toBeCloseTo(type === 'box' ? -20 : 0);
             expect(arrow.angle).toBeCloseTo(90);
         },
     );

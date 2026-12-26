@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { FabricImage, Group, IText, Polyline } from 'fabric/es';
+import { FabricImage, Group, IText, Point, Polyline, util as fabricUtil } from 'fabric/es';
 import type { ShapeElement } from '../stores';
 import { themeStore } from '../stores/theme';
 import { darkenColor, lightenColor } from '../utils/color';
@@ -182,6 +182,17 @@ describe('FabricManager (изолированные ветки, реальный
         };
     }
 
+    /** Начало и конец линии связи в координатах канваса. */
+    function connectionPoints(from: Group, to: Group) {
+        const line = fabricManager.createConnection(from, to).getObjects()[0] as Polyline;
+        const toCanvas = (point: { x: number; y: number }) =>
+            fabricUtil.transformPoint(
+                new Point(point.x - line.pathOffset.x, point.y - line.pathOffset.y),
+                line.calcTransformMatrix(),
+            );
+        return { start: toCanvas(line.points[0]), end: toCanvas(line.points[1]) };
+    }
+
     it('createConnection считает диагональное пересечение с прямоугольниками', () => {
         const from = fakeGroup({ type: 'rect', width: 100, height: 60, left: 0, top: 0 }, 0, 0);
         const to = fakeGroup({ type: 'rect', width: 60, height: 40, left: 0, top: 0 }, 200, 200);
@@ -293,6 +304,100 @@ describe('FabricManager (изолированные ветки, реальный
         expect(text.scaleY).toBeCloseTo(0.25);
         expect(separator.scaleX).toBeCloseTo(0.5);
         expect(separator.scaleY).toBeCloseTo(0.25);
+    });
+
+    it.each<{
+        name: string;
+        box: Partial<ShapeElement>;
+        target: Partial<ShapeElement>;
+        relativeToRect?: boolean;
+        expectedStart: { x: number; y: number };
+    }>([
+        {
+            name: 'сбоку — в правую стенку заголовка',
+            box: {},
+            target: { left: 300, top: 0 },
+            expectedStart: { x: 50, y: -25 },
+        },
+        {
+            name: 'сверху — в верхнюю кромку',
+            box: { left: 1000, top: 500 },
+            target: { left: 0, top: -300 },
+            expectedStart: { x: 0, y: -50 },
+        },
+        {
+            name: 'две строки — заголовок глубже',
+            box: { text: 'a\nb' },
+            target: { left: 300, top: 0 },
+            expectedStart: { x: 50, y: -50 / 3 },
+        },
+        {
+            name: 'строки не влезают — заголовок до низа box',
+            box: { height: 30, text: 'a\nb\nc\nd' },
+            target: { left: 300, top: 0 },
+            relativeToRect: true,
+            expectedStart: { x: 50, y: 0 },
+        },
+        {
+            name: 'масштаб по Y учтён',
+            box: { scaleY: 2 },
+            target: { left: 300, top: 0 },
+            expectedStart: { x: 50, y: -50 },
+        },
+    ])('createConnection у box привязан к заголовку: $name', ({ box, target, relativeToRect, expectedStart }) => {
+        const from = fabricManager.createShape(
+            makeShape({ type: 'box', left: 0, top: 0, text: 'T', width: 100, height: 100, ...box }),
+        );
+        // Центр луча — центр заголовка (а если он занимает весь box, то центр рамки),
+        // поэтому цель задаём относительно этой же точки
+        const origin = relativeToRect
+            ? fabricUtil.transformPoint(new Point(from.item(0).left, from.item(0).top), from.calcTransformMatrix())
+            : from.getCenterPoint();
+        const to = fabricManager.createShape(
+            makeShape({
+                type: 'square',
+                ...target,
+                left: origin.x + (target.left ?? 0),
+                top: origin.y + (target.top ?? 0),
+            }),
+        );
+
+        const line = fabricManager.createConnection(from, to).getObjects()[0] as Polyline;
+        const start = fabricUtil.transformPoint(
+            new Point(line.points[0].x - line.pathOffset.x, line.points[0].y - line.pathOffset.y),
+            line.calcTransformMatrix(),
+        );
+
+        expect(start.x - origin.x).toBeCloseTo(expectedStart.x);
+        expect(start.y - origin.y).toBeCloseTo(expectedStart.y);
+    });
+
+    it('createConnection: связь box ↔ квадрат идёт по одной прямой между центром заголовка и центром квадрата', () => {
+        const box = fabricManager.createShape(
+            makeShape({ type: 'box', left: 0, top: 0, text: 'T', width: 100, height: 100 }),
+        );
+        const square = fabricManager.createShape(
+            makeShape({ type: 'square', left: 300, top: 0, width: 100, height: 100 }),
+        );
+
+        // Прямая идёт из центра заголовка (0, -30) в центр квадрата (300, 0):
+        // у box она пересекает стенку в (50, -25), у квадрата — в (250, -5).
+        // Конец линии не доходит до стенки на длину наконечника (5).
+        const fromBox = connectionPoints(box, square);
+        const fromSquare = connectionPoints(square, box);
+        const length = Math.hypot(300, 30);
+        const arrowX = (5 * 300) / length;
+        const arrowY = (5 * 30) / length;
+
+        expect(fromBox.start.x).toBeCloseTo(50);
+        expect(fromBox.start.y).toBeCloseTo(-25);
+        expect(fromSquare.end.x).toBeCloseTo(50 + arrowX);
+        expect(fromSquare.end.y).toBeCloseTo(-25 + arrowY);
+
+        expect(fromSquare.start.x).toBeCloseTo(250);
+        expect(fromSquare.start.y).toBeCloseTo(-5);
+        expect(fromBox.end.x).toBeCloseTo(250 - arrowX);
+        expect(fromBox.end.y).toBeCloseTo(-5 - arrowY);
     });
 
     it('image preview и аватарка курсора не перехватывают события', async () => {

@@ -8,6 +8,7 @@ import {
     Triangle as FabricTriangle,
     Polyline as FabricPolyline,
     FabricObject,
+    type TMat2D,
     FabricImage,
     FabricText,
     IText as FabricIText,
@@ -45,33 +46,135 @@ function calculateConnectionPoints(
     startPoint: FabricPoint;
     endPoint: FabricPoint;
 } {
-    const fromCenter = fromElement.getCenterPoint();
-    const toCenter = toElement.getCenterPoint();
+    // Оба конца лежат на одной прямой между опорными точками фигур: у box это
+    // центр заголовка, у остальных — центр фигуры
+    const fromAnchor = connectionAnchor(fromElement);
+    const toAnchor = connectionAnchor(toElement);
 
     // Находим точки пересечения с границами объектов
-    const startPoint = findIntersectionPoint(fromElement, fromCenter, toCenter);
-    const endPoint = findIntersectionPoint(toElement, toCenter, fromCenter);
+    const startPoint = findIntersectionPoint(fromElement, fromAnchor, toAnchor);
+    const endPoint = findIntersectionPoint(toElement, toAnchor, fromAnchor);
 
     return { startPoint, endPoint };
 }
 
-function findIntersectionPoint(element: FabricGroup, center: FabricPoint, otherCenter: FabricPoint): FabricPoint {
+/** Точка, из которой выходит связь: центр заголовка у box, центр фигуры у остальных. */
+function connectionAnchor(element: FabricGroup): XY {
+    const corners = element.shapeType === 'box' ? boxHeaderCorners(element) : null;
+    if (!corners) return element.getCenterPoint();
+
+    return {
+        x: (corners[0].x + corners[1].x + corners[2].x + corners[3].x) / 4,
+        y: (corners[0].y + corners[1].y + corners[2].y + corners[3].y) / 4,
+    };
+}
+
+function findIntersectionPoint(element: FabricGroup, center: XY, otherCenter: XY): FabricPoint {
+    if (element.shapeType === 'box') {
+        const corners = boxHeaderCorners(element);
+        if (corners) {
+            return closestSideIntersection(center, otherCenter, corners) || midpoint(center, otherCenter);
+        }
+    }
+
     const firstObjectType = element.getObjects()[0].type;
     switch (firstObjectType) {
         case 'ellipse': // Круг
             return findIntersectionPointWithEllipse(element, center, otherCenter);
         case 'polygon': // Ромб
             return findIntersectionPointWithPolygon(element, center, otherCenter);
-        default: // Квадрат или box (оба rect)
+        default: // Квадрат или text (оба rect)
             return findIntersectionPointWithRect(element, center, otherCenter);
     }
 }
 
-function findIntersectionPointWithEllipse(
-    element: FabricGroup,
-    center: FabricPoint,
-    otherCenter: FabricPoint,
-): FabricPoint {
+/**
+ * Углы прямоугольника заголовка box в координатах канваса — область над
+ * линией-разделителем: стрелка привязывается к нему, а не к box целиком.
+ */
+function boxHeaderCorners(element: FabricGroup): XY[] | null {
+    const [rect, , separator] = element.getObjects() as [FabricRect, FabricObject, FabricPolyline | undefined];
+    if (!rect) return null;
+
+    const matrix = element.calcTransformMatrix();
+    const [headerTopLeft, headerTopRight, rectBottomRight, rectBottomLeft] = rectLocalCorners(rect).map((corner) =>
+        toCanvas(corner, matrix),
+    );
+
+    // Низ заголовка — разделитель. Если он оказался ниже низа box (много строк
+    // в маленьком box), заголовок считается до низа box.
+    let bottomLeft = rectBottomLeft;
+    let bottomRight = rectBottomRight;
+    if (separator?.points?.length === 2) {
+        // Точки полилинии рисуются относительно pathOffset
+        const [left, right] = separator.points.map((point) =>
+            toCanvas(
+                { x: point.x - separator.pathOffset.x, y: point.y - separator.pathOffset.y },
+                separator.calcTransformMatrix(),
+            ),
+        );
+        bottomLeft = { x: left.x, y: Math.min(left.y, rectBottomLeft.y) };
+        bottomRight = { x: right.x, y: Math.min(right.y, rectBottomRight.y) };
+    }
+
+    return [headerTopLeft, headerTopRight, bottomRight, bottomLeft];
+}
+
+function midpoint(a: XY, b: XY): FabricPoint {
+    return new FabricPoint(a.x + (b.x - a.x) * 0.5, a.y + (b.y - a.y) * 0.5);
+}
+
+type XY = { x: number; y: number };
+
+function rectLocalCorners(rect: FabricRect): XY[] {
+    const width = rect.width || 0;
+    const height = rect.height || 0;
+    const left = rect.left || 0;
+    const top = rect.top || 0;
+
+    // Локальные координаты углов прямоугольника (originX/originY = 'center')
+    return [
+        { x: left - width / 2, y: top - height / 2 },
+        { x: left + width / 2, y: top - height / 2 },
+        { x: left + width / 2, y: top + height / 2 },
+        { x: left - width / 2, y: top + height / 2 },
+    ];
+}
+
+function toCanvas(point: XY, matrix: TMat2D): XY {
+    return fabricUtil.transformPoint(new FabricPoint(point.x, point.y), matrix);
+}
+
+/** Ближайшая к началу луча точка пересечения с контуром из четырёх углов. */
+function closestSideIntersection(rayStart: XY, rayEnd: XY, corners: XY[]): FabricPoint | null {
+    const sides = [
+        { start: corners[0], end: corners[1] }, // верх-право
+        { start: corners[1], end: corners[2] }, // право-низ
+        { start: corners[2], end: corners[3] }, // низ-лево
+        { start: corners[3], end: corners[0] }, // лево-верх
+    ];
+
+    let closestIntersection: FabricPoint | null = null;
+    let minDistance = Infinity;
+
+    for (const side of sides) {
+        const intersection = lineIntersection(rayStart, rayEnd, side.start, side.end);
+
+        if (intersection) {
+            const dx = intersection.x - rayStart.x;
+            const dy = intersection.y - rayStart.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            if (distance < minDistance) {
+                minDistance = distance;
+                closestIntersection = intersection;
+            }
+        }
+    }
+
+    return closestIntersection;
+}
+
+function findIntersectionPointWithEllipse(element: FabricGroup, center: XY, otherCenter: XY): FabricPoint {
     const ellipseElement = element.getObjects()[0] as FabricEllipse;
 
     // Получаем эффективные радиусы с учетом масштаба.
@@ -95,11 +198,7 @@ function findIntersectionPointWithEllipse(
     return new FabricPoint(center.x + t * dx, center.y + t * dy);
 }
 
-function findIntersectionPointWithPolygon(
-    element: FabricGroup,
-    center: FabricPoint,
-    otherCenter: FabricPoint,
-): FabricPoint {
+function findIntersectionPointWithPolygon(element: FabricGroup, center: XY, otherCenter: XY): FabricPoint {
     const diamondElement = element.getObjects()[0] as FabricPolygon;
 
     // Предполагаем, что points ромба заданы в порядке: верх, правый, низ, левый
@@ -154,7 +253,7 @@ function findIntersectionPointWithPolygon(
 }
 
 // Вспомогательная функция для нахождения пересечения двух отрезков
-function lineIntersection(p1: FabricPoint, p2: FabricPoint, p3: FabricPoint, p4: FabricPoint): FabricPoint | null {
+function lineIntersection(p1: XY, p2: XY, p3: XY, p4: XY): FabricPoint | null {
     const denominator = (p4.y - p3.y) * (p2.x - p1.x) - (p4.x - p3.x) * (p2.y - p1.y);
 
     if (denominator === 0) return null; // Параллельные линии
@@ -169,67 +268,14 @@ function lineIntersection(p1: FabricPoint, p2: FabricPoint, p3: FabricPoint, p4:
     return null;
 }
 
-function findIntersectionPointWithRect(
-    element: FabricGroup,
-    center: FabricPoint,
-    otherCenter: FabricPoint,
-): FabricPoint {
-    const rectElement = element.getObjects()[0] as FabricRect;
-
-    const width = rectElement.width || 0;
-    const height = rectElement.height || 0;
-    const left = rectElement.left || 0;
-    const top = rectElement.top || 0;
-
-    // Локальные координаты углов прямоугольника (originX/originY = 'center')
-    const localPoints = [
-        { x: left - width / 2, y: top - height / 2 },
-        { x: left + width / 2, y: top - height / 2 },
-        { x: left + width / 2, y: top + height / 2 },
-        { x: left - width / 2, y: top + height / 2 },
-    ];
-
-    // Преобразуем точки в глобальные координаты
-    const globalPoints = localPoints.map((point) => {
-        const transformed = fabricUtil.transformPoint(new FabricPoint(point.x, point.y), element.calcTransformMatrix());
-        return new FabricPoint(transformed.x, transformed.y);
-    });
-
-    // Создаем стороны прямоугольника
-    const sides = [
-        { start: globalPoints[0], end: globalPoints[1] }, // верх-правый
-        { start: globalPoints[1], end: globalPoints[2] }, // правый-низ
-        { start: globalPoints[2], end: globalPoints[3] }, // низ-левый
-        { start: globalPoints[3], end: globalPoints[0] }, // левый-верх
-    ];
-
+function findIntersectionPointWithRect(element: FabricGroup, center: XY, otherCenter: XY): FabricPoint {
     // Луч от центра прямоугольника к другому объекту
-    const rayStart = center;
-    const rayEnd = otherCenter;
-
-    // Ищем пересечение с ближайшей стороной
-    let closestIntersection: FabricPoint | null = null;
-    let minDistance = Infinity;
-
-    for (const side of sides) {
-        const intersection = lineIntersection(rayStart, rayEnd, side.start, side.end);
-
-        if (intersection) {
-            const dx = intersection.x - rayStart.x;
-            const dy = intersection.y - rayStart.y;
-            const distance = Math.sqrt(dx * dx + dy * dy);
-            if (distance < minDistance) {
-                minDistance = distance;
-                closestIntersection = intersection;
-            }
-        }
-    }
+    const globalPoints = rectLocalCorners(element.getObjects()[0] as FabricRect).map((corner) =>
+        toCanvas(corner, element.calcTransformMatrix()),
+    );
 
     // Если нашли пересечение, возвращаем его, иначе используем fallback
-    return (
-        closestIntersection ||
-        new FabricPoint(center.x + (otherCenter.x - center.x) * 0.5, center.y + (otherCenter.y - center.y) * 0.5)
-    );
+    return closestSideIntersection(center, otherCenter, globalPoints) || midpoint(center, otherCenter);
 }
 
 class FabricManager {
