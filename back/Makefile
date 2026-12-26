@@ -49,6 +49,7 @@ audit: tool-govulncheck
 lint:
 	@golangci-lint run
 	@go run ./tools/analysis/ifaceassert/cmd/ifaceassert ./...
+	@go run ./tools/analysis/txrollback/cmd/txrollback ./...
 
 .PHONY: test
 test:
