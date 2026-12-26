@@ -1,6 +1,6 @@
 <script lang="ts">
     import Fa from 'svelte-fa';
-    import { faTrash, faCopy, faCode } from '@fortawesome/free-solid-svg-icons';
+    import { faTrash, faCopy, faCode, faLink } from '@fortawesome/free-solid-svg-icons';
 
     import { api } from '../Api';
     import type { EmbedInfo } from '../ApiSpec';
@@ -182,6 +182,13 @@
                                                                     copyToClipboard(generateIframeCode(embed))}
                                                             >
                                                                 <Fa icon={faCopy} /> Скопировать код
+                                                            </button>
+                                                            <button
+                                                                class="btn btn-sm btn-outline-primary"
+                                                                onclick={() =>
+                                                                    copyToClipboard(getEmbedUrl(embed.embedCode))}
+                                                            >
+                                                                <Fa icon={faLink} /> Скопировать ссылку
                                                             </button>
                                                             <button
                                                                 class="btn btn-sm btn-outline-danger"
