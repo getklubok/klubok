@@ -66,6 +66,17 @@ export function waitForWs(traffic, predicate, { timeout = DEFAULT_TIMEOUT_MS, me
     );
 }
 
+// waitForWsType ждёт принятый кадр нужного типа и возвращает все кадры с since.
+// Ожидание «любой новый кадр» с фильтром по типу после него ненадёжно: первым
+// часто приходит чужой кадр (cursor:move от мыши редактора), и фильтр находит 0.
+export function waitForWsType(traffic, type, { since = 0, timeout, message = `WS-кадр ${type}` } = {}) {
+    return waitForWs(
+        traffic,
+        (frames) => frames.some((frame) => frame.direction === 'RECV' && frame.payload.type === type),
+        { timeout, message, since },
+    );
+}
+
 // shapeUpserts — кадры shape:upserted нужного шейпа.
 export function shapeUpserts(frames, shapeId) {
     return frames.filter(

@@ -28,7 +28,7 @@ import {
     reloadPage,
     canvasConnections,
 } from '../lib/edit.mjs';
-import { waitFor, waitForWs, wsEvents, shapeUpserts } from '../lib/wait.mjs';
+import { waitFor, waitForWs, waitForWsType, wsEvents, shapeUpserts } from '../lib/wait.mjs';
 import {
     API_BASE,
     APP_BASE,
@@ -114,7 +114,7 @@ try {
     await waitSaved(pageA, 'создание квадрата: индикатор дошёл до «Сохранено»');
 
     const square = createdShape(
-        await waitForWs(traffic.B, (frames) => frames.length > 0, {
+        await waitForWsType(traffic.B, 'shape:upserted', {
             since: bFramesBefore,
             message: 'B получил shape:upserted создания квадрата',
         }),
@@ -140,7 +140,7 @@ try {
     await waitSaved(pageA, 'создание текста: индикатор дошёл до «Сохранено»');
 
     const textShape = createdShape(
-        await waitForWs(traffic.B, (frames) => frames.length > 0, {
+        await waitForWsType(traffic.B, 'shape:upserted', {
             since: bFramesBefore,
             message: 'B получил shape:upserted создания текста',
         }),
@@ -184,7 +184,7 @@ try {
         'связь должна уйти одним POST /connections/batch',
     );
 
-    const connectionFrames = await waitForWs(traffic.B, (frames) => frames.length > 0, {
+    const connectionFrames = await waitForWsType(traffic.B, 'connection:upserted', {
         since: bFramesBefore,
         message: 'B получил connection:upserted',
     });
@@ -245,7 +245,7 @@ try {
         'A должен удалить фигуру и её связь двумя DELETE (автосейв шлёт их отдельными операциями)',
     );
 
-    const deletedFrames = await waitForWs(traffic.B, (frames) => frames.length > 0, {
+    const deletedFrames = await waitForWsType(traffic.B, 'shape:deleted', {
         since: bFramesBefore,
         message: 'B получил shape:deleted',
     });

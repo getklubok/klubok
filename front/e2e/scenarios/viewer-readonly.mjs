@@ -19,7 +19,7 @@ import {
     viewportTransform,
     sceneToScreen,
 } from '../lib/browser.mjs';
-import { waitFor, waitForWs, singleShapeUpsert } from '../lib/wait.mjs';
+import { waitFor, waitForWsType, singleShapeUpsert } from '../lib/wait.mjs';
 import {
     assertNoWrites,
     assertViewerUi,
@@ -196,7 +196,7 @@ try {
     );
     await waitSaved(pageB, 'правка B: индикатор дошёл до «Сохранено»');
     const moved = singleShapeUpsert(
-        await waitForWs(traffic.C, (frames) => frames.length > 0, {
+        await waitForWsType(traffic.C, 'shape:upserted', {
             since: cFramesBefore,
             message: 'C получил shape:upserted правки B',
         }),
