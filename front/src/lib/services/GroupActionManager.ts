@@ -59,13 +59,8 @@ export class GroupActionManager {
         commentsShow.set(true);
     }
 
-    public async cloneObject(original: FabricGroup) {
+    public cloneObject(original: FabricGroup) {
         if (!this.deps.isShapeGroup(original)) return;
-
-        const confirmed = await this.deps.confirm({
-            message: `Клонировать объект?`,
-        });
-        if (!confirmed) return;
 
         const originalShape = this.deps.getShapeById(original.name || '');
         if (originalShape) {

@@ -4,7 +4,7 @@
 // 2) выбор фигуры на канвасе показывает GroupPanel и DebugPanel с её данными;
 // 3) выравнивание текста и слой меняют объект fabric-канваса и уходят в
 //    автосейв (POST /shapes/batch), REST хранит textAlign и новый order;
-// 4) «Клонировать» из панели с подтверждением создаёт копию со смещением на
+// 4) «Клонировать» из панели создаёт копию со смещением на
 //    шаг сетки, «Удалить» из панели удаляет её (DELETE /shapes/{id});
 // 5) у Image-шейпа панель без текста/клона; «На весь экран» открывает
 //    ImageViewer с загруженной картинкой (Escape закрывает), «Скачать оригинал»
@@ -209,7 +209,6 @@ try {
     console.log('[e2e-ui] Шаг 4: клонирование и удаление фигуры из панели');
     const knownIds = new Set(shapeIds);
     await pageA.locator('.group-panel button[title="Клонировать"]').click();
-    await pageA.locator('.modal .btn-primary', { hasText: 'Да' }).click();
     await waitShapes(pageA, 4, 'после клонирования на канвасе четыре фигуры');
     await waitSaved(pageA, 'клонирование: индикатор дошёл до «Сохранено»');
     info = await fetchDiagramInfo(stand.diagramId);

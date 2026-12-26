@@ -128,8 +128,8 @@ describe('GroupActionManager', () => {
     });
 
     describe('cloneObject', () => {
-        it('клонирует объект со смещением от координат shape, а не группы', async () => {
-            const confirm = vi.fn().mockResolvedValue(true);
+        it('клонирует объект со смещением от координат shape, а не группы', () => {
+            const confirm = vi.fn();
             const calculateOrderKey = vi.fn().mockReturnValue('new-order-key');
             const clonedGroup = makeFabricGroup({ name: 'cloned-id' });
             const upsertShape = vi.fn().mockReturnValue(clonedGroup);
@@ -162,9 +162,9 @@ describe('GroupActionManager', () => {
             };
             originalGroup.canvas = mockCanvas as unknown as import('fabric/es').Canvas;
 
-            await manager.cloneObject(originalGroup);
+            manager.cloneObject(originalGroup);
 
-            expect(confirm).toHaveBeenCalledWith({ message: 'Клонировать объект?' });
+            expect(confirm).not.toHaveBeenCalled();
             expect(calculateOrderKey).toHaveBeenCalledWith('a0', null);
             expect(deps.runHistory).toHaveBeenCalledWith('clone-shape', expect.any(Function));
             expect(upsertShape).toHaveBeenCalledWith(
@@ -184,7 +184,7 @@ describe('GroupActionManager', () => {
             expect(bringCursorsToFront).toHaveBeenCalled();
         });
 
-        it('после клонирования поднимает курсоры других участников наверх', async () => {
+        it('после клонирования поднимает курсоры других участников наверх', () => {
             const bringCursorsToFront = vi.fn();
             const deps = makeDeps({
                 createId: () => 'cloned-id',
@@ -206,34 +206,33 @@ describe('GroupActionManager', () => {
             };
             originalGroup.canvas = mockCanvas as unknown as import('fabric/es').Canvas;
 
-            await manager.cloneObject(originalGroup);
+            manager.cloneObject(originalGroup);
 
             expect(bringCursorsToFront).toHaveBeenCalled();
         });
 
-        it('не клонирует если пользователь отменил', async () => {
+        it('не запрашивает подтверждение при клонировании', () => {
             const confirm = vi.fn().mockResolvedValue(false);
             const deps = makeDeps({ confirm });
             const manager = new GroupActionManager(deps);
             const group = makeFabricGroup();
 
-            await manager.cloneObject(group);
-
-            expect(confirm).toHaveBeenCalled();
-            expect(deps.upsertShape).not.toHaveBeenCalled();
-        });
-
-        it('ничего не делает если объект невалиден', async () => {
-            const confirm = vi.fn();
-            const deps = makeDeps({ confirm, isShapeGroup: vi.fn().mockReturnValue(false) });
-            const manager = new GroupActionManager(deps);
-
-            await manager.cloneObject({} as import('fabric/es').Group);
+            manager.cloneObject(group);
 
             expect(confirm).not.toHaveBeenCalled();
         });
 
-        it('ничего не делает если shape не найден в store', async () => {
+        it('ничего не делает если объект невалиден', () => {
+            const confirm = vi.fn();
+            const deps = makeDeps({ confirm, isShapeGroup: vi.fn().mockReturnValue(false) });
+            const manager = new GroupActionManager(deps);
+
+            manager.cloneObject({} as import('fabric/es').Group);
+
+            expect(confirm).not.toHaveBeenCalled();
+        });
+
+        it('ничего не делает если shape не найден в store', () => {
             const deps = makeDeps();
             const manager = new GroupActionManager(deps);
             const group = makeFabricGroup({ name: 'missing' });
@@ -243,13 +242,13 @@ describe('GroupActionManager', () => {
 
             vi.mocked(deps.getShapeById).mockReturnValue(undefined);
 
-            await manager.cloneObject(group);
+            manager.cloneObject(group);
 
-            expect(deps.confirm).toHaveBeenCalled();
+            expect(deps.confirm).not.toHaveBeenCalled();
             expect(deps.upsertShape).not.toHaveBeenCalled();
         });
 
-        it('клонирует при пустом списке объектов canvas', async () => {
+        it('клонирует при пустом списке объектов canvas', () => {
             const calculateOrderKey = vi.fn().mockReturnValue('new-order-key');
             const upsertShape = vi.fn().mockReturnValue(makeFabricGroup({ name: 'cloned-id' }));
             const deps = makeDeps({ createId: () => 'cloned-id', calculateOrderKey, upsertShape });
@@ -265,7 +264,7 @@ describe('GroupActionManager', () => {
             };
             originalGroup.canvas = mockCanvas as unknown as import('fabric/es').Canvas;
 
-            await manager.cloneObject(originalGroup);
+            manager.cloneObject(originalGroup);
 
             expect(calculateOrderKey).toHaveBeenCalledWith(null, null);
             expect(upsertShape).toHaveBeenCalledWith(
@@ -274,7 +273,7 @@ describe('GroupActionManager', () => {
             expect(mockCanvas.setActiveObject).toHaveBeenCalled();
         });
 
-        it('не делает ничего если upsertShape вернул null', async () => {
+        it('не делает ничего если upsertShape вернул null', () => {
             const upsertShape = vi.fn().mockReturnValue(null);
             const deps = makeDeps({ upsertShape });
             const manager = new GroupActionManager(deps);
@@ -290,7 +289,7 @@ describe('GroupActionManager', () => {
             };
             group.canvas = mockCanvas as unknown as import('fabric/es').Canvas;
 
-            await manager.cloneObject(group);
+            manager.cloneObject(group);
 
             expect(upsertShape).toHaveBeenCalled();
             expect(mockCanvas.bringObjectToFront).not.toHaveBeenCalled();
@@ -298,13 +297,13 @@ describe('GroupActionManager', () => {
             expect(mockCanvas.requestRenderAll).not.toHaveBeenCalled();
         });
 
-        it('не падает и ничего не клонирует если у объекта нет canvas', async () => {
+        it('не падает и ничего не клонирует если у объекта нет canvas', () => {
             const deps = makeDeps();
             const manager = new GroupActionManager(deps);
             const group = makeFabricGroup({ name: 'shape-1' });
             vi.mocked(deps.getShapeById).mockReturnValue(makeShape());
 
-            await expect(manager.cloneObject(group)).resolves.toBeUndefined();
+            manager.cloneObject(group);
 
             expect(deps.getShapeById).toHaveBeenCalledWith('shape-1');
             expect(deps.upsertShape).not.toHaveBeenCalled();
@@ -375,7 +374,7 @@ describe('GroupActionManager', () => {
             expect(commentsSelectedGroup.set).toHaveBeenCalledWith(group);
             expect(commentsShow.set).toHaveBeenCalledWith(true);
 
-            await manager.cloneObject(group);
+            manager.cloneObject(group);
             expect(canvasManager.upsertShape).toHaveBeenCalledWith(
                 expect.objectContaining({ id: expect.any(String), left: 120, top: 220 }),
             );
@@ -388,7 +387,7 @@ describe('GroupActionManager', () => {
         });
     });
 
-    it('cloneObject передаёт пустое имя, если у группы нет name', async () => {
+    it('cloneObject передаёт пустое имя, если у группы нет name', () => {
         const getShapeById = vi.fn().mockReturnValue(undefined);
         const deps = makeDeps({
             getShapeById,
@@ -396,7 +395,7 @@ describe('GroupActionManager', () => {
         });
         const manager = new GroupActionManager(deps);
 
-        await manager.cloneObject(makeFabricGroup({ name: '' }));
+        manager.cloneObject(makeFabricGroup({ name: '' }));
 
         expect(getShapeById).toHaveBeenCalledWith('');
     });
