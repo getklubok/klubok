@@ -15,6 +15,7 @@
                 {:else}
                     <li><kbd>Инструмент «Рука»</kbd> — панорамирование</li>
                     <li><kbd>Пробел</kbd> + <kbd>ЛКМ</kbd> — панорамирование в любом режиме</li>
+                    <li><kbd>Delete</kbd> — удалить выбранный объект</li>
                 {/if}
             </ul>
             <button class="btn btn-sm btn-primary" onclick={() => (show = false)}>Закрыть</button>

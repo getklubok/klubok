@@ -10,6 +10,7 @@ const {
     mockTextEditorManager,
     mockCommentBadgeManager,
     mockExporterManager,
+    mockGroupActionManager,
     mockHistoryManager,
     mockTutorialService,
     MockFabricCanvas,
@@ -86,6 +87,9 @@ const {
         mockExporterManager: {
             setCanvas: vi.fn(),
         },
+        mockGroupActionManager: {
+            deleteObject: vi.fn().mockResolvedValue(undefined),
+        },
         mockHistoryManager: {
             undo: vi.fn(),
             redo: vi.fn(),
@@ -114,6 +118,7 @@ vi.mock('../services/ViewportManager', () => ({ viewportManager: mockViewportMan
 vi.mock('../services/TextEditorManager', () => ({ textEditorManager: mockTextEditorManager }));
 vi.mock('../services/CommentBadgeManager', () => ({ commentBadgeManager: mockCommentBadgeManager }));
 vi.mock('../services/ExporterManager', () => ({ exporterManager: mockExporterManager }));
+vi.mock('../services/GroupActionManager', () => ({ groupActionManager: mockGroupActionManager }));
 vi.mock('../services/HistoryManager', () => ({ historyManager: mockHistoryManager }));
 vi.mock('../services/TutorialService', () => ({ tutorialService: mockTutorialService }));
 
@@ -129,7 +134,7 @@ vi.mock('./ContextMenu.svelte', () => ({ default: vi.fn() }));
 vi.mock('./ImageViewer.svelte', () => ({ default: vi.fn() }));
 
 import Canvas from './Canvas.svelte';
-import { connections, cursors, drawingMode, shapes } from '../stores';
+import { connections, cursors, drawingMode, selectedObject, shapes } from '../stores';
 import { themeStore } from '../stores/theme';
 
 const mounted: { component: ReturnType<typeof mount>; target: HTMLElement }[] = [];
@@ -175,6 +180,7 @@ afterEach(() => {
     shapes.set([]);
     connections.set([]);
     cursors.set([]);
+    selectedObject.set(null);
     drawingMode.set('select');
     themeStore.set('system');
     vi.restoreAllMocks();
@@ -310,6 +316,36 @@ describe('Canvas.svelte', () => {
         mockTextEditorManager.isEditing = true;
         window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyZ', ctrlKey: true }));
         expect(mockHistoryManager.undo).not.toHaveBeenCalled();
+    });
+
+    it('Delete удаляет выбранный объект с учётом прав и редактирования', () => {
+        mountCanvas();
+        const group = { type: 'group', name: 'shape-1' };
+        selectedObject.set({ name: 'shape-1', object: group } as never);
+
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }));
+        expect(mockGroupActionManager.deleteObject).toHaveBeenCalledWith(group);
+
+        // Нет выбранного объекта / повтор / редактирование текста / editable-цель — игнор.
+        mockGroupActionManager.deleteObject.mockClear();
+        selectedObject.set(null);
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }));
+        selectedObject.set({ name: 'shape-1', object: group } as never);
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', repeat: true }));
+        mockTextEditorManager.isEditing = true;
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }));
+        mockTextEditorManager.isEditing = false;
+        const input = document.createElement('input');
+        document.body.appendChild(input);
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+        expect(mockGroupActionManager.deleteObject).not.toHaveBeenCalled();
+
+        // VIEW не может удалять.
+        unmountAll();
+        mountCanvas({ id: 'd1', title: 't', permission: 'VIEW' });
+        selectedObject.set({ name: 'shape-1', object: group } as never);
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }));
+        expect(mockGroupActionManager.deleteObject).not.toHaveBeenCalled();
     });
 
     it('Space при наведении на canvas включает временный pan, keyup/blur выключают', () => {

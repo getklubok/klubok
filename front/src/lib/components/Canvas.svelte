@@ -18,6 +18,7 @@
     import { coordinatesManager } from '../services/CoordinatesManager';
     import { viewportManager } from '../services/ViewportManager';
     import { canvasManager } from '../services/CanvasManager';
+    import { groupActionManager } from '../services/GroupActionManager';
     import { exporterManager } from '../services/ExporterManager';
     import { autoSaveService } from '../services/AutoSaveService';
     import { historyManager } from '../services/HistoryManager';
@@ -78,6 +79,47 @@
     function getDiagramBackground(): string {
         const bg = getComputedStyle(document.documentElement).getPropertyValue('--diagram-bg').trim();
         return bg || '#ffffff';
+    }
+
+    // Undo/Redo: Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y.
+    function handleHistoryKey(event: KeyboardEvent): boolean {
+        if (!(event.ctrlKey || event.metaKey) || event.altKey) return false;
+        if (event.code !== 'KeyZ' && event.code !== 'KeyY') return false;
+        if (isEditableTarget(event.target) || textEditorManager.isEditing) return false;
+        if (!hasPermission(diagramInfo?.permission)) return false;
+
+        event.preventDefault();
+        if (event.code === 'KeyY' || event.shiftKey) {
+            historyManager.redo();
+        } else {
+            historyManager.undo();
+        }
+
+        return true;
+    }
+
+    function handleDeleteKey(event: KeyboardEvent): boolean {
+        if (event.key !== 'Delete' || event.repeat) return false;
+        if (isEditableTarget(event.target) || textEditorManager.isEditing) return false;
+        if (!hasPermission(diagramInfo?.permission)) return false;
+
+        const selected = get(selectedObject);
+        if (!selected?.object) return false;
+
+        event.preventDefault();
+        void groupActionManager.deleteObject(selected.object);
+
+        return true;
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+        if (handleHistoryKey(event) || handleDeleteKey(event)) return;
+
+        if (event.code !== 'Space' || event.repeat) return;
+        if (!canvas.upperCanvasEl.matches(':hover') || isEditableTarget(event.target)) return;
+
+        event.preventDefault();
+        canvasManager.setTemporaryPan(true);
     }
 
     onMount(() => {
@@ -143,32 +185,6 @@
         coordinatesManager.update();
 
         // Space — временное панорамирование, пока клавиша зажата.
-        const upperCanvas = canvas.upperCanvasEl;
-
-        const handleKeyDown = (event: KeyboardEvent) => {
-            // Undo/Redo: Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y.
-            if ((event.ctrlKey || event.metaKey) && !event.altKey) {
-                if (event.code === 'KeyZ' || event.code === 'KeyY') {
-                    if (isEditableTarget(event.target) || textEditorManager.isEditing) return;
-                    if (!hasPermission(diagramInfo?.permission)) return;
-
-                    event.preventDefault();
-                    if (event.code === 'KeyY' || event.shiftKey) {
-                        historyManager.redo();
-                    } else {
-                        historyManager.undo();
-                    }
-                    return;
-                }
-            }
-
-            if (event.code !== 'Space' || event.repeat) return;
-            if (!upperCanvas.matches(':hover') || isEditableTarget(event.target)) return;
-
-            event.preventDefault();
-            canvasManager.setTemporaryPan(true);
-        };
-
         const handleKeyUp = (event: KeyboardEvent) => {
             if (event.code === 'Space') canvasManager.setTemporaryPan(false);
         };
