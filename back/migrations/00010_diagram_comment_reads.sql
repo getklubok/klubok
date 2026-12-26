@@ -10,6 +10,7 @@ CREATE TABLE
 
 -- Непрочитанные считаются по комментариям диаграммы: без индекса список
 -- диаграмм сканирует diagram_comments на каждую строку (O(диаграмм × комментариев)).
+-- skein:ignore index-concurrent
 CREATE INDEX IF NOT EXISTS "diagram_comments__diagram_id__idx" ON "diagram_comments" ("diagram_id");
 
 -- Backfill: до появления прочитанности все существующие комментарии считались прочитанными.

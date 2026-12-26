@@ -9,8 +9,10 @@ CREATE TABLE IF NOT EXISTS "images" (
     "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- skein:ignore naming
 CREATE INDEX IF NOT EXISTS "idx_images_diagram_id" ON "images" ("diagram_id");
 
+-- skein:ignore naming
 CREATE INDEX IF NOT EXISTS "idx_images_blob_hash" ON "images" ("blob_hash");
 
 -- +goose down

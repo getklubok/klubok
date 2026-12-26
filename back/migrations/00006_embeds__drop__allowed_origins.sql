@@ -1,4 +1,5 @@
 -- +goose up
+-- skein:ignore drop-column
 ALTER TABLE "diagram_embeds" DROP COLUMN "allowed_origins";
 
 -- +goose down

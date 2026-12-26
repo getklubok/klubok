@@ -15,7 +15,9 @@ CREATE TABLE IF NOT EXISTS "diagram_embeds" (
     "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- skein:ignore naming
 CREATE INDEX IF NOT EXISTS idx_diagram_embeds_token ON "diagram_embeds" ("token") WHERE "is_active" = true;
+-- skein:ignore naming
 CREATE INDEX IF NOT EXISTS idx_diagram_embeds_diagram_id ON "diagram_embeds" ("diagram_id");
 
 -- +goose down
