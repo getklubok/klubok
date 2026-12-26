@@ -58,7 +58,7 @@ func TestSyncStateRegeneratesChangedFiles(t *testing.T) {
 	assert.Equal(t, "tests-2", st.TestsHash)
 
 	st.Files["pkg/a.go"].Mutants[0].Status = statusKilled
-	resetStateFiles(st)
+	st.Files = make(map[string]*fileState)
 	generated, err = syncState(st, root, files, "tests-2")
 	require.NoError(t, err)
 	assert.Equal(t, 2, generated)

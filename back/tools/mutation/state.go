@@ -89,10 +89,6 @@ func writeFileAtomic(path string, data []byte) error {
 	return nil
 }
 
-func resetStateFiles(st *mutationState) {
-	st.Files = make(map[string]*fileState)
-}
-
 func syncState(st *mutationState, root string, files []sourceFile, testsHash string) (int, error) {
 	if st.Files == nil {
 		st.Files = make(map[string]*fileState)

@@ -24,12 +24,11 @@ const (
 )
 
 type options struct {
-	regenerate bool
-	force      bool
-	verbose    bool
-	workers    int
-	timeout    time.Duration
-	patterns   []string
+	force    bool
+	verbose  bool
+	workers  int
+	timeout  time.Duration
+	patterns []string
 }
 
 type mutationReport struct {
@@ -44,7 +43,6 @@ type mutationReport struct {
 }
 
 func main() {
-	regenerate := flag.Bool("regenerate", false, "перегенерировать мутантов для выбранных пакетов")
 	force := flag.Bool("force", false, "перезапустить тесты для всех мутантов, сбросив кэш результатов")
 	verbose := flag.Bool("verbose", false, "печатать результат каждого мутанта")
 	workers := flag.Int("workers", defaultWorkers(), "количество параллельных воркеров")
@@ -57,12 +55,11 @@ func main() {
 	}
 
 	opts := options{
-		regenerate: *regenerate,
-		force:      *force,
-		verbose:    *verbose,
-		workers:    *workers,
-		timeout:    *mutantTimeout,
-		patterns:   patterns,
+		force:    *force,
+		verbose:  *verbose,
+		workers:  *workers,
+		timeout:  *mutantTimeout,
+		patterns: patterns,
 	}
 	if err := run(opts); err != nil {
 		fmt.Fprintf(os.Stderr, "mutation: %v\n", err)
@@ -138,10 +135,6 @@ func prepareState(st *mutationState, root string, sources []sourceFile, opts opt
 	testsHash, err := computeTestsHash(root)
 	if err != nil {
 		return 0, err
-	}
-
-	if opts.regenerate {
-		resetStateFiles(st)
 	}
 
 	generated, err := syncState(st, root, sources, testsHash)

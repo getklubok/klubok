@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { buildTestGraph, discoverSourceFiles } from './graph';
-import { newState, resetStateFiles, syncState, type MutationState, type SourceFile } from './state';
+import { newState, syncState, type MutationState, type SourceFile } from './state';
 
 const roots: string[] = [];
 
@@ -59,7 +59,7 @@ describe('syncState', () => {
         expect(state.testsHash).toBe('tests-2');
 
         state.files['src/a.ts']!.mutants[0]!.status = 'killed';
-        resetStateFiles(state);
+        state.files = {};
         expect(syncState(state, root, files, 'tests-2')).toBe(2);
         expect(state.files['src/a.ts']?.mutants[0]?.status).toBeUndefined();
     });

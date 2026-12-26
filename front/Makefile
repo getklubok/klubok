@@ -74,10 +74,6 @@ generate-api:
 mutation:
 	@bun tools/mutation/main.ts $(or $(ARGS),src)
 
-.PHONY: mutation-regenerate
-mutation-regenerate:
-	@bun tools/mutation/main.ts --regenerate $(or $(ARGS),src)
-
 # Запуск приложения в режиме разработки
 .PHONY: run
 run:

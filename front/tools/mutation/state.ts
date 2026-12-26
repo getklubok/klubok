@@ -51,10 +51,6 @@ function writeFileAtomic(path: string, data: string): void {
     renameSync(tmp, path);
 }
 
-export function resetStateFiles(state: MutationState): void {
-    state.files = {};
-}
-
 export function syncState(state: MutationState, root: string, sources: SourceFile[], testsHash: string): number {
     pruneMissingFiles(state, root);
 

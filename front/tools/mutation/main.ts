@@ -22,7 +22,6 @@ import {
     clearResults,
     computeTestsHash,
     loadState,
-    resetStateFiles,
     saveState,
     syncState,
     type MutationState,
@@ -35,7 +34,6 @@ const MAX_SHOWN_SURVIVED = 50;
 const BASELINE_TIMEOUT = baselineTimeoutMs;
 
 interface Options {
-    regenerate: boolean;
     force: boolean;
     verbose: boolean;
     workers: number;
@@ -67,7 +65,6 @@ async function main(): Promise<void> {
 
 function parseArgs(argv: string[]): Options {
     const options: Options = {
-        regenerate: false,
         force: false,
         verbose: false,
         workers: defaultWorkers(),
@@ -76,9 +73,7 @@ function parseArgs(argv: string[]): Options {
     };
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
-        if (arg === '--regenerate') {
-            options.regenerate = true;
-        } else if (arg === '--force') {
+        if (arg === '--force') {
             options.force = true;
         } else if (arg === '--verbose') {
             options.verbose = true;
@@ -126,9 +121,6 @@ async function run(options: Options): Promise<void> {
     const reportPath = join(root, '.mutation', REPORT_FILE);
     const state = loadState(statePath);
 
-    if (options.regenerate) {
-        resetStateFiles(state);
-    }
     const generated = syncState(state, root, sources, computeTestsHash(root));
     if (options.force) {
         clearResults(state, sources);
