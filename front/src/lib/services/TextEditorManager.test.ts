@@ -78,6 +78,8 @@ function makeCanvas() {
         setActiveObject: vi.fn(),
         remove: vi.fn(),
         add: vi.fn(),
+        insertAt: vi.fn(),
+        getObjects: vi.fn(() => []),
         requestRenderAll: vi.fn(),
     } as unknown as import('fabric/es').Canvas;
 }
@@ -498,6 +500,27 @@ describe('TextEditorManager', () => {
             manager.finishEditing();
 
             expect(canvas.add).not.toHaveBeenCalled();
+        });
+
+        it('возвращает группу на исходную позицию в z-order после редактирования', () => {
+            const deps = makeDeps();
+            const manager = new TextEditorManager(deps);
+            const canvas = makeCanvas();
+            manager.setCanvas(canvas);
+            const items = makeGroupItems();
+            const group = makeGroup('grp-1', items);
+            const under = { name: 'under' } as unknown as import('fabric/es').FabricObject;
+            const over = { name: 'over' } as unknown as import('fabric/es').FabricObject;
+            vi.mocked(canvas.getObjects).mockReturnValue([under, group, over]);
+
+            manager.startEditing(group);
+            manager.finishEditing();
+
+            expect(canvas.insertAt).toHaveBeenCalledWith(
+                1,
+                expect.objectContaining({ name: 'grp-1', order: undefined }),
+            );
+            expect(canvas.add).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'grp-1' }));
         });
 
         it('переносит shapeType, order и цвета контролов в новую группу', () => {

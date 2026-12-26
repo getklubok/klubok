@@ -44,6 +44,7 @@ export class TextEditorManager {
     private groupItems: FabricObject[] | null = null;
     private groupShape: ShapeElement | null = null;
     private groupParams: IGroupParams | null = null;
+    private groupIndex: number = -1;
     private isEditingFlag: boolean = false;
     private readonly deps: TextEditorManagerDependencies;
 
@@ -101,6 +102,7 @@ export class TextEditorManager {
         text.selectAll();
 
         this.groupName = group.name || null;
+        this.groupIndex = this.canvas.getObjects().indexOf(group);
         this.groupItems = group._objects as FabricObject[];
         this.groupParams = {
             left: group.left,
@@ -171,10 +173,15 @@ export class TextEditorManager {
             });
         }
 
-        this.canvas.add(newGroup);
+        if (this.groupIndex >= 0) {
+            this.canvas.insertAt(this.groupIndex, newGroup);
+        } else {
+            this.canvas.add(newGroup);
+        }
         this.canvas.requestRenderAll();
 
         this.groupName = null;
+        this.groupIndex = -1;
         this.groupItems = null;
         this.groupShape = null;
         this.groupParams = null;
