@@ -141,6 +141,14 @@ func TestBatchUpsertEmpty(t *testing.T) {
 				return uc.DiagramConnectionBatchUpsert(context.Background(), "diagram-1", []domain.DiagramConnection{})
 			},
 		},
+		{
+			name: "batch apply with empty changes",
+			run: func(uc *UseCase) error {
+				_, err := uc.DiagramBatchApply(context.Background(), DiagramBatchApplyParams{DiagramID: "diagram-1"})
+
+				return err
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -345,12 +353,15 @@ func (b fakeBeginner) Begin(context.Context) (pgx.Tx, error) {
 type fakeTx struct {
 	pgx.Tx
 
-	queryRowFn  func(query string) pgx.Row
-	execFn      func(query string) error
-	queryFn     func(query string) (pgx.Rows, error)
-	copyFromFn  func(table string) error
-	commitErr   error
-	commitCalls int
+	queryRowFn     func(query string) pgx.Row
+	queryRowArgsFn func(query string, args ...any) pgx.Row
+	execFn         func(query string) error
+	execArgsFn     func(query string, args ...any) error
+	queryFn        func(query string) (pgx.Rows, error)
+	copyFromFn     func(table string) error
+	commitErr      error
+	commitCalls    int
+	rollbackCalls  int
 }
 
 func (tx *fakeTx) Commit(context.Context) error {
@@ -360,10 +371,20 @@ func (tx *fakeTx) Commit(context.Context) error {
 }
 
 func (tx *fakeTx) Rollback(context.Context) error {
+	tx.rollbackCalls++
+
 	return nil
 }
 
-func (tx *fakeTx) Exec(_ context.Context, query string, _ ...any) (pgconn.CommandTag, error) {
+func (tx *fakeTx) Exec(_ context.Context, query string, args ...any) (pgconn.CommandTag, error) {
+	if tx.execArgsFn != nil {
+		if err := tx.execArgsFn(query, args...); err != nil {
+			return pgconn.CommandTag{}, err
+		}
+
+		return pgconn.NewCommandTag("INSERT 0 1"), nil
+	}
+
 	if tx.execFn == nil {
 		return pgconn.CommandTag{}, fmt.Errorf("unexpected exec: %s", query)
 	}
@@ -383,7 +404,11 @@ func (tx *fakeTx) Query(_ context.Context, query string, _ ...any) (pgx.Rows, er
 	return tx.queryFn(query)
 }
 
-func (tx *fakeTx) QueryRow(_ context.Context, query string, _ ...any) pgx.Row {
+func (tx *fakeTx) QueryRow(_ context.Context, query string, args ...any) pgx.Row {
+	if tx.queryRowArgsFn != nil {
+		return tx.queryRowArgsFn(query, args...)
+	}
+
 	if tx.queryRowFn == nil {
 		return fakeRow{scan: func(...any) error {
 			return fmt.Errorf("unexpected query row: %s", query)
@@ -430,6 +455,42 @@ func (r *fakeImageDeleteRows) Scan(dest ...any) error {
 }
 
 func (r *fakeImageDeleteRows) Err() error {
+	return nil
+}
+
+type fakeConnectionListRows struct {
+	pgx.Rows
+
+	rows  []sqlc.DiagramConnection
+	index int
+}
+
+func (r *fakeConnectionListRows) Close() {}
+
+func (r *fakeConnectionListRows) Next() bool {
+	if r.index >= len(r.rows) {
+		return false
+	}
+
+	r.index++
+
+	return true
+}
+
+func (r *fakeConnectionListRows) Scan(dest ...any) error {
+	row := r.rows[r.index-1]
+
+	return errors.Join(
+		setScanDest(dest, 0, row.ID),
+		setScanDest(dest, 1, row.DiagramID),
+		setScanDest(dest, 2, row.FromShapeID),
+		setScanDest(dest, 3, row.ToShapeID),
+		setScanDest(dest, 4, row.CreatedAt),
+		setScanDest(dest, 5, row.UpdatedAt),
+	)
+}
+
+func (r *fakeConnectionListRows) Err() error {
 	return nil
 }
 
@@ -707,6 +768,269 @@ func TestUseCase_DiagramShapeDeleteWithImage(t *testing.T) {
 	}
 }
 
+//nolint:gocognit // табличный тест покрывает все ветки пакетного применения
+func TestUseCase_DiagramBatchApply(t *testing.T) {
+	const diagramID = "diagram-1"
+
+	delShape := sqlc.DiagramShape{
+		ID:        "shape-del",
+		DiagramID: diagramID,
+		Data:      domain.DiagramShape{ID: "shape-del", Type: domain.DiagramShapeTypeBox},
+	}
+	imgShape := sqlc.DiagramShape{
+		ID:        "shape-img",
+		DiagramID: diagramID,
+		Data:      domain.DiagramShape{ID: "shape-img", Type: domain.DiagramShapeTypeImage, Img: "img-1"},
+	}
+
+	explicitConn := domain.DiagramConnection{FromShapeID: "shape-a", ToShapeID: "shape-b"}
+	incidentConn := domain.DiagramConnection{FromShapeID: "shape-del", ToShapeID: "shape-a"}
+	unrelatedConn := domain.DiagramConnection{FromShapeID: "shape-a", ToShapeID: "shape-c"}
+	upsertConn := domain.DiagramConnection{FromShapeID: "shape-new", ToShapeID: "shape-a"}
+
+	t.Run("applies all operations and returns deleted connections and image blobs", func(t *testing.T) {
+		tx := newSuccessTx()
+		execQueries := 0
+		tx.execArgsFn = func(string, ...any) error {
+			execQueries++
+
+			return nil
+		}
+		tx.queryFn = func(string) (pgx.Rows, error) {
+			return &fakeConnectionListRows{rows: []sqlc.DiagramConnection{
+				{DiagramID: diagramID, FromShapeID: incidentConn.FromShapeID.String(), ToShapeID: incidentConn.ToShapeID.String()},
+				{DiagramID: diagramID, FromShapeID: unrelatedConn.FromShapeID.String(), ToShapeID: unrelatedConn.ToShapeID.String()},
+			}}, nil
+		}
+		tx.queryRowArgsFn = func(query string, args ...any) pgx.Row {
+			switch {
+			case strings.Contains(query, "FROM diagram_shapes"):
+				shapeID, _ := args[0].(string)
+
+				switch shapeID {
+				case delShape.ID:
+					return shapeGetRow(delShape)
+				case imgShape.ID:
+					return shapeGetRow(imgShape)
+				default:
+					return scanErrRow(pgx.ErrNoRows)
+				}
+			case strings.Contains(query, "FROM images"):
+				return imageDeleteForShapeRow(sqlc.ImageDeleteForShapeRow{BlobHash: "hash-1", Mime: "image/png"})
+			default:
+				return scanErrRow(fmt.Errorf("unexpected query row: %s", query))
+			}
+		}
+		uc := newTxUseCase(tx)
+
+		result, err := uc.DiagramBatchApply(context.Background(), DiagramBatchApplyParams{
+			DiagramID:         diagramID,
+			UpsertShapes:      []domain.DiagramShape{{ID: "shape-new", Type: domain.DiagramShapeTypeBox}},
+			DeleteShapeIDs:    []string{"shape-del", "shape-img", "shape-missing"},
+			UpsertConnections: []domain.DiagramConnection{upsertConn},
+			DeleteConnections: []domain.DiagramConnection{explicitConn},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, DiagramBatchApplyResult{
+			DeletedConnections: []domain.DiagramConnection{explicitConn, incidentConn},
+			ImageBlobs:         []ImageBlob{{Hash: "hash-1", Mime: "image/png"}},
+		}, result)
+		assert.Equal(t, 7, execQueries)
+		assert.Equal(t, 1, tx.commitCalls)
+		assert.Zero(t, tx.rollbackCalls)
+	})
+
+	tests := []struct {
+		name         string
+		params       DiagramBatchApplyParams
+		setup        func(tx *fakeTx)
+		wantErr      string
+		wantCommit   int
+		wantRollback int
+	}{
+		{
+			name: "delete connection error rolls back",
+			params: DiagramBatchApplyParams{
+				DiagramID:         diagramID,
+				DeleteConnections: []domain.DiagramConnection{explicitConn},
+			},
+			setup: func(tx *fakeTx) {
+				tx.execArgsFn = func(query string, _ ...any) error {
+					if strings.Contains(query, "DELETE FROM diagram_connections") {
+						return errors.New("delete failed")
+					}
+
+					return nil
+				}
+			},
+			wantErr:      "delete diagram connection",
+			wantRollback: 1,
+		},
+		{
+			name: "upsert shape error rolls back",
+			params: DiagramBatchApplyParams{
+				DiagramID:    diagramID,
+				UpsertShapes: []domain.DiagramShape{{ID: "shape-new", Type: domain.DiagramShapeTypeBox}},
+			},
+			setup: func(tx *fakeTx) {
+				tx.execArgsFn = func(query string, _ ...any) error {
+					if strings.Contains(query, "INSERT INTO diagram_shapes") {
+						return errors.New("upsert failed")
+					}
+
+					return nil
+				}
+			},
+			wantErr:      "upsert diagram shape",
+			wantRollback: 1,
+		},
+		{
+			name: "connection list error rolls back",
+			params: DiagramBatchApplyParams{
+				DiagramID:      diagramID,
+				DeleteShapeIDs: []string{"shape-del"},
+			},
+			setup: func(tx *fakeTx) {
+				tx.queryFn = func(string) (pgx.Rows, error) {
+					return nil, errors.New("list failed")
+				}
+			},
+			wantErr:      "list diagram connections",
+			wantRollback: 1,
+		},
+		{
+			name: "incident connection delete error rolls back",
+			params: DiagramBatchApplyParams{
+				DiagramID:      diagramID,
+				DeleteShapeIDs: []string{"shape-del"},
+			},
+			setup: func(tx *fakeTx) {
+				tx.queryFn = func(string) (pgx.Rows, error) {
+					return &fakeConnectionListRows{rows: []sqlc.DiagramConnection{
+						{DiagramID: diagramID, FromShapeID: incidentConn.FromShapeID.String(), ToShapeID: incidentConn.ToShapeID.String()},
+					}}, nil
+				}
+				tx.execArgsFn = func(query string, _ ...any) error {
+					if strings.Contains(query, "DELETE FROM diagram_connections") {
+						return errors.New("delete failed")
+					}
+
+					return nil
+				}
+			},
+			wantErr:      "delete incident diagram connection",
+			wantRollback: 1,
+		},
+		{
+			name: "shape lookup error rolls back",
+			params: DiagramBatchApplyParams{
+				DiagramID:      diagramID,
+				DeleteShapeIDs: []string{"shape-del"},
+			},
+			setup: func(tx *fakeTx) {
+				tx.queryFn = func(string) (pgx.Rows, error) {
+					return &fakeConnectionListRows{}, nil
+				}
+				tx.queryRowArgsFn = func(string, ...any) pgx.Row {
+					return scanErrRow(errors.New("lookup failed"))
+				}
+			},
+			wantErr:      "get diagram shape",
+			wantRollback: 1,
+		},
+		{
+			name: "shape delete error rolls back",
+			params: DiagramBatchApplyParams{
+				DiagramID:      diagramID,
+				DeleteShapeIDs: []string{"shape-del"},
+			},
+			setup: func(tx *fakeTx) {
+				tx.queryFn = func(string) (pgx.Rows, error) {
+					return &fakeConnectionListRows{}, nil
+				}
+				tx.queryRowArgsFn = func(string, ...any) pgx.Row {
+					return shapeGetRow(delShape)
+				}
+				tx.execArgsFn = func(query string, _ ...any) error {
+					if strings.Contains(query, "DELETE FROM diagram_shapes") {
+						return errors.New("delete failed")
+					}
+
+					return nil
+				}
+			},
+			wantErr:      "delete diagram shape",
+			wantRollback: 1,
+		},
+		{
+			name: "image delete error rolls back",
+			params: DiagramBatchApplyParams{
+				DiagramID:      diagramID,
+				DeleteShapeIDs: []string{"shape-img"},
+			},
+			setup: func(tx *fakeTx) {
+				tx.queryFn = func(string) (pgx.Rows, error) {
+					return &fakeConnectionListRows{}, nil
+				}
+				tx.queryRowArgsFn = func(query string, _ ...any) pgx.Row {
+					if strings.Contains(query, "FROM diagram_shapes") {
+						return shapeGetRow(imgShape)
+					}
+
+					return scanErrRow(errors.New("delete image failed"))
+				}
+			},
+			wantErr:      "delete shape image",
+			wantRollback: 1,
+		},
+		{
+			name: "upsert connection error rolls back",
+			params: DiagramBatchApplyParams{
+				DiagramID:         diagramID,
+				UpsertConnections: []domain.DiagramConnection{upsertConn},
+			},
+			setup: func(tx *fakeTx) {
+				tx.execArgsFn = func(query string, _ ...any) error {
+					if strings.Contains(query, "INSERT INTO diagram_connections") {
+						return errors.New("upsert failed")
+					}
+
+					return nil
+				}
+			},
+			wantErr:      "upsert diagram connection",
+			wantRollback: 1,
+		},
+		{
+			name: "commit error rolls back",
+			params: DiagramBatchApplyParams{
+				DiagramID:    diagramID,
+				UpsertShapes: []domain.DiagramShape{{ID: "shape-new", Type: domain.DiagramShapeTypeBox}},
+			},
+			setup: func(tx *fakeTx) {
+				tx.commitErr = errors.New("commit failed")
+			},
+			wantErr:      "commit transaction",
+			wantCommit:   1,
+			wantRollback: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tx := newSuccessTx()
+			tt.setup(tx)
+			uc := newTxUseCase(tx)
+
+			result, err := uc.DiagramBatchApply(context.Background(), tt.params)
+			require.ErrorContains(t, err, tt.wantErr)
+			assert.Equal(t, DiagramBatchApplyResult{}, result)
+			assert.Equal(t, tt.wantCommit, tx.commitCalls)
+			assert.Equal(t, tt.wantRollback, tx.rollbackCalls)
+		})
+	}
+}
+
 func TestUseCase_BeginError(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -769,6 +1093,16 @@ func TestUseCase_BeginError(t *testing.T) {
 			name: "DiagramShapeDeleteWithImage",
 			run: func(uc *UseCase) error {
 				_, err := uc.DiagramShapeDeleteWithImage(ctx, "diagram-1", "shape-1")
+				return err
+			},
+		},
+		{
+			name: "DiagramBatchApply",
+			run: func(uc *UseCase) error {
+				_, err := uc.DiagramBatchApply(ctx, DiagramBatchApplyParams{
+					DiagramID:    "diagram-1",
+					UpsertShapes: []domain.DiagramShape{{ID: "shape-1", Type: domain.DiagramShapeTypeBox}},
+				})
 				return err
 			},
 		},

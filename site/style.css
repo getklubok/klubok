@@ -665,6 +665,110 @@ code {
     font-weight: 500;
 }
 
+/* MCP server */
+
+.tag-teal {
+    background: var(--teal-soft);
+    color: var(--teal);
+}
+
+.mcp-showcase {
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 24px;
+    background: var(--surface);
+    box-shadow: var(--shadow-soft);
+}
+
+.mcp-prompt {
+    padding: clamp(20px, 3.5vw, 34px);
+    border-bottom: 1px solid var(--border);
+    background:
+        radial-gradient(120% 160% at 0% 0%, var(--accent-soft), transparent 60%),
+        var(--surface);
+}
+
+.mcp-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+}
+
+.mcp-caption {
+    color: var(--muted);
+    font-size: 0.86rem;
+}
+
+.mcp-prompt-text {
+    max-width: 980px;
+    margin: 16px 0 0;
+    color: var(--text);
+    font-size: clamp(1.02rem, 1.5vw, 1.22rem);
+    font-weight: 500;
+    line-height: 1.65;
+}
+
+.mcp-preview {
+    margin: 0;
+    padding: clamp(20px, 3.5vw, 34px);
+    background:
+        radial-gradient(120% 140% at 100% 0%, var(--teal-soft), transparent 55%),
+        var(--surface-2);
+}
+
+.mcp-preview-media {
+    margin-top: 18px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--surface);
+}
+
+.mcp-preview-media img {
+    width: 100%;
+    height: auto;
+}
+
+.mcp-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px 28px;
+    margin-top: 22px;
+}
+
+.mcp-features {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.mcp-features li {
+    padding: 6px 12px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 0.82rem;
+}
+
+.mcp-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 18px;
+}
+
+.mcp-note {
+    color: var(--muted);
+    font-size: 0.82rem;
+}
+
 /* Quick start */
 
 .quickstart-grid {

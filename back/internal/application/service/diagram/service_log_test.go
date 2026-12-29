@@ -406,7 +406,7 @@ func TestService_broadcastShape_LogsBroadcastError(t *testing.T) {
 
 	runBroadcastLogCases(t, "Broadcast shape upsert",
 		func(ctx context.Context, svc *Service) error {
-			svc.broadcastShape(ctx, userID, diagramID, domain.WebSocketMessageTypeShapeUpserted, shape)
+			svc.broadcastShape(ctx, userID, diagramID, shape)
 
 			return nil
 		},

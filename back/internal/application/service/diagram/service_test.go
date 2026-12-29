@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 
 	"klubok/internal/application/service/diagram/mocks"
@@ -565,6 +566,325 @@ func TestService_Clone(t *testing.T) {
 				assert.NoError(t, err)
 			}
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestService_ApplyChanges(t *testing.T) {
+	newShape := domain.DiagramShape{Type: domain.DiagramShapeTypeBox, Text: "new"}
+	resolvedNewShape := newShape
+	resolvedNewShape.ID = "new-shape-1"
+
+	existingShape := domain.DiagramShape{ID: "shape-existing", Type: domain.DiagramShapeTypeBox, Text: "old"}
+
+	resolvedConn := domain.DiagramConnection{
+		FromShapeID: "new-shape-1",
+		ToShapeID:   "shape-other",
+	}
+	explicitDeletedConn := domain.DiagramConnection{
+		FromShapeID: "shape-existing",
+		ToShapeID:   "shape-other",
+	}
+	incidentDeletedConn := domain.DiagramConnection{
+		FromShapeID: "shape-old",
+		ToShapeID:   "shape-other",
+	}
+
+	tests := []struct {
+		name       string
+		changes    BatchChanges
+		handler    func(t *testing.T) *Service
+		want       BatchResult
+		wantErr    error
+		wantErrMsg string
+	}{
+		{
+			name: "Success - assigns ids, maps keys and broadcasts wire events after commit",
+			changes: BatchChanges{
+				UpsertShapes: []BatchShapeChange{
+					{Key: "new-key", Shape: newShape},
+					{Shape: existingShape},
+				},
+				DeleteShapeIDs: []domain.ShapeID{"shape-old"},
+				UpsertConnections: []BatchConnectionChange{
+					{From: "new-key", To: "shape-other"},
+				},
+				DeleteConnections: []domain.DiagramConnection{explicitDeletedConn},
+			},
+			handler: func(t *testing.T) *Service {
+				t.Helper()
+
+				q := mocks.NewQuerierMock(t)
+				q.EXPECT().
+					DiagramShapeCountInDiagram(mock.Anything, "diagram-1", []string{"shape-other"}).
+					Return(int32(1), nil)
+
+				dbUC := mocks.NewDBUseCaseMock(t)
+				dbUC.EXPECT().
+					DiagramBatchApply(mock.Anything, db.DiagramBatchApplyParams{
+						DiagramID:         "diagram-1",
+						UpsertShapes:      []domain.DiagramShape{resolvedNewShape, existingShape},
+						DeleteShapeIDs:    []string{"shape-old"},
+						UpsertConnections: []domain.DiagramConnection{resolvedConn},
+						DeleteConnections: []domain.DiagramConnection{explicitDeletedConn},
+					}).
+					Return(db.DiagramBatchApplyResult{
+						DeletedConnections: []domain.DiagramConnection{explicitDeletedConn, incidentDeletedConn},
+						ImageBlobs:         []db.ImageBlob{{Hash: "hash-1", Mime: "image/png"}},
+					}, nil)
+
+				cleaner := mocks.NewBlobCleanerMock(t)
+				cleaner.EXPECT().
+					EnqueueCleanup(mock.Anything, []image.Blob{{Hash: "hash-1", Mime: "image/png"}}).
+					Return()
+
+				ws := mocks.NewWebSocketManagerMock(t)
+				expectBroadcast(t, ws, "diagram-1", domain.WebSocketMessageTypeShapeUpserted, wireOf(t, resolvedNewShape), "user-1")
+				expectBroadcast(t, ws, "diagram-1", domain.WebSocketMessageTypeShapeUpserted, wireOf(t, existingShape), "user-1")
+				expectBroadcast(t, ws, "diagram-1", domain.WebSocketMessageTypeShapeDeleted, domain.ShapeID("shape-old"), "user-1")
+				expectBroadcast(t, ws, "diagram-1", domain.WebSocketMessageTypeConnectionDeleted, explicitDeletedConn, "user-1")
+				expectBroadcast(t, ws, "diagram-1", domain.WebSocketMessageTypeConnectionDeleted, incidentDeletedConn, "user-1")
+				expectBroadcast(t, ws, "diagram-1", domain.WebSocketMessageTypeConnectionUpserted, resolvedConn, "user-1")
+
+				return &Service{
+					querier:     q,
+					dbUseCase:   dbUC,
+					wsManager:   ws,
+					blobCleaner: cleaner,
+					cfg:         Config{MaxImageShapes: 0},
+					log:         zapctx.NewLogger(zap.NewNop()),
+					idFunc:      constID("new-shape-1"),
+					nowFunc:     func() time.Time { return testNow },
+				}
+			},
+			want: BatchResult{ShapeIDs: map[string]domain.ShapeID{"new-key": "new-shape-1"}},
+		},
+		{
+			name: "DB error - no broadcasts and no cleanup",
+			changes: BatchChanges{
+				UpsertShapes: []BatchShapeChange{{Key: "new-key", Shape: newShape}},
+			},
+			handler: func(t *testing.T) *Service {
+				t.Helper()
+
+				dbUC := mocks.NewDBUseCaseMock(t)
+				dbUC.EXPECT().
+					DiagramBatchApply(mock.Anything, db.DiagramBatchApplyParams{
+						DiagramID:         "diagram-1",
+						UpsertShapes:      []domain.DiagramShape{resolvedNewShape},
+						DeleteShapeIDs:    []string{},
+						UpsertConnections: []domain.DiagramConnection{},
+						DeleteConnections: nil,
+					}).
+					Return(db.DiagramBatchApplyResult{}, errors.New("db failed"))
+
+				return &Service{
+					dbUseCase:   dbUC,
+					wsManager:   mocks.NewWebSocketManagerMock(t),
+					blobCleaner: mocks.NewBlobCleanerMock(t),
+					cfg:         Config{MaxImageShapes: 0},
+					log:         zapctx.NewLogger(zap.NewNop()),
+					idFunc:      constID("new-shape-1"),
+					nowFunc:     func() time.Time { return testNow },
+				}
+			},
+			wantErrMsg: "apply diagram changes",
+		},
+		{
+			name: "Duplicate key rejected before write",
+			changes: BatchChanges{
+				UpsertShapes: []BatchShapeChange{
+					{Key: "dup", Shape: newShape},
+					{Key: "dup", Shape: newShape},
+				},
+			},
+			handler: func(t *testing.T) *Service {
+				t.Helper()
+
+				return &Service{
+					dbUseCase:   mocks.NewDBUseCaseMock(t),
+					wsManager:   mocks.NewWebSocketManagerMock(t),
+					blobCleaner: mocks.NewBlobCleanerMock(t),
+					log:         zapctx.NewLogger(zap.NewNop()),
+					idFunc:      seqIDFunc("shape"),
+				}
+			},
+			wantErr: domain.ErrInvalidShape,
+		},
+		{
+			name: "Connection to missing shape rejected before write",
+			changes: BatchChanges{
+				UpsertConnections: []BatchConnectionChange{
+					{From: "shape-existing", To: "missing-shape"},
+				},
+			},
+			handler: func(t *testing.T) *Service {
+				t.Helper()
+
+				q := mocks.NewQuerierMock(t)
+				q.EXPECT().
+					DiagramShapeCountInDiagram(mock.Anything, "diagram-1", []string{"shape-existing", "missing-shape"}).
+					Return(int32(1), nil)
+
+				return &Service{
+					querier:     q,
+					dbUseCase:   mocks.NewDBUseCaseMock(t),
+					wsManager:   mocks.NewWebSocketManagerMock(t),
+					blobCleaner: mocks.NewBlobCleanerMock(t),
+					log:         zapctx.NewLogger(zap.NewNop()),
+				}
+			},
+			wantErr: ErrShapeNotInDiagram,
+		},
+		{
+			name: "Connection to shape deleted in the same batch is rejected",
+			changes: BatchChanges{
+				DeleteShapeIDs: []domain.ShapeID{"shape-1"},
+				UpsertConnections: []BatchConnectionChange{
+					{From: "shape-1", To: "shape-2"},
+				},
+			},
+			handler: func(t *testing.T) *Service {
+				t.Helper()
+
+				return &Service{
+					querier:     mocks.NewQuerierMock(t),
+					dbUseCase:   mocks.NewDBUseCaseMock(t),
+					wsManager:   mocks.NewWebSocketManagerMock(t),
+					blobCleaner: mocks.NewBlobCleanerMock(t),
+					log:         zapctx.NewLogger(zap.NewNop()),
+				}
+			},
+			wantErr: ErrShapeNotInDiagram,
+		},
+		{
+			name:    "Empty changes return without calls",
+			changes: BatchChanges{},
+			handler: func(t *testing.T) *Service {
+				t.Helper()
+
+				return &Service{
+					querier:     mocks.NewQuerierMock(t),
+					dbUseCase:   mocks.NewDBUseCaseMock(t),
+					wsManager:   mocks.NewWebSocketManagerMock(t),
+					blobCleaner: mocks.NewBlobCleanerMock(t),
+					log:         zapctx.NewLogger(zap.NewNop()),
+				}
+			},
+			want: BatchResult{ShapeIDs: map[string]domain.ShapeID{}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.handler(t).ApplyChanges(
+				context.Background(),
+				domain.UserID("user-1"),
+				domain.DiagramID("diagram-1"),
+				tt.changes,
+			)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+			if tt.wantErrMsg != "" {
+				require.ErrorContains(t, err, tt.wantErrMsg)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestService_ShapeDeleteWithConnections(t *testing.T) {
+	shapeID := domain.ShapeID("shape-1")
+	conn1 := domain.DiagramConnection{FromShapeID: "shape-1", ToShapeID: "shape-2"}
+	conn2 := domain.DiagramConnection{FromShapeID: "shape-3", ToShapeID: "shape-1"}
+
+	tests := []struct {
+		name       string
+		handler    func(t *testing.T) *Service
+		wantErrMsg string
+	}{
+		{
+			name: "Success - broadcasts shape and incident connection deletions after commit",
+			handler: func(t *testing.T) *Service {
+				t.Helper()
+
+				dbUC := mocks.NewDBUseCaseMock(t)
+				dbUC.EXPECT().
+					DiagramBatchApply(mock.Anything, db.DiagramBatchApplyParams{
+						DiagramID:      "diagram-1",
+						DeleteShapeIDs: []string{"shape-1"},
+					}).
+					Return(db.DiagramBatchApplyResult{
+						DeletedConnections: []domain.DiagramConnection{conn1, conn2},
+						ImageBlobs:         []db.ImageBlob{{Hash: "hash-1", Mime: "image/png"}},
+					}, nil)
+
+				cleaner := mocks.NewBlobCleanerMock(t)
+				cleaner.EXPECT().
+					EnqueueCleanup(mock.Anything, []image.Blob{{Hash: "hash-1", Mime: "image/png"}}).
+					Return()
+
+				ws := mocks.NewWebSocketManagerMock(t)
+				expectBroadcast(t, ws, "diagram-1", domain.WebSocketMessageTypeShapeDeleted, shapeID, "user-1")
+				expectBroadcast(t, ws, "diagram-1", domain.WebSocketMessageTypeConnectionDeleted, conn1, "user-1")
+				expectBroadcast(t, ws, "diagram-1", domain.WebSocketMessageTypeConnectionDeleted, conn2, "user-1")
+
+				return &Service{
+					dbUseCase:   dbUC,
+					wsManager:   ws,
+					blobCleaner: cleaner,
+					log:         zapctx.NewLogger(zap.NewNop()),
+					nowFunc:     func() time.Time { return testNow },
+				}
+			},
+		},
+		{
+			name: "DB error - no broadcasts and no cleanup",
+			handler: func(t *testing.T) *Service {
+				t.Helper()
+
+				dbUC := mocks.NewDBUseCaseMock(t)
+				dbUC.EXPECT().
+					DiagramBatchApply(mock.Anything, db.DiagramBatchApplyParams{
+						DiagramID:      "diagram-1",
+						DeleteShapeIDs: []string{"shape-1"},
+					}).
+					Return(db.DiagramBatchApplyResult{}, errors.New("db failed"))
+
+				return &Service{
+					dbUseCase:   dbUC,
+					wsManager:   mocks.NewWebSocketManagerMock(t),
+					blobCleaner: mocks.NewBlobCleanerMock(t),
+					log:         zapctx.NewLogger(zap.NewNop()),
+					nowFunc:     func() time.Time { return testNow },
+				}
+			},
+			wantErrMsg: "delete diagram shape",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.handler(t).ShapeDeleteWithConnections(
+				context.Background(),
+				domain.UserID("user-1"),
+				domain.DiagramID("diagram-1"),
+				shapeID,
+			)
+			if tt.wantErrMsg != "" {
+				require.ErrorContains(t, err, tt.wantErrMsg)
+
+				return
+			}
+
+			require.NoError(t, err)
 		})
 	}
 }

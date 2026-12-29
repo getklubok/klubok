@@ -57,16 +57,16 @@ func (h *Comment) CommentCreate(
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-		domain.DiagramCollaboratorPermissionView,
-		domain.DiagramCollaboratorPermissionEdit,
-	})
+	err = h.permissionService.RequireView(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.CommentCreateNotFound{}, nil
+		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram access")
+			return &oas.CommentCreateForbidden{}, nil
 		}
 
 		log.Error("Check diagram collaborator permission",
@@ -74,13 +74,9 @@ func (h *Comment) CommentCreate(
 		)
 		return &oas.CommentCreateInternalServerError{}, nil
 	}
-	if !ok {
-		log.Warn("User is not diagram access")
-		return &oas.CommentCreateForbidden{}, nil
-	}
 
-	text := h.sanitizer.Sanitize(req.Text)
-	if text == "" {
+	text, valid := domain.SanitizeNonEmpty(h.sanitizer, req.Text)
+	if !valid {
 		log.Warn("Comment text is empty")
 		return &oas.CommentCreateBadRequest{}, nil
 	}
@@ -129,26 +125,22 @@ func (h *Comment) CommentList(ctx context.Context, params oas.CommentListParams)
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-		domain.DiagramCollaboratorPermissionView,
-		domain.DiagramCollaboratorPermissionEdit,
-	})
+	err = h.permissionService.RequireView(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.CommentListNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram access")
+			return &oas.CommentListForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
 		return &oas.CommentListInternalServerError{}, nil
-	}
-	if !ok {
-		log.Warn("User is not diagram access")
-		return &oas.CommentListForbidden{}, nil
 	}
 
 	cs, err := h.diagramService.CommentList(ctx, claims.UserID, diagramID, domain.ShapeID(string(params.DiagramShapeId)))
@@ -187,26 +179,22 @@ func (h *Comment) CommentMarkRead(
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-		domain.DiagramCollaboratorPermissionView,
-		domain.DiagramCollaboratorPermissionEdit,
-	})
+	err = h.permissionService.RequireView(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.CommentMarkReadNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram access")
+			return &oas.CommentMarkReadForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
 		return &oas.CommentMarkReadInternalServerError{}, nil
-	}
-	if !ok {
-		log.Warn("User is not diagram access")
-		return &oas.CommentMarkReadForbidden{}, nil
 	}
 
 	err = h.diagramService.CommentMarkRead(

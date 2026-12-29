@@ -26,6 +26,63 @@ func (_m *DBUseCaseMock) EXPECT() *DBUseCaseMock_Expecter {
 	return &DBUseCaseMock_Expecter{mock: &_m.Mock}
 }
 
+// DiagramBatchApply provides a mock function with given fields: ctx, params
+func (_m *DBUseCaseMock) DiagramBatchApply(ctx context.Context, params db.DiagramBatchApplyParams) (db.DiagramBatchApplyResult, error) {
+	ret := _m.Called(ctx, params)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DiagramBatchApply")
+	}
+
+	var r0 db.DiagramBatchApplyResult
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, db.DiagramBatchApplyParams) (db.DiagramBatchApplyResult, error)); ok {
+		return rf(ctx, params)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, db.DiagramBatchApplyParams) db.DiagramBatchApplyResult); ok {
+		r0 = rf(ctx, params)
+	} else {
+		r0 = ret.Get(0).(db.DiagramBatchApplyResult)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, db.DiagramBatchApplyParams) error); ok {
+		r1 = rf(ctx, params)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
+// DBUseCaseMock_DiagramBatchApply_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DiagramBatchApply'
+type DBUseCaseMock_DiagramBatchApply_Call struct {
+	*mock.Call
+}
+
+// DiagramBatchApply is a helper method to define mock.On call
+//   - ctx context.Context
+//   - params db.DiagramBatchApplyParams
+func (_e *DBUseCaseMock_Expecter) DiagramBatchApply(ctx interface{}, params interface{}) *DBUseCaseMock_DiagramBatchApply_Call {
+	return &DBUseCaseMock_DiagramBatchApply_Call{Call: _e.mock.On("DiagramBatchApply", ctx, params)}
+}
+
+func (_c *DBUseCaseMock_DiagramBatchApply_Call) Run(run func(ctx context.Context, params db.DiagramBatchApplyParams)) *DBUseCaseMock_DiagramBatchApply_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(db.DiagramBatchApplyParams))
+	})
+	return _c
+}
+
+func (_c *DBUseCaseMock_DiagramBatchApply_Call) Return(_a0 db.DiagramBatchApplyResult, _a1 error) *DBUseCaseMock_DiagramBatchApply_Call {
+	_c.Call.Return(_a0, _a1)
+	return _c
+}
+
+func (_c *DBUseCaseMock_DiagramBatchApply_Call) RunAndReturn(run func(context.Context, db.DiagramBatchApplyParams) (db.DiagramBatchApplyResult, error)) *DBUseCaseMock_DiagramBatchApply_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // DiagramClone provides a mock function with given fields: ctx, params
 func (_m *DBUseCaseMock) DiagramClone(ctx context.Context, params db.DiagramCloneParams) (sqlc.DiagramGetByUserRow, error) {
 	ret := _m.Called(ctx, params)

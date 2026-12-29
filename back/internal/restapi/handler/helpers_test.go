@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/mock"
@@ -20,8 +21,8 @@ func claimsContext() context.Context {
 	return userCtx("user-1")
 }
 
-// allowPerms возвращает стаб PermissionService с ожиданием HasDiagramPermission
-// для диаграммы diagID и пользователя userID с результатом allowed, err.
+// allowPerms возвращает стаб PermissionService с ожиданием RequireOwner/RequireView/
+// RequireEdit для диаграммы diagID и пользователя userID с результатом allowed, err.
 func allowPerms(
 	t *testing.T,
 	diagID domain.DiagramID,
@@ -33,9 +34,29 @@ func allowPerms(
 	t.Helper()
 
 	svc := mocks.NewPermissionServiceMock(t)
-	svc.EXPECT().
-		HasDiagramPermission(mock.Anything, diagID, userID, perms).
-		Return(allowed, err)
+
+	var retErr error
+	switch {
+	case err != nil:
+		retErr = err
+	case !allowed:
+		retErr = domain.ErrDiagramForbidden
+	}
+
+	switch {
+	case slices.Contains(perms, domain.DiagramCollaboratorPermissionView):
+		svc.EXPECT().
+			RequireView(mock.Anything, diagID, userID).
+			Return(retErr)
+	case slices.Contains(perms, domain.DiagramCollaboratorPermissionEdit):
+		svc.EXPECT().
+			RequireEdit(mock.Anything, diagID, userID).
+			Return(retErr)
+	default:
+		svc.EXPECT().
+			RequireOwner(mock.Anything, diagID, userID).
+			Return(retErr)
+	}
 
 	return svc
 }

@@ -11,7 +11,9 @@ const (
 )
 
 var (
-	ErrDiagramNotFound = errors.New("diagram not found")
+	ErrDiagramNotFound  = errors.New("diagram not found")
+	ErrDiagramForbidden = errors.New("diagram forbidden")
+	ErrInvalidShape     = errors.New("invalid shape")
 )
 
 type DiagramInfo struct {
@@ -52,6 +54,31 @@ type DiagramShape struct {
 	Order     string                `json:"o"`             //nolint:tagliatelle // Optimization
 	Img       string                `json:"img,omitempty"` //nolint:tagliatelle // Optimization
 	Pv        string                `json:"pv,omitempty"`
+}
+
+// Validate проверяет тип шейпа и связку с изображением: ссылка на изображение
+// обязана быть только у Image-шейпа и обязана быть корректным ULID.
+func (s DiagramShape) Validate() error {
+	switch s.Type {
+	case DiagramShapeTypeSquare,
+		DiagramShapeTypeEllipse,
+		DiagramShapeTypeDiamond,
+		DiagramShapeTypeBox,
+		DiagramShapeTypeText:
+		if s.Img != "" {
+			return fmt.Errorf("%w: img is allowed only for image shape", ErrInvalidShape)
+		}
+
+		return nil
+	case DiagramShapeTypeImage:
+		if !IsID(s.Img) {
+			return fmt.Errorf("%w: image shape has invalid img %q", ErrInvalidShape, s.Img)
+		}
+
+		return nil
+	default:
+		return fmt.Errorf("%w: unknown shape type: %s", ErrInvalidShape, s.Type)
+	}
 }
 
 type DiagramShapeTextAlign string

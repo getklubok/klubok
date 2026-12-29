@@ -55,9 +55,7 @@ func NewSecurity(
 var _ SessionInvalidator = (*Security)(nil)
 
 func (s *Security) HandleSessionCookie(ctx context.Context, _ oas.OperationName, t oas.SessionCookie) (context.Context, error) {
-	apiKey := t.GetAPIKey()
-
-	session, err := s.getSession(ctx, domain.CookieID(apiKey))
+	claims, err := s.AuthenticateCookie(ctx, t.GetAPIKey())
 	if err != nil {
 		if errors.Is(err, domain.ErrSessionNotFound) {
 			zapctx.Grasp(ctx, s.log).Warn("Session not found")
@@ -68,12 +66,26 @@ func (s *Security) HandleSessionCookie(ctx context.Context, _ oas.OperationName,
 		return ctx, errAuthInternal
 	}
 
-	claims := domain.Claims{
-		SessionID: session.ID,
-		UserID:    session.UserID,
+	return claims.Context(ctx), nil
+}
+
+// AuthenticateCookie находит сессию по значению cookie (с тем же LRU-кэшем)
+// и возвращает Claims. Для отсутствующей, неизвестной или истёкшей cookie
+// возвращается ошибка, обёрнутая domain.ErrSessionNotFound.
+func (s *Security) AuthenticateCookie(ctx context.Context, rawCookie string) (domain.Claims, error) {
+	if rawCookie == "" {
+		return domain.Claims{}, domain.ErrSessionNotFound
 	}
 
-	return claims.Context(ctx), nil
+	session, err := s.getSession(ctx, domain.CookieID(rawCookie))
+	if err != nil {
+		return domain.Claims{}, err
+	}
+
+	return domain.Claims{
+		SessionID: session.ID,
+		UserID:    session.UserID,
+	}, nil
 }
 
 // SetInvalidationPublisher включает публикацию инвалидаций в другие реплики.

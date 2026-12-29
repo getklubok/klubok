@@ -23,6 +23,8 @@
 | `FEATURE_ALLOWED_EMAIL_DOMAINS_ENABLED` | Ограничение регистрации по суффиксам доменов почты (список в `FEATURE_ALLOWED_EMAIL_DOMAINS_LIST`, суффиксы через запятую) | `false`      |
 | `FEATURE_ALLOWED_EMAIL_DOMAINS_LIST`    | Разрешённые суффиксы доменов для регистрации, например `example.com,corp.example.com`                                      | (пусто)      |
 | `FEATURE_WS_FANOUT_ENABLED`             | WebSocket-событий через Redis pub/sub. Нужен только при запуске нескольких реплик, см. [6-replicas.md](6-replicas.md)      | `false`      |
+| `FEATURE_MCP_ENABLED`                   | Включить MCP-сервер на `/api/mcp`                                                                                          | `false`      |
+| `FEATURE_MCP_MAX_BODY_BYTES`            | Максимальный размер тела запроса к MCP-серверу в байтах                                                                    | `1048576`    |
 
 ## Проверки при старте
 
@@ -36,3 +38,4 @@
 - При включённом ограничении доменов обязателен непустой `FEATURE_ALLOWED_EMAIL_DOMAINS_LIST`.
 - При включённом `FEATURE_DEV_LOGIN_ENABLED` обязателен непустой `FEATURE_DEV_LOGIN_EMAILS`; сам эндпоинт входа без кода работает только при `environment=local`, а логиниться можно только под email из списка.
 - При включённом WS_FANOUT обязателен доступный Redis (`REDIS_ADDR`); недоступность Redis на старте не роняет приложение — realtime-события деградируют с warn в логе.
+- `FEATURE_MCP_MAX_BODY_BYTES` должен быть положительным.

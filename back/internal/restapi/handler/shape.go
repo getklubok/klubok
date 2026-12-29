@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"errors"
 	"fmt"
 
 	"klubok/internal/domain"
@@ -10,9 +9,6 @@ import (
 
 // imageShapeText — текст-заглушка Image-шейпа: контракт требует непустой txt.
 const imageShapeText = "i"
-
-// ErrInvalidShape — шейп не прошёл доменную валидацию.
-var ErrInvalidShape = errors.New("invalid shape")
 
 func diagramShapesToDomain(src []oas.DiagramShape) ([]domain.DiagramShape, error) {
 	if src == nil {
@@ -26,7 +22,7 @@ func diagramShapesToDomain(src []oas.DiagramShape) ([]domain.DiagramShape, error
 			return nil, fmt.Errorf("shape %d: %w", i, err)
 		}
 
-		if err := validateShape(s); err != nil {
+		if err := s.Validate(); err != nil {
 			return nil, fmt.Errorf("shape %d: %w", i, err)
 		}
 
@@ -213,22 +209,4 @@ func diagramShapeTypeFromDomain(src domain.DiagramShapeType) (oas.DiagramShapeTy
 	}
 
 	return oas.DiagramShapeTypeEnum(""), fmt.Errorf("unknown shape type: %s", src)
-}
-
-// validateShape проверяет связку типа шейпа и ссылки на изображение: она обязана
-// быть только у Image-шейпа и обязана быть корректным ULID.
-func validateShape(shape domain.DiagramShape) error {
-	if shape.Type == domain.DiagramShapeTypeImage {
-		if !domain.IsID(shape.Img) {
-			return fmt.Errorf("%w: image shape has invalid img %q", ErrInvalidShape, shape.Img)
-		}
-
-		return nil
-	}
-
-	if shape.Img != "" {
-		return fmt.Errorf("%w: img is allowed only for image shape", ErrInvalidShape)
-	}
-
-	return nil
 }

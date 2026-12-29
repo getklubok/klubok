@@ -19,6 +19,71 @@ type dbPool interface {
 
 var _ dbPool = (*pgxpool.Pool)(nil)
 
+type DiagramCloneParams struct {
+	NewDiagramID  string
+	NewTitle      string
+	OwnerUserID   string
+	Shapes        []DiagramShapeClone
+	Connections   []DiagramConnectionClone
+	Comments      []DiagramCommentClone
+	Collaborators []DiagramCollaboratorClone
+	Images        []ImageClone
+}
+
+// ImageClone описывает строку images, которую нужно скопировать при клонировании.
+type ImageClone struct {
+	ID           string
+	BlobHash     string
+	Preview      []byte
+	OriginalName string
+	Mime         string
+}
+
+// ImageBlob ссылается на файл, который освободился после удаления строки images.
+type ImageBlob struct {
+	Hash string
+	Mime string
+}
+
+type DiagramShapeClone struct {
+	ID   string
+	Data domain.DiagramShape
+}
+
+type DiagramConnectionClone struct {
+	FromShapeID string
+	ToShapeID   string
+}
+
+type DiagramCommentClone struct {
+	ID             string
+	DiagramShapeID string
+	UserID         string
+	Text           string
+}
+
+type DiagramCollaboratorClone struct {
+	ID         string
+	UserID     string
+	Permission domain.DiagramCollaboratorPermission
+}
+
+// DiagramBatchApplyParams описывает пакетные изменения шейпов и связей диаграммы.
+type DiagramBatchApplyParams struct {
+	DiagramID         string
+	UpsertShapes      []domain.DiagramShape
+	DeleteShapeIDs    []string
+	UpsertConnections []domain.DiagramConnection
+	DeleteConnections []domain.DiagramConnection
+}
+
+// DiagramBatchApplyResult содержит удалённые связи и image-блобы удалённых
+// Image-шейпов для последующей очистки.
+type DiagramBatchApplyResult struct {
+	DeletedConnections []domain.DiagramConnection
+	ImageBlobs         []ImageBlob
+}
+
 type UseCase struct {
 	db      dbPool
 	queries *sqlc.Queries
@@ -163,55 +228,6 @@ func (uc *UseCase) DiagramCreate(
 		CreatedAt:  d.CreatedAt,
 		UpdatedAt:  d.UpdatedAt,
 	}, nil
-}
-
-type DiagramCloneParams struct {
-	NewDiagramID  string
-	NewTitle      string
-	OwnerUserID   string
-	Shapes        []DiagramShapeClone
-	Connections   []DiagramConnectionClone
-	Comments      []DiagramCommentClone
-	Collaborators []DiagramCollaboratorClone
-	Images        []ImageClone
-}
-
-// ImageClone описывает строку images, которую нужно скопировать при клонировании.
-type ImageClone struct {
-	ID           string
-	BlobHash     string
-	Preview      []byte
-	OriginalName string
-	Mime         string
-}
-
-// ImageBlob ссылается на файл, который освободился после удаления строки images.
-type ImageBlob struct {
-	Hash string
-	Mime string
-}
-
-type DiagramShapeClone struct {
-	ID   string
-	Data domain.DiagramShape
-}
-
-type DiagramConnectionClone struct {
-	FromShapeID string
-	ToShapeID   string
-}
-
-type DiagramCommentClone struct {
-	ID             string
-	DiagramShapeID string
-	UserID         string
-	Text           string
-}
-
-type DiagramCollaboratorClone struct {
-	ID         string
-	UserID     string
-	Permission domain.DiagramCollaboratorPermission
 }
 
 //nolint:gocognit,gocyclo,cyclop // Bulk insert operation
@@ -393,6 +409,148 @@ func (uc *UseCase) DiagramConnectionBatchUpsert(ctx context.Context, diagramID s
 	}
 
 	return nil
+}
+
+// DiagramBatchApply применяет пакетные изменения шейпов и связей диаграммы в одной
+// транзакции. При удалении шейпа удаляются и все инцидентные ему связи.
+//
+//nolint:gocognit,gocyclo,cyclop // линейный сценарий пакетного применения в одной транзакции
+func (uc *UseCase) DiagramBatchApply(ctx context.Context, params DiagramBatchApplyParams) (DiagramBatchApplyResult, error) {
+	if len(params.UpsertShapes) == 0 &&
+		len(params.DeleteShapeIDs) == 0 &&
+		len(params.UpsertConnections) == 0 &&
+		len(params.DeleteConnections) == 0 {
+		return DiagramBatchApplyResult{}, nil
+	}
+
+	tx, err := uc.db.Begin(ctx)
+	if err != nil {
+		return DiagramBatchApplyResult{}, fmt.Errorf("begin transaction: %w", err)
+	}
+
+	qtx := uc.queries.WithTx(tx)
+	result := DiagramBatchApplyResult{}
+
+	for _, conn := range params.DeleteConnections {
+		if err := qtx.DiagramConnectionDelete(ctx, sqlc.DiagramConnectionDeleteParams{
+			DiagramID:   params.DiagramID,
+			FromShapeID: conn.FromShapeID.String(),
+			ToShapeID:   conn.ToShapeID.String(),
+		}); err != nil {
+			_ = tx.Rollback(ctx)
+
+			return DiagramBatchApplyResult{}, fmt.Errorf("delete diagram connection %s->%s: %w",
+				conn.FromShapeID, conn.ToShapeID, err)
+		}
+
+		result.DeletedConnections = append(result.DeletedConnections, conn)
+	}
+
+	for _, shape := range params.UpsertShapes {
+		if err := qtx.DiagramShapeUpsert(ctx, sqlc.DiagramShapeUpsertParams{
+			ID:        shape.ID.String(),
+			DiagramID: params.DiagramID,
+			Data:      shape,
+		}); err != nil {
+			_ = tx.Rollback(ctx)
+
+			return DiagramBatchApplyResult{}, fmt.Errorf("upsert diagram shape %s: %w", shape.ID, err)
+		}
+	}
+
+	if len(params.DeleteShapeIDs) > 0 { //nolint:nestif // удаление шейпов вместе с инцидентными связями и изображениями
+		connections, err := qtx.DiagramConnectionList(ctx, params.DiagramID)
+		if err != nil {
+			_ = tx.Rollback(ctx)
+
+			return DiagramBatchApplyResult{}, fmt.Errorf("list diagram connections: %w", err)
+		}
+
+		deleteIDs := make(map[string]struct{}, len(params.DeleteShapeIDs))
+		for _, shapeID := range params.DeleteShapeIDs {
+			deleteIDs[shapeID] = struct{}{}
+		}
+
+		for _, row := range connections {
+			_, fromDeleted := deleteIDs[row.FromShapeID]
+			_, toDeleted := deleteIDs[row.ToShapeID]
+			if !fromDeleted && !toDeleted {
+				continue
+			}
+
+			if err := qtx.DiagramConnectionDelete(ctx, sqlc.DiagramConnectionDeleteParams{
+				DiagramID:   params.DiagramID,
+				FromShapeID: row.FromShapeID,
+				ToShapeID:   row.ToShapeID,
+			}); err != nil {
+				_ = tx.Rollback(ctx)
+
+				return DiagramBatchApplyResult{}, fmt.Errorf("delete incident diagram connection %s->%s: %w",
+					row.FromShapeID, row.ToShapeID, err)
+			}
+
+			result.DeletedConnections = append(result.DeletedConnections, domain.DiagramConnection{
+				FromShapeID: domain.ShapeID(row.FromShapeID),
+				ToShapeID:   domain.ShapeID(row.ToShapeID),
+			})
+		}
+
+		for _, shapeID := range params.DeleteShapeIDs {
+			shape, getErr := qtx.DiagramShapeGet(ctx, shapeID, params.DiagramID)
+			if getErr != nil && !errors.Is(getErr, pgx.ErrNoRows) {
+				_ = tx.Rollback(ctx)
+
+				return DiagramBatchApplyResult{}, fmt.Errorf("get diagram shape %s: %w", shapeID, getErr)
+			}
+
+			if err := qtx.DiagramShapeDelete(ctx, shapeID, params.DiagramID); err != nil {
+				_ = tx.Rollback(ctx)
+
+				return DiagramBatchApplyResult{}, fmt.Errorf("delete diagram shape %s: %w", shapeID, err)
+			}
+
+			if getErr != nil {
+				continue
+			}
+
+			imageID := shapeImageID(shape)
+			if imageID == "" {
+				continue
+			}
+
+			row, err := qtx.ImageDeleteForShape(ctx, imageID, params.DiagramID)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				_ = tx.Rollback(ctx)
+
+				return DiagramBatchApplyResult{}, fmt.Errorf("delete shape image %s: %w", imageID, err)
+			}
+
+			if err == nil {
+				result.ImageBlobs = append(result.ImageBlobs, imageBlobFromShape(row))
+			}
+		}
+	}
+
+	for _, conn := range params.UpsertConnections {
+		if err := qtx.DiagramConnectionUpsert(ctx, sqlc.DiagramConnectionUpsertParams{
+			DiagramID:   params.DiagramID,
+			FromShapeID: conn.FromShapeID.String(),
+			ToShapeID:   conn.ToShapeID.String(),
+		}); err != nil {
+			_ = tx.Rollback(ctx)
+
+			return DiagramBatchApplyResult{}, fmt.Errorf("upsert diagram connection %s->%s: %w",
+				conn.FromShapeID, conn.ToShapeID, err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		_ = tx.Rollback(ctx)
+
+		return DiagramBatchApplyResult{}, fmt.Errorf("commit transaction: %w", err)
+	}
+
+	return result, nil
 }
 
 func (uc *UseCase) DiagramShapeGet(ctx context.Context, diagramID string, shapeID string) (sqlc.DiagramShape, error) {

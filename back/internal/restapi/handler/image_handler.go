@@ -71,26 +71,23 @@ func (h *Image) ImageUpload(
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-		domain.DiagramCollaboratorPermissionEdit,
-	})
+	err = h.permissionService.RequireEdit(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.ImageUploadNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram owner or has not access edit to diagram")
+
+			return &oas.ImageUploadForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
 		return &oas.ImageUploadInternalServerError{}, nil
-	}
-	if !ok {
-		log.Warn("User is not diagram owner or has not access edit to diagram")
-
-		return &oas.ImageUploadForbidden{}, nil
 	}
 
 	if req.File.File == nil {
@@ -158,27 +155,23 @@ func (h *Image) ImageGet(ctx context.Context, params oas.ImageGetParams) (oas.Im
 		return &oas.ImageGetBadRequest{}, nil
 	}
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-		domain.DiagramCollaboratorPermissionEdit,
-		domain.DiagramCollaboratorPermissionView,
-	})
+	err = h.permissionService.RequireView(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.ImageGetNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User has not access to diagram")
+
+			return &oas.ImageGetForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
 		return &oas.ImageGetInternalServerError{}, nil
-	}
-	if !ok {
-		log.Warn("User has not access to diagram")
-
-		return &oas.ImageGetForbidden{}, nil
 	}
 
 	file, err := h.imageService.Open(ctx, diagramID, domain.ImageID(params.ImageId), variant)

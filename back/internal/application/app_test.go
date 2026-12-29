@@ -222,6 +222,53 @@ func TestShutdownHTTPServer_NoErrorDoesNotLog(t *testing.T) {
 	assert.Empty(t, logs.FilterMessage("HTTP server shutdown failed").All())
 }
 
+func TestBuildApp_MCPFeatureFlag(t *testing.T) {
+	tests := []struct {
+		name       string
+		enabled    bool
+		wantStatus int
+	}{
+		{
+			name:       "MCP выключен: /api/mcp отвечает 404",
+			enabled:    false,
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name:       "MCP включён: /api/mcp без cookie отвечает 401",
+			enabled:    true,
+			wantStatus: http.StatusUnauthorized,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := newBuildAppTestConfig(t)
+			cfg.Feature.MCP = MCP{
+				Enabled:      tt.enabled,
+				MaxBodyBytes: 1024,
+			}
+
+			stack, err := buildApp(t.Context(), cfg, zap.NewNop(), nil)
+			require.NoError(t, err)
+			defer stack.stop()
+
+			req := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/api/mcp",
+				strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`),
+			)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+
+			rec := httptest.NewRecorder()
+			stack.mux.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.wantStatus, rec.Code)
+		})
+	}
+}
+
 func TestBuildApp_WSFanoutEnabled(t *testing.T) {
 	cfg := newBuildAppTestConfig(t)
 	cfg.Feature.WSFanout.Enabled = true

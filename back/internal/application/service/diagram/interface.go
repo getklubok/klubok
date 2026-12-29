@@ -52,6 +52,7 @@ type DBUseCase interface {
 	DiagramShapeBatchUpsert(ctx context.Context, diagramID string, shapes []domain.DiagramShape) error
 	DiagramShapeDeleteWithImage(ctx context.Context, diagramID string, shapeID string) ([]db.ImageBlob, error)
 	DiagramConnectionBatchUpsert(ctx context.Context, diagramID string, connections []domain.DiagramConnection) error
+	DiagramBatchApply(ctx context.Context, params db.DiagramBatchApplyParams) (db.DiagramBatchApplyResult, error)
 }
 
 var _ DBUseCase = (*db.UseCase)(nil)

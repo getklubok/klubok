@@ -54,25 +54,22 @@ func (h *Connection) ConnectionUpsert( //nolint:dupl // It's ok
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-		domain.DiagramCollaboratorPermissionEdit,
-	})
+	err = h.permissionService.RequireEdit(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.ConnectionUpsertNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram owner or has not access edit to diagram")
+			return &oas.ConnectionUpsertForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
 		return &oas.ConnectionUpsertInternalServerError{}, nil
-	}
-	if !ok {
-		log.Warn("User is not diagram owner or has not access edit to diagram")
-		return &oas.ConnectionUpsertForbidden{}, nil
 	}
 
 	err = h.diagramService.ConnectionUpsert(ctx, claims.UserID, diagramID, diagramConnectionToDomain(req.Connection))
@@ -116,25 +113,22 @@ func (h *Connection) ConnectionBatchUpsert( //nolint:dupl // It's ok
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-		domain.DiagramCollaboratorPermissionEdit,
-	})
+	err = h.permissionService.RequireEdit(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.ConnectionBatchUpsertNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram owner or has not access edit to diagram")
+			return &oas.ConnectionBatchUpsertForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
 		return &oas.ConnectionBatchUpsertInternalServerError{}, nil
-	}
-	if !ok {
-		log.Warn("User is not diagram owner or has not access edit to diagram")
-		return &oas.ConnectionBatchUpsertForbidden{}, nil
 	}
 
 	err = h.diagramService.ConnectionBatchUpsert(ctx, claims.UserID, diagramID, diagramConnectionsToDomain(req.Connections))
@@ -174,25 +168,22 @@ func (h *Connection) ConnectionDelete(ctx context.Context, params oas.Connection
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-		domain.DiagramCollaboratorPermissionEdit,
-	})
+	err = h.permissionService.RequireEdit(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.ConnectionDeleteNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram owner or has not access edit to diagram")
+			return &oas.ConnectionDeleteForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
 		return &oas.ConnectionDeleteInternalServerError{}, nil
-	}
-	if !ok {
-		log.Warn("User is not diagram owner or has not access edit to diagram")
-		return &oas.ConnectionDeleteForbidden{}, nil
 	}
 
 	err = h.diagramService.ConnectionDelete(ctx, claims.UserID, diagramID, domain.DiagramConnection{

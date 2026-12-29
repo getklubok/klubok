@@ -36,6 +36,33 @@ type Config struct {
 	MaxImageShapes int
 }
 
+// BatchShapeChange — шейп в пакетном изменении. Для нового шейпа задаётся Key,
+// к нему маппится назначенный сервисом ULID.
+type BatchShapeChange struct {
+	Key   string
+	Shape domain.DiagramShape
+}
+
+// BatchConnectionChange — связь в пакетном изменении; From и To — key нового
+// шейпа из этого же пакета или id существующего шейпа.
+type BatchConnectionChange struct {
+	From string
+	To   string
+}
+
+// BatchChanges — атомарный набор изменений шейпов и связей диаграммы.
+type BatchChanges struct {
+	UpsertShapes      []BatchShapeChange
+	DeleteShapeIDs    []domain.ShapeID
+	UpsertConnections []BatchConnectionChange
+	DeleteConnections []domain.DiagramConnection
+}
+
+// BatchResult — идентификаторы, назначенные новым шейпам в пакете (key -> id).
+type BatchResult struct {
+	ShapeIDs map[string]domain.ShapeID
+}
+
 type shConCom struct {
 	shapes            []domain.DiagramShape
 	connections       []domain.DiagramConnection
@@ -226,7 +253,7 @@ func (s *Service) ShapeUpsert(ctx context.Context, userID domain.UserID, diagram
 		)
 	}
 
-	s.broadcastShape(ctx, userID, diagramID, domain.WebSocketMessageTypeShapeUpserted, broadcast[0])
+	s.broadcastShape(ctx, userID, diagramID, broadcast[0])
 
 	return nil
 }
@@ -274,7 +301,7 @@ func (s *Service) ShapeBatchUpsert(
 
 	// Broadcast each shape change
 	for _, shape := range shapes {
-		s.broadcastShape(ctx, userID, diagramID, domain.WebSocketMessageTypeShapeUpserted, shape)
+		s.broadcastShape(ctx, userID, diagramID, shape)
 	}
 
 	return nil
@@ -700,13 +727,150 @@ func (s *Service) Import(ctx context.Context, userID domain.UserID, diagramInfo 
 	return diagramToDomain(result), nil
 }
 
+// ApplyChanges атомарно применяет пакетные изменения шейпов и связей.
+// WebSocket-события рассылаются только после успешного коммита.
+//
+//nolint:gocognit,gocyclo,cyclop // линейный сценарий валидации и применения пакетных изменений
+func (s *Service) ApplyChanges(
+	ctx context.Context,
+	userID domain.UserID,
+	diagramID domain.DiagramID,
+	changes BatchChanges,
+) (BatchResult, error) {
+	ctx, span := tracer.Start(ctx, "diagram.ApplyChanges")
+	defer span.End()
+
+	if len(changes.UpsertShapes) == 0 &&
+		len(changes.DeleteShapeIDs) == 0 &&
+		len(changes.UpsertConnections) == 0 &&
+		len(changes.DeleteConnections) == 0 {
+		return BatchResult{ShapeIDs: map[string]domain.ShapeID{}}, nil
+	}
+
+	resolvedShapes, shapeIDsByKey, err := s.resolveBatchShapes(changes.UpsertShapes)
+	if err != nil {
+		return BatchResult{}, err
+	}
+
+	deleteShapeSet := make(map[domain.ShapeID]struct{}, len(changes.DeleteShapeIDs))
+	for _, shapeID := range changes.DeleteShapeIDs {
+		deleteShapeSet[shapeID] = struct{}{}
+	}
+	for _, shape := range resolvedShapes {
+		if _, ok := deleteShapeSet[shape.ID]; ok {
+			return BatchResult{}, fmt.Errorf("%w: shape %s is both upserted and deleted",
+				domain.ErrInvalidShape, shape.ID)
+		}
+	}
+
+	resolvedConnections, err := s.resolveBatchConnections(
+		ctx,
+		diagramID,
+		changes.UpsertConnections,
+		resolvedShapes,
+		shapeIDsByKey,
+		deleteShapeSet,
+	)
+	if err != nil {
+		return BatchResult{}, err
+	}
+
+	incomingIDs := make([]string, 0, len(resolvedShapes)+len(changes.DeleteShapeIDs))
+	incomingImages := 0
+	for _, shape := range resolvedShapes {
+		incomingIDs = append(incomingIDs, shape.ID.String())
+		if shape.Type == domain.DiagramShapeTypeImage {
+			incomingImages++
+		}
+	}
+	for _, shapeID := range changes.DeleteShapeIDs {
+		incomingIDs = append(incomingIDs, shapeID.String())
+	}
+
+	if err := s.checkImagesInDiagram(ctx, diagramID, shapeImageIDs(resolvedShapes)); err != nil {
+		return BatchResult{}, err
+	}
+
+	if err := s.checkImageLimit(ctx, diagramID, uniqueStrings(incomingIDs...), incomingImages); err != nil {
+		return BatchResult{}, err
+	}
+
+	deleteShapeIDs := make([]string, 0, len(changes.DeleteShapeIDs))
+	for _, shapeID := range changes.DeleteShapeIDs {
+		deleteShapeIDs = append(deleteShapeIDs, shapeID.String())
+	}
+
+	dbResult, err := s.dbUseCase.DiagramBatchApply(ctx, db.DiagramBatchApplyParams{
+		DiagramID:         diagramID.String(),
+		UpsertShapes:      resolvedShapes,
+		DeleteShapeIDs:    deleteShapeIDs,
+		UpsertConnections: resolvedConnections,
+		DeleteConnections: changes.DeleteConnections,
+	})
+	if err != nil {
+		return BatchResult{}, fmt.Errorf("apply diagram changes: %w", err)
+	}
+
+	s.enqueueCleanup(ctx, dbResult.ImageBlobs)
+
+	if err := s.enrichPreviews(ctx, diagramID, resolvedShapes); err != nil {
+		s.log.WarnWithContext(ctx, "Enrich shapes previews",
+			zap.String("diagramID", diagramID.String()),
+			zap.Error(err),
+		)
+	}
+
+	for _, shape := range resolvedShapes {
+		s.broadcastShape(ctx, userID, diagramID, shape)
+	}
+	for _, shapeID := range changes.DeleteShapeIDs {
+		s.broadcastShapeDeleted(ctx, userID, diagramID, shapeID)
+	}
+	for _, conn := range dbResult.DeletedConnections {
+		s.broadcastConnection(ctx, userID, diagramID, domain.WebSocketMessageTypeConnectionDeleted, conn)
+	}
+	for _, conn := range resolvedConnections {
+		s.broadcastConnection(ctx, userID, diagramID, domain.WebSocketMessageTypeConnectionUpserted, conn)
+	}
+
+	return BatchResult{ShapeIDs: shapeIDsByKey}, nil
+}
+
+// ShapeDeleteWithConnections удаляет шейп вместе с инцидентными связями.
+// WebSocket-события рассылаются только после успешного коммита.
+func (s *Service) ShapeDeleteWithConnections(
+	ctx context.Context,
+	userID domain.UserID,
+	diagramID domain.DiagramID,
+	shapeID domain.ShapeID,
+) error {
+	ctx, span := tracer.Start(ctx, "diagram.ShapeDeleteWithConnections")
+	defer span.End()
+
+	result, err := s.dbUseCase.DiagramBatchApply(ctx, db.DiagramBatchApplyParams{
+		DiagramID:      diagramID.String(),
+		DeleteShapeIDs: []string{shapeID.String()},
+	})
+	if err != nil {
+		return fmt.Errorf("delete diagram shape: %w", err)
+	}
+
+	s.enqueueCleanup(ctx, result.ImageBlobs)
+
+	s.broadcastShapeDeleted(ctx, userID, diagramID, shapeID)
+	for _, conn := range result.DeletedConnections {
+		s.broadcastConnection(ctx, userID, diagramID, domain.WebSocketMessageTypeConnectionDeleted, conn)
+	}
+
+	return nil
+}
+
 // broadcastShape рассылает элемент подписчикам диаграммы (кроме автора).
 // Данные уходят в wire-формате DiagramShape из openapi.
 func (s *Service) broadcastShape(
 	ctx context.Context,
 	userID domain.UserID,
 	diagramID domain.DiagramID,
-	msgType domain.WebSocketMessageType,
 	shape domain.DiagramShape,
 ) {
 	wire, err := shape.Wire()
@@ -720,13 +884,56 @@ func (s *Service) broadcastShape(
 	}
 
 	msg := websocket.Message{
-		Type:      msgType,
+		Type:      domain.WebSocketMessageTypeShapeUpserted,
 		DiagramID: diagramID,
 		Timestamp: s.nowFunc().Unix(),
 		Data:      wire,
 	}
 	if err := s.wsManager.BroadcastToDiagram(diagramID, msg, &userID); err != nil {
 		s.log.WarnWithContext(ctx, "Broadcast shape upsert",
+			zap.String("diagramID", diagramID.String()),
+			zap.String("userID", userID.String()),
+			zap.Error(err),
+		)
+	}
+}
+
+func (s *Service) broadcastShapeDeleted(
+	ctx context.Context,
+	userID domain.UserID,
+	diagramID domain.DiagramID,
+	shapeID domain.ShapeID,
+) {
+	msg := websocket.Message{
+		Type:      domain.WebSocketMessageTypeShapeDeleted,
+		DiagramID: diagramID,
+		Timestamp: s.nowFunc().Unix(),
+		Data:      shapeID,
+	}
+	if err := s.wsManager.BroadcastToDiagram(diagramID, msg, &userID); err != nil {
+		s.log.WarnWithContext(ctx, "Broadcast to diagram",
+			zap.String("diagramID", diagramID.String()),
+			zap.String("userID", userID.String()),
+			zap.Error(err),
+		)
+	}
+}
+
+func (s *Service) broadcastConnection(
+	ctx context.Context,
+	userID domain.UserID,
+	diagramID domain.DiagramID,
+	msgType domain.WebSocketMessageType,
+	connection domain.DiagramConnection,
+) {
+	msg := websocket.Message{
+		Type:      msgType,
+		DiagramID: diagramID,
+		Timestamp: s.nowFunc().Unix(),
+		Data:      connection,
+	}
+	if err := s.wsManager.BroadcastToDiagram(diagramID, msg, &userID); err != nil {
+		s.log.WarnWithContext(ctx, "Broadcast to diagram",
 			zap.String("diagramID", diagramID.String()),
 			zap.String("userID", userID.String()),
 			zap.Error(err),
@@ -906,6 +1113,90 @@ func (s *Service) checkShapesInDiagram(ctx context.Context, diagramID domain.Dia
 	return nil
 }
 
+func (s *Service) resolveBatchShapes(items []BatchShapeChange) ([]domain.DiagramShape, map[string]domain.ShapeID, error) {
+	shapes := make([]domain.DiagramShape, 0, len(items))
+	shapeIDsByKey := make(map[string]domain.ShapeID, len(items))
+	seenShapeIDs := make(map[domain.ShapeID]struct{}, len(items))
+
+	for _, item := range items {
+		if item.Key != "" {
+			if _, ok := shapeIDsByKey[item.Key]; ok {
+				return nil, nil, fmt.Errorf("%w: duplicate shape key %q", domain.ErrInvalidShape, item.Key)
+			}
+		}
+
+		shape := item.Shape
+		if shape.ID == "" {
+			shape.ID = domain.ShapeID(s.idFunc())
+		} else if _, ok := seenShapeIDs[shape.ID]; ok {
+			return nil, nil, fmt.Errorf("%w: duplicate shape id %q", domain.ErrInvalidShape, shape.ID)
+		}
+
+		seenShapeIDs[shape.ID] = struct{}{}
+
+		if err := shape.Validate(); err != nil {
+			return nil, nil, fmt.Errorf("validate shape %s: %w", shape.ID, err)
+		}
+
+		if item.Key != "" {
+			shapeIDsByKey[item.Key] = shape.ID
+		}
+
+		shapes = append(shapes, shape)
+	}
+
+	return shapes, shapeIDsByKey, nil
+}
+
+func (s *Service) resolveBatchConnections(
+	ctx context.Context,
+	diagramID domain.DiagramID,
+	items []BatchConnectionChange,
+	resolvedShapes []domain.DiagramShape,
+	shapeIDsByKey map[string]domain.ShapeID,
+	deleteShapeSet map[domain.ShapeID]struct{},
+) ([]domain.DiagramConnection, error) {
+	shapesByID := make(map[domain.ShapeID]struct{}, len(resolvedShapes))
+	for _, shape := range resolvedShapes {
+		shapesByID[shape.ID] = struct{}{}
+	}
+
+	const refsPerConnection = 2
+
+	connections := make([]domain.DiagramConnection, 0, len(items))
+	refsToCheck := make([]string, 0, len(items)*refsPerConnection)
+
+	for _, item := range items {
+		from := resolveBatchShapeRef(item.From, shapeIDsByKey)
+		to := resolveBatchShapeRef(item.To, shapeIDsByKey)
+
+		if _, deleted := deleteShapeSet[from]; deleted {
+			return nil, fmt.Errorf("%w: shape %s is deleted in the same batch", ErrShapeNotInDiagram, from)
+		}
+		if _, deleted := deleteShapeSet[to]; deleted {
+			return nil, fmt.Errorf("%w: shape %s is deleted in the same batch", ErrShapeNotInDiagram, to)
+		}
+
+		if _, ok := shapesByID[from]; !ok {
+			refsToCheck = append(refsToCheck, from.String())
+		}
+		if _, ok := shapesByID[to]; !ok {
+			refsToCheck = append(refsToCheck, to.String())
+		}
+
+		connections = append(connections, domain.DiagramConnection{
+			FromShapeID: from,
+			ToShapeID:   to,
+		})
+	}
+
+	if err := s.checkShapesInDiagram(ctx, diagramID, uniqueStrings(refsToCheck...)); err != nil {
+		return nil, err
+	}
+
+	return connections, nil
+}
+
 // cloneImageParams описывает строки images, которые клон копирует с новыми id.
 func cloneImageParams(rows []sqlc.Image) []db.ImageClone {
 	images := make([]db.ImageClone, 0, len(rows))
@@ -958,4 +1249,12 @@ func uniqueStrings(values ...string) []string {
 	}
 
 	return out
+}
+
+func resolveBatchShapeRef(ref string, shapeIDsByKey map[string]domain.ShapeID) domain.ShapeID {
+	if id, ok := shapeIDsByKey[ref]; ok {
+		return id
+	}
+
+	return domain.ShapeID(ref)
 }

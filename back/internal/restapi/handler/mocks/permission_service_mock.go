@@ -22,61 +22,146 @@ func (_m *PermissionServiceMock) EXPECT() *PermissionServiceMock_Expecter {
 	return &PermissionServiceMock_Expecter{mock: &_m.Mock}
 }
 
-// HasDiagramPermission provides a mock function with given fields: ctx, diagramID, userID, permissions
-func (_m *PermissionServiceMock) HasDiagramPermission(ctx context.Context, diagramID domain.DiagramID, userID domain.UserID, permissions []domain.DiagramCollaboratorPermission) (bool, error) {
-	ret := _m.Called(ctx, diagramID, userID, permissions)
+// RequireEdit provides a mock function with given fields: ctx, diagramID, userID
+func (_m *PermissionServiceMock) RequireEdit(ctx context.Context, diagramID domain.DiagramID, userID domain.UserID) error {
+	ret := _m.Called(ctx, diagramID, userID)
 
 	if len(ret) == 0 {
-		panic("no return value specified for HasDiagramPermission")
+		panic("no return value specified for RequireEdit")
 	}
 
-	var r0 bool
-	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, domain.DiagramID, domain.UserID, []domain.DiagramCollaboratorPermission) (bool, error)); ok {
-		return rf(ctx, diagramID, userID, permissions)
-	}
-	if rf, ok := ret.Get(0).(func(context.Context, domain.DiagramID, domain.UserID, []domain.DiagramCollaboratorPermission) bool); ok {
-		r0 = rf(ctx, diagramID, userID, permissions)
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, domain.DiagramID, domain.UserID) error); ok {
+		r0 = rf(ctx, diagramID, userID)
 	} else {
-		r0 = ret.Get(0).(bool)
+		r0 = ret.Error(0)
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, domain.DiagramID, domain.UserID, []domain.DiagramCollaboratorPermission) error); ok {
-		r1 = rf(ctx, diagramID, userID, permissions)
-	} else {
-		r1 = ret.Error(1)
-	}
-
-	return r0, r1
+	return r0
 }
 
-// PermissionServiceMock_HasDiagramPermission_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'HasDiagramPermission'
-type PermissionServiceMock_HasDiagramPermission_Call struct {
+// PermissionServiceMock_RequireEdit_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RequireEdit'
+type PermissionServiceMock_RequireEdit_Call struct {
 	*mock.Call
 }
 
-// HasDiagramPermission is a helper method to define mock.On call
+// RequireEdit is a helper method to define mock.On call
 //   - ctx context.Context
 //   - diagramID domain.DiagramID
 //   - userID domain.UserID
-//   - permissions []domain.DiagramCollaboratorPermission
-func (_e *PermissionServiceMock_Expecter) HasDiagramPermission(ctx interface{}, diagramID interface{}, userID interface{}, permissions interface{}) *PermissionServiceMock_HasDiagramPermission_Call {
-	return &PermissionServiceMock_HasDiagramPermission_Call{Call: _e.mock.On("HasDiagramPermission", ctx, diagramID, userID, permissions)}
+func (_e *PermissionServiceMock_Expecter) RequireEdit(ctx interface{}, diagramID interface{}, userID interface{}) *PermissionServiceMock_RequireEdit_Call {
+	return &PermissionServiceMock_RequireEdit_Call{Call: _e.mock.On("RequireEdit", ctx, diagramID, userID)}
 }
 
-func (_c *PermissionServiceMock_HasDiagramPermission_Call) Run(run func(ctx context.Context, diagramID domain.DiagramID, userID domain.UserID, permissions []domain.DiagramCollaboratorPermission)) *PermissionServiceMock_HasDiagramPermission_Call {
+func (_c *PermissionServiceMock_RequireEdit_Call) Run(run func(ctx context.Context, diagramID domain.DiagramID, userID domain.UserID)) *PermissionServiceMock_RequireEdit_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(context.Context), args[1].(domain.DiagramID), args[2].(domain.UserID), args[3].([]domain.DiagramCollaboratorPermission))
+		run(args[0].(context.Context), args[1].(domain.DiagramID), args[2].(domain.UserID))
 	})
 	return _c
 }
 
-func (_c *PermissionServiceMock_HasDiagramPermission_Call) Return(_a0 bool, _a1 error) *PermissionServiceMock_HasDiagramPermission_Call {
-	_c.Call.Return(_a0, _a1)
+func (_c *PermissionServiceMock_RequireEdit_Call) Return(_a0 error) *PermissionServiceMock_RequireEdit_Call {
+	_c.Call.Return(_a0)
 	return _c
 }
 
-func (_c *PermissionServiceMock_HasDiagramPermission_Call) RunAndReturn(run func(context.Context, domain.DiagramID, domain.UserID, []domain.DiagramCollaboratorPermission) (bool, error)) *PermissionServiceMock_HasDiagramPermission_Call {
+func (_c *PermissionServiceMock_RequireEdit_Call) RunAndReturn(run func(context.Context, domain.DiagramID, domain.UserID) error) *PermissionServiceMock_RequireEdit_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// RequireOwner provides a mock function with given fields: ctx, diagramID, userID
+func (_m *PermissionServiceMock) RequireOwner(ctx context.Context, diagramID domain.DiagramID, userID domain.UserID) error {
+	ret := _m.Called(ctx, diagramID, userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RequireOwner")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, domain.DiagramID, domain.UserID) error); ok {
+		r0 = rf(ctx, diagramID, userID)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// PermissionServiceMock_RequireOwner_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RequireOwner'
+type PermissionServiceMock_RequireOwner_Call struct {
+	*mock.Call
+}
+
+// RequireOwner is a helper method to define mock.On call
+//   - ctx context.Context
+//   - diagramID domain.DiagramID
+//   - userID domain.UserID
+func (_e *PermissionServiceMock_Expecter) RequireOwner(ctx interface{}, diagramID interface{}, userID interface{}) *PermissionServiceMock_RequireOwner_Call {
+	return &PermissionServiceMock_RequireOwner_Call{Call: _e.mock.On("RequireOwner", ctx, diagramID, userID)}
+}
+
+func (_c *PermissionServiceMock_RequireOwner_Call) Run(run func(ctx context.Context, diagramID domain.DiagramID, userID domain.UserID)) *PermissionServiceMock_RequireOwner_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(domain.DiagramID), args[2].(domain.UserID))
+	})
+	return _c
+}
+
+func (_c *PermissionServiceMock_RequireOwner_Call) Return(_a0 error) *PermissionServiceMock_RequireOwner_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *PermissionServiceMock_RequireOwner_Call) RunAndReturn(run func(context.Context, domain.DiagramID, domain.UserID) error) *PermissionServiceMock_RequireOwner_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// RequireView provides a mock function with given fields: ctx, diagramID, userID
+func (_m *PermissionServiceMock) RequireView(ctx context.Context, diagramID domain.DiagramID, userID domain.UserID) error {
+	ret := _m.Called(ctx, diagramID, userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RequireView")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, domain.DiagramID, domain.UserID) error); ok {
+		r0 = rf(ctx, diagramID, userID)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
+// PermissionServiceMock_RequireView_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RequireView'
+type PermissionServiceMock_RequireView_Call struct {
+	*mock.Call
+}
+
+// RequireView is a helper method to define mock.On call
+//   - ctx context.Context
+//   - diagramID domain.DiagramID
+//   - userID domain.UserID
+func (_e *PermissionServiceMock_Expecter) RequireView(ctx interface{}, diagramID interface{}, userID interface{}) *PermissionServiceMock_RequireView_Call {
+	return &PermissionServiceMock_RequireView_Call{Call: _e.mock.On("RequireView", ctx, diagramID, userID)}
+}
+
+func (_c *PermissionServiceMock_RequireView_Call) Run(run func(ctx context.Context, diagramID domain.DiagramID, userID domain.UserID)) *PermissionServiceMock_RequireView_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(domain.DiagramID), args[2].(domain.UserID))
+	})
+	return _c
+}
+
+func (_c *PermissionServiceMock_RequireView_Call) Return(_a0 error) *PermissionServiceMock_RequireView_Call {
+	_c.Call.Return(_a0)
+	return _c
+}
+
+func (_c *PermissionServiceMock_RequireView_Call) RunAndReturn(run func(context.Context, domain.DiagramID, domain.UserID) error) *PermissionServiceMock_RequireView_Call {
 	_c.Call.Return(run)
 	return _c
 }

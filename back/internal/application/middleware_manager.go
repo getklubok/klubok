@@ -1,6 +1,8 @@
 package application
 
 import (
+	"bytes"
+	"io"
 	"net/http"
 	"time"
 
@@ -54,6 +56,80 @@ func NewMiddlewareManager(
 // SetupAPIMiddlewares собирает полный стек для API.
 func (m *MiddlewareManager) SetupAPIMiddlewares(h http.Handler) http.Handler {
 	return m.setupDynamic(h, m.apiCORS(), m.tracerMiddleware)
+}
+
+// SetupMCPMiddlewares собирает отдельный стек для MCP-endpoint: как у API,
+// но без chi.Timeout и chi.Throttle, чтобы длительные batch/import не получали
+// 504/отказ по одновременным запросам, и с лимитом размера тела (413).
+func (m *MiddlewareManager) SetupMCPMiddlewares(h http.Handler) http.Handler {
+	h = limitRequestBody(m.cfg.Feature.MCP.MaxBodyBytes)(h)
+
+	h = httprate.Limit(m.cfg.HTTP.RateLimitByIP, defaultLimitByIPWindowLength,
+		httprate.WithKeyFuncs(keyByClientIP),
+	)(h)
+
+	h = chimiddleware.Recoverer(h) // внутри metrics/tracer: паника попадает в 500 и метрики
+
+	if m.tracerMiddleware != nil {
+		h = m.tracerMiddleware(h)
+	}
+
+	h = m.metricsMiddleware(h)
+
+	if corsHandler := m.apiCORS(); corsHandler != nil {
+		h = corsHandler(h)
+	}
+
+	h = requestLogger(healthLivePath, healthReadyPath)(h)
+
+	h = inject.SetRequestIDToContext(h) // должен выполняться после RequestID
+	h = chimiddleware.RequestID(h)
+
+	h = chimiddleware.ClientIPFromHeader("X-Real-IP")(h) // внешняя: IP нужен остальным
+
+	return h
+}
+
+// limitRequestBody ограничивает размер тела запроса; превышение даёт 413.
+// Тело буферизуется до входа в обработчик, чтобы 413 не зависел от того,
+// прочитает ли его downstream.
+func limitRequestBody(limit int64) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		if limit <= 0 {
+			return next
+		}
+
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Body == nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			if r.ContentLength > limit {
+				http.Error(w, http.StatusText(http.StatusRequestEntityTooLarge), http.StatusRequestEntityTooLarge)
+				return
+			}
+
+			original := r.Body
+			defer original.Close()
+
+			body, err := io.ReadAll(io.LimitReader(original, limit+1))
+			if err != nil {
+				http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+				return
+			}
+
+			if int64(len(body)) > limit {
+				http.Error(w, http.StatusText(http.StatusRequestEntityTooLarge), http.StatusRequestEntityTooLarge)
+				return
+			}
+
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			r.ContentLength = int64(len(body))
+
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // SetupEmbedMiddlewares собирает стек публичного embed API: та же защита, но

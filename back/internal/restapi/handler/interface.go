@@ -129,12 +129,9 @@ type DiagramService interface {
 var _ DiagramService = (*diagram.Service)(nil)
 
 type PermissionService interface {
-	HasDiagramPermission(
-		ctx context.Context,
-		diagramID domain.DiagramID,
-		userID domain.UserID,
-		permissions []domain.DiagramCollaboratorPermission,
-	) (bool, error)
+	RequireOwner(ctx context.Context, diagramID domain.DiagramID, userID domain.UserID) error
+	RequireView(ctx context.Context, diagramID domain.DiagramID, userID domain.UserID) error
+	RequireEdit(ctx context.Context, diagramID domain.DiagramID, userID domain.UserID) error
 }
 
 var _ PermissionService = (*permission.Service)(nil)
