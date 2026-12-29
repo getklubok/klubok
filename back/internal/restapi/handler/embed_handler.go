@@ -47,22 +47,20 @@ func (h *Embed) EmbedCreate(ctx context.Context, params oas.EmbedCreateParams) (
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	hasPermission, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-	})
+	err = h.permissionService.RequireOwner(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.EmbedCreateNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User has no edit permission")
+			return &oas.EmbedCreateForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission", zap.Error(err))
 		return &oas.EmbedCreateInternalServerError{}, nil
-	}
-	if !hasPermission {
-		log.Warn("User has no edit permission")
-		return &oas.EmbedCreateForbidden{}, nil
 	}
 
 	embed, err := h.embedService.Create(ctx, diagramID, claims.UserID)
@@ -91,22 +89,20 @@ func (h *Embed) EmbedList(ctx context.Context, params oas.EmbedListParams) (oas.
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	hasPermission, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-	})
+	err = h.permissionService.RequireOwner(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.EmbedListNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User has no access")
+			return &oas.EmbedListForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission", zap.Error(err))
 		return &oas.EmbedListInternalServerError{}, nil
-	}
-	if !hasPermission {
-		log.Warn("User has no access")
-		return &oas.EmbedListForbidden{}, nil
 	}
 
 	embeds, err := h.embedService.List(ctx, diagramID)
@@ -137,22 +133,20 @@ func (h *Embed) EmbedGet(ctx context.Context, params oas.EmbedGetParams) (oas.Em
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	hasPermission, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-	})
+	err = h.permissionService.RequireOwner(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.EmbedGetNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User has no access")
+			return &oas.EmbedGetForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission", zap.Error(err))
 		return &oas.EmbedGetInternalServerError{}, nil
-	}
-	if !hasPermission {
-		log.Warn("User has no access")
-		return &oas.EmbedGetForbidden{}, nil
 	}
 
 	embed, err := h.findEmbed(ctx, log, diagramID, embedID)
@@ -188,22 +182,20 @@ func (h *Embed) EmbedDelete(ctx context.Context, params oas.EmbedDeleteParams) (
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	hasPermission, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-	})
+	err = h.permissionService.RequireOwner(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.EmbedDeleteNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram owner")
+			return &oas.EmbedDeleteForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission", zap.Error(err))
 		return &oas.EmbedDeleteInternalServerError{}, nil
-	}
-	if !hasPermission {
-		log.Warn("User is not diagram owner")
-		return &oas.EmbedDeleteForbidden{}, nil
 	}
 
 	if _, err := h.findEmbed(ctx, log, diagramID, embedID); err != nil {

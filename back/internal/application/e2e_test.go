@@ -152,6 +152,8 @@ func setTestEnv(pg *integrationtest.Postgres) {
 		"FEATURE_IP_MASKING_ENABLED":            "false",
 		"FEATURE_ALLOWED_EMAIL_DOMAINS_ENABLED": "false",
 		"FEATURE_WS_FANOUT_ENABLED":             "false",
+		"FEATURE_MCP_ENABLED":                   "true",
+		"FEATURE_MCP_MAX_BODY_BYTES":            "1048576",
 		"POSTGRES_HOST":                         pg.Host,
 		"POSTGRES_PORT":                         strconv.Itoa(pg.Port),
 		"POSTGRES_USER":                         pg.User,

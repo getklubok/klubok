@@ -37,7 +37,7 @@ func NewShape(
 // Upsert shape on diagram.
 //
 // POST /diagrams/{diagramId}/shapes.
-func (h *Shape) ShapeUpsert(
+func (h *Shape) ShapeUpsert( //nolint:gocognit // Fix me
 	ctx context.Context,
 	req *oas.ShapeUpsertRequest,
 	params oas.ShapeUpsertParams,
@@ -57,15 +57,16 @@ func (h *Shape) ShapeUpsert(
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-		domain.DiagramCollaboratorPermissionEdit,
-	})
+	err = h.permissionService.RequireEdit(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.ShapeUpsertNotFound{}, nil
+		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram owner or has not access edit to diagram")
+			return &oas.ShapeUpsertForbidden{}, nil
 		}
 
 		log.Error("Check diagram collaborator permission",
@@ -73,16 +74,14 @@ func (h *Shape) ShapeUpsert(
 		)
 		return &oas.ShapeUpsertInternalServerError{}, nil
 	}
-	if !ok {
-		log.Warn("User is not diagram owner or has not access edit to diagram")
-		return &oas.ShapeUpsertForbidden{}, nil
-	}
 
-	req.Shape.Txt = h.sanitizer.Sanitize(req.Shape.Txt)
-	if req.Shape.Txt == "" {
+	text, valid := domain.SanitizeNonEmpty(h.sanitizer, req.Shape.Txt)
+	if !valid {
 		log.Warn("Shape text is empty")
 		return &oas.ShapeUpsertBadRequest{}, nil
 	}
+
+	req.Shape.Txt = text
 
 	shape, err := diagramShapeToDomain(req.Shape)
 	if err != nil {
@@ -92,10 +91,13 @@ func (h *Shape) ShapeUpsert(
 		return &oas.ShapeUpsertBadRequest{Message: oas.NewOptString(err.Error())}, nil
 	}
 
-	if err := validateShape(shape); err != nil {
-		log.Warn("Invalid shape",
-			zap.Error(err),
-		)
+	if err := shape.Validate(); err != nil {
+		if errors.Is(err, domain.ErrInvalidShape) {
+			log.Warn("Invalid shape", zap.Error(err))
+		} else {
+			log.Warn("Validate shape", zap.Error(err))
+		}
+
 		return &oas.ShapeUpsertBadRequest{}, nil
 	}
 
@@ -120,7 +122,7 @@ func (h *Shape) ShapeUpsert(
 // Batch upsert shapes on diagram.
 //
 // POST /diagrams/{diagramId}/shapes/batch.
-func (h *Shape) ShapeBatchUpsert(
+func (h *Shape) ShapeBatchUpsert( //nolint:gocognit // Fix me
 	ctx context.Context,
 	req *oas.ShapeBatchUpsertRequest,
 	params oas.ShapeBatchUpsertParams,
@@ -140,15 +142,16 @@ func (h *Shape) ShapeBatchUpsert(
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-		domain.DiagramCollaboratorPermissionEdit,
-	})
+	err = h.permissionService.RequireEdit(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.ShapeBatchUpsertNotFound{}, nil
+		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram owner or has not access edit to diagram")
+			return &oas.ShapeBatchUpsertForbidden{}, nil
 		}
 
 		log.Error("Check diagram collaborator permission",
@@ -156,25 +159,26 @@ func (h *Shape) ShapeBatchUpsert(
 		)
 		return &oas.ShapeBatchUpsertInternalServerError{}, nil
 	}
-	if !ok {
-		log.Warn("User is not diagram owner or has not access edit to diagram")
-		return &oas.ShapeBatchUpsertForbidden{}, nil
-	}
 
 	// Sanitize shapes text
 	for i := range req.Shapes {
-		req.Shapes[i].Txt = h.sanitizer.Sanitize(req.Shapes[i].Txt)
-		if req.Shapes[i].Txt == "" {
+		text, valid := domain.SanitizeNonEmpty(h.sanitizer, req.Shapes[i].Txt)
+		if !valid {
 			log.Warn("Shape text is empty")
 			return &oas.ShapeBatchUpsertBadRequest{}, nil
 		}
+
+		req.Shapes[i].Txt = text
 	}
 
 	shapes, err := diagramShapesToDomain(req.Shapes)
 	if err != nil {
-		log.Warn("Convert shapes to domain",
-			zap.Error(err),
-		)
+		if errors.Is(err, domain.ErrInvalidShape) {
+			log.Warn("Invalid shape", zap.Error(err))
+		} else {
+			log.Warn("Convert shapes to domain", zap.Error(err))
+		}
+
 		return &oas.ShapeBatchUpsertBadRequest{Message: oas.NewOptString(err.Error())}, nil
 	}
 
@@ -215,25 +219,22 @@ func (h *Shape) ShapeDelete(ctx context.Context, params oas.ShapeDeleteParams) (
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-		domain.DiagramCollaboratorPermissionEdit,
-	})
+	err = h.permissionService.RequireEdit(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.ShapeDeleteNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram owner or has not access edit to diagram")
+			return &oas.ShapeDeleteForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
 		return &oas.ShapeDeleteInternalServerError{}, nil
-	}
-	if !ok {
-		log.Warn("User is not diagram owner or has not access edit to diagram")
-		return &oas.ShapeDeleteForbidden{}, nil
 	}
 
 	err = h.diagramService.ShapeDelete(ctx, claims.UserID, diagramID, domain.ShapeID(string(params.DiagramShapeId)))

@@ -1314,3 +1314,167 @@ func TestIntegration_DiagramShapeDeleteWithImage(t *testing.T) {
 		t.Run(tt.name, tt.run)
 	}
 }
+
+func TestIntegration_DiagramBatchApply(t *testing.T) {
+	tests := []struct {
+		name string
+		run  func(t *testing.T)
+	}{
+		{
+			name: "applies upserts, deletes and incident connections consistently",
+			run: func(t *testing.T) {
+				uc := setup(t)
+				user := createUser(t, uc, "batch-apply@example.com")
+				diagramID := createDiagram(t, uc, user.ID, "batch apply")
+
+				keep1 := domain.ShapeID(domain.NewID())
+				deleted := domain.ShapeID(domain.NewID())
+				keep2 := domain.ShapeID(domain.NewID())
+				created := domain.ShapeID(domain.NewID())
+
+				err := uc.DiagramShapeBatchUpsert(testCtx, diagramID, []domain.DiagramShape{
+					{ID: keep1, Type: domain.DiagramShapeTypeBox, Width: domain.DefaultShapeSize, Height: domain.DefaultShapeSize, Fill: "red"},
+					{ID: deleted, Type: domain.DiagramShapeTypeBox, Width: domain.DefaultShapeSize, Height: domain.DefaultShapeSize},
+					{ID: keep2, Type: domain.DiagramShapeTypeBox, Width: domain.DefaultShapeSize, Height: domain.DefaultShapeSize},
+				})
+				require.NoError(t, err)
+
+				connKeep1Deleted := domain.DiagramConnection{FromShapeID: keep1, ToShapeID: deleted}
+				connDeletedKeep2 := domain.DiagramConnection{FromShapeID: deleted, ToShapeID: keep2}
+				connExplicitDelete := domain.DiagramConnection{FromShapeID: keep2, ToShapeID: keep1}
+				connUpsert := domain.DiagramConnection{FromShapeID: keep1, ToShapeID: created}
+
+				err = uc.DiagramConnectionBatchUpsert(testCtx, diagramID, []domain.DiagramConnection{
+					connKeep1Deleted,
+					connDeletedKeep2,
+					connExplicitDelete,
+				})
+				require.NoError(t, err)
+
+				result, err := uc.DiagramBatchApply(testCtx, DiagramBatchApplyParams{
+					DiagramID: diagramID,
+					UpsertShapes: []domain.DiagramShape{
+						{ID: keep1, Type: domain.DiagramShapeTypeBox, Width: domain.DefaultShapeSize, Height: domain.DefaultShapeSize, Fill: "blue"},
+						{ID: created, Type: domain.DiagramShapeTypeText, Width: domain.DefaultShapeSize, Height: domain.DefaultShapeSize, Text: "new"},
+					},
+					DeleteShapeIDs:    []string{deleted.String()},
+					UpsertConnections: []domain.DiagramConnection{connUpsert},
+					DeleteConnections: []domain.DiagramConnection{connExplicitDelete},
+				})
+				require.NoError(t, err)
+				assert.ElementsMatch(t, []domain.DiagramConnection{
+					connExplicitDelete,
+					connKeep1Deleted,
+					connDeletedKeep2,
+				}, result.DeletedConnections)
+				assert.Empty(t, result.ImageBlobs)
+
+				var shapeIDs []string
+				rows, err := testDB.Pool().Query(testCtx,
+					"SELECT id FROM diagram_shapes WHERE diagram_id = $1 ORDER BY id", diagramID)
+				require.NoError(t, err)
+				for rows.Next() {
+					var id string
+					require.NoError(t, rows.Scan(&id))
+					shapeIDs = append(shapeIDs, id)
+				}
+				require.NoError(t, rows.Err())
+				assert.ElementsMatch(t, []string{keep1.String(), keep2.String(), created.String()}, shapeIDs)
+
+				var fill string
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT data->>'fc' FROM diagram_shapes WHERE id = $1 AND diagram_id = $2", keep1, diagramID,
+				).Scan(&fill)
+				require.NoError(t, err)
+				assert.Equal(t, "blue", fill)
+
+				var connections []string
+				rows, err = testDB.Pool().Query(testCtx,
+					"SELECT from_shape_id || '->' || to_shape_id FROM diagram_connections WHERE diagram_id = $1", diagramID)
+				require.NoError(t, err)
+				for rows.Next() {
+					var conn string
+					require.NoError(t, rows.Scan(&conn))
+					connections = append(connections, conn)
+				}
+				require.NoError(t, rows.Err())
+				assert.Equal(t, []string{connUpsert.FromShapeID.String() + "->" + connUpsert.ToShapeID.String()}, connections)
+			},
+		},
+		{
+			name: "error rolls back all changes",
+			run: func(t *testing.T) {
+				uc := setup(t)
+				user := createUser(t, uc, "batch-rollback@example.com")
+				diagramA := createDiagram(t, uc, user.ID, "batch rollback A")
+				diagramB := createDiagram(t, uc, user.ID, "batch rollback B")
+
+				keep := domain.ShapeID(domain.NewID())
+				toDelete := domain.ShapeID(domain.NewID())
+				fresh := domain.ShapeID(domain.NewID())
+				foreign := domain.ShapeID(domain.NewID())
+
+				err := uc.DiagramShapeBatchUpsert(testCtx, diagramA, []domain.DiagramShape{
+					{ID: keep, Type: domain.DiagramShapeTypeBox, Width: domain.DefaultShapeSize, Height: domain.DefaultShapeSize},
+					{ID: toDelete, Type: domain.DiagramShapeTypeBox, Width: domain.DefaultShapeSize, Height: domain.DefaultShapeSize},
+				})
+				require.NoError(t, err)
+
+				err = uc.DiagramShapeBatchUpsert(testCtx, diagramB, []domain.DiagramShape{
+					{ID: foreign, Type: domain.DiagramShapeTypeBox, Width: domain.DefaultShapeSize, Height: domain.DefaultShapeSize},
+				})
+				require.NoError(t, err)
+
+				conn := domain.DiagramConnection{FromShapeID: keep, ToShapeID: toDelete}
+
+				err = uc.DiagramConnectionBatchUpsert(testCtx, diagramA, []domain.DiagramConnection{conn})
+				require.NoError(t, err)
+
+				// foreign.ID уже принадлежит diagramB: вставка в diagramA падает
+				// на PRIMARY KEY diagram_shapes и должна откатить весь пакет.
+				_, err = uc.DiagramBatchApply(testCtx, DiagramBatchApplyParams{
+					DiagramID: diagramA,
+					UpsertShapes: []domain.DiagramShape{
+						{ID: fresh, Type: domain.DiagramShapeTypeText, Width: domain.DefaultShapeSize, Height: domain.DefaultShapeSize, Text: "fresh"},
+						{ID: foreign, Type: domain.DiagramShapeTypeBox, Width: domain.DefaultShapeSize, Height: domain.DefaultShapeSize},
+					},
+					DeleteShapeIDs:    []string{toDelete.String()},
+					DeleteConnections: []domain.DiagramConnection{conn},
+				})
+				require.Error(t, err)
+
+				var shapes int
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT count(*) FROM diagram_shapes WHERE diagram_id = $1", diagramA,
+				).Scan(&shapes)
+				require.NoError(t, err)
+				assert.Equal(t, 2, shapes)
+
+				var freshCount int
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT count(*) FROM diagram_shapes WHERE diagram_id = $1 AND id = $2", diagramA, fresh,
+				).Scan(&freshCount)
+				require.NoError(t, err)
+				assert.Zero(t, freshCount)
+
+				var connections int
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT count(*) FROM diagram_connections WHERE diagram_id = $1", diagramA,
+				).Scan(&connections)
+				require.NoError(t, err)
+				assert.Equal(t, 1, connections)
+
+				var foreignDiagramID string
+				err = testDB.Pool().QueryRow(testCtx,
+					"SELECT diagram_id FROM diagram_shapes WHERE id = $1", foreign,
+				).Scan(&foreignDiagramID)
+				require.NoError(t, err)
+				assert.Equal(t, diagramB, foreignDiagramID)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, tt.run)
+	}
+}

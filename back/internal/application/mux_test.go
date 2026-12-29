@@ -66,7 +66,7 @@ func TestNewMuxRouting(t *testing.T) {
 	privacyPath := filepath.Join(t.TempDir(), "privacy.md")
 	require.NoError(t, os.WriteFile(privacyPath, []byte("policy-body"), 0o600))
 
-	handler := newMux(testServer(), muxMiddlewares{
+	handler := newMux(testServer(), nil, muxMiddlewares{
 		api:   testMiddleware("api"),
 		embed: testMiddleware("embed"),
 		web:   testMiddleware("web"),
@@ -149,6 +149,67 @@ func TestNewMuxRouting(t *testing.T) {
 			if tt.wantBody != "" {
 				assert.Contains(t, rec.Body.String(), tt.wantBody)
 			}
+		})
+	}
+}
+
+func TestNewMuxMCPRouting(t *testing.T) {
+	staticDir := testStaticDir(t)
+	privacyPath := filepath.Join(t.TempDir(), "privacy.md")
+
+	newTestMux := func(mcpHandler http.Handler) http.Handler {
+		return newMux(testServer(), mcpHandler, muxMiddlewares{
+			api:   testMiddleware("api"),
+			embed: testMiddleware("embed"),
+			mcp:   testMiddleware("mcp"),
+			web:   testMiddleware("web"),
+		}, staticDir, privacyPath)
+	}
+
+	tests := []struct {
+		name           string
+		mcpEnabled     bool
+		target         string
+		wantStatus     int
+		wantServerPath string
+		wantMiddleware string
+	}{
+		{
+			name:           "MCP включён: /api/mcp идёт в MCP-обработчик со своим набором мидлварей",
+			mcpEnabled:     true,
+			target:         "/api/mcp",
+			wantStatus:     http.StatusOK,
+			wantServerPath: "/api/mcp",
+			wantMiddleware: "mcp",
+		},
+		{
+			name:       "MCP выключен: /api/mcp отвечает 404",
+			mcpEnabled: false,
+			target:     "/api/mcp",
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name:           "MCP включён: /api/mcp/ не перехватывается MCP-маршрутом",
+			mcpEnabled:     true,
+			target:         "/api/mcp/",
+			wantStatus:     http.StatusOK,
+			wantServerPath: "/mcp/",
+			wantMiddleware: "api",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var mcpHandler http.Handler
+			if tt.mcpEnabled {
+				mcpHandler = testServer()
+			}
+
+			rec := serve(t, newTestMux(mcpHandler), tt.target, nil)
+
+			assert.Equal(t, tt.wantStatus, rec.Code)
+			assert.Equal(t, tt.wantServerPath, rec.Header().Get("X-Server-Path"))
+			assert.Equal(t, tt.wantMiddleware, rec.Header().Get("X-Middleware"))
 		})
 	}
 }

@@ -351,12 +351,9 @@ type Feature struct {
 	// WSFanout рассылка WS-событий между репликами через Redis.
 	// Нужна только при запуске нескольких реплик; при одной реплике включать не надо.
 	WSFanout WSFanout
-}
 
-// WSFanout WebSocket-событий через Redis pub/sub.
-type WSFanout struct {
-	// По умолчанию: false.
-	Enabled bool `env:"FEATURE_WS_FANOUT_ENABLED" envDefault:"false"`
+	// MCP MCP-сервер.
+	MCP MCP
 }
 
 type FakeAutoAccounts struct {
@@ -572,6 +569,30 @@ func (d AllowedEmailDomains) normalize() []string {
 	return normalized
 }
 
+// WSFanout WebSocket-событий через Redis pub/sub.
+type WSFanout struct {
+	// По умолчанию: false.
+	Enabled bool `env:"FEATURE_WS_FANOUT_ENABLED" envDefault:"false"`
+}
+
+// MCP конфигурация MCP-сервера.
+type MCP struct {
+	// Enabled - включить MCP-сервер.
+	// По умолчанию: false.
+	Enabled bool `env:"FEATURE_MCP_ENABLED" envDefault:"false"`
+
+	// MaxBodyBytes - максимальный размер тела запроса в байтах.
+	MaxBodyBytes int64 `env:"FEATURE_MCP_MAX_BODY_BYTES" envDefault:"1048576"`
+}
+
+func (m MCP) validate() error {
+	if m.MaxBodyBytes <= 0 {
+		return errors.New("FEATURE_MCP_MAX_BODY_BYTES must be positive")
+	}
+
+	return nil
+}
+
 // LoadConfiguration возвращает новую конфигурацию приложения на основе переменных среды.
 func LoadConfiguration() (*Configuration, error) {
 	var config Configuration
@@ -591,6 +612,10 @@ func LoadConfiguration() (*Configuration, error) {
 
 	if err := config.Diagram.validate(); err != nil {
 		return nil, fmt.Errorf("validate diagram: %w", err)
+	}
+
+	if err := config.Feature.MCP.validate(); err != nil {
+		return nil, fmt.Errorf("validate mcp: %w", err)
 	}
 
 	if config.HTTP.RateLimitByIP <= 0 {

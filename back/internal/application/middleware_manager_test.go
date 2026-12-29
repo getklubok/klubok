@@ -2,8 +2,10 @@ package application
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -344,6 +346,204 @@ func TestSetupAPIMiddlewaresCORSAllowedMethods(t *testing.T) {
 			assert.Contains(t, rec.Header().Get("Access-Control-Allow-Methods"), tt.method)
 		})
 	}
+}
+
+func TestSetupMCPMiddlewaresRequestContext(t *testing.T) {
+	tests := []struct {
+		name         string
+		realIP       string
+		origin       string
+		wantClientIP string
+		wantOrigin   string
+	}{
+		{
+			name: "RequestID и метрики/трейсинг доступны MCP-хендлеру",
+		},
+		{
+			name:         "клиентский IP и CORS доступны MCP-хендлеру",
+			realIP:       "203.0.113.7",
+			origin:       "https://example.com",
+			wantClientIP: "203.0.113.7",
+			wantOrigin:   "https://example.com",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var (
+				gotRequestID string
+				gotZapID     string
+				gotClientIP  string
+				hasDeadline  bool
+			)
+
+			cfg := &Configuration{
+				HTTP: HTTPServer{
+					RateLimitByIP: 100,
+					CORS: HTTPCORS{
+						Enabled:      true,
+						AllowOrigins: []string{"https://example.com"},
+					},
+				},
+				Feature: Feature{MCP: MCP{MaxBodyBytes: 1024}},
+			}
+			manager := NewMiddlewareManager(cfg, markerMiddleware("X-Metrics", "on"), markerMiddleware("X-Tracer", "on"))
+			handler := manager.SetupMCPMiddlewares(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotRequestID = chimiddleware.GetReqID(r.Context())
+				gotZapID = zapRequestID(r.Context())
+				gotClientIP = chimiddleware.GetClientIP(r.Context())
+				_, hasDeadline = r.Context().Deadline()
+
+				w.WriteHeader(http.StatusOK)
+			}))
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/mcp", strings.NewReader(`{}`))
+			req.Header.Set(chimiddleware.RequestIDHeader, testRequestID)
+			if tt.realIP != "" {
+				req.Header.Set("X-Real-IP", tt.realIP)
+			}
+			if tt.origin != "" {
+				req.Header.Set("Origin", tt.origin)
+			}
+
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Equal(t, testRequestID, gotRequestID)
+			assert.Equal(t, testRequestID, gotZapID)
+			assert.Equal(t, tt.wantClientIP, gotClientIP)
+			assert.False(t, hasDeadline, "chi.Timeout не должен применяться к MCP")
+			assert.Equal(t, "on", rec.Header().Get("X-Metrics"))
+			assert.Equal(t, "on", rec.Header().Get("X-Tracer"))
+			assert.Equal(t, tt.wantOrigin, rec.Header().Get("Access-Control-Allow-Origin"))
+		})
+	}
+}
+
+func TestSetupMCPMiddlewaresBodyLimit(t *testing.T) {
+	tests := []struct {
+		name          string
+		body          string
+		unknownLength bool
+		wantStatus    int
+		wantCalled    bool
+		wantReceived  string
+	}{
+		{
+			name:         "тело в пределах лимита проходит в хендлер",
+			body:         "12345",
+			wantStatus:   http.StatusOK,
+			wantCalled:   true,
+			wantReceived: "12345",
+		},
+		{
+			name:       "пустое тело проходит в хендлер",
+			body:       "",
+			wantStatus: http.StatusOK,
+			wantCalled: true,
+		},
+		{
+			name:       "тело больше лимита по Content-Length — 413",
+			body:       "123456",
+			wantStatus: http.StatusRequestEntityTooLarge,
+		},
+		{
+			name:          "тело больше лимита с неизвестной длиной — 413",
+			body:          "123456",
+			unknownLength: true,
+			wantStatus:    http.StatusRequestEntityTooLarge,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var (
+				called   bool
+				received string
+			)
+
+			cfg := &Configuration{
+				HTTP:    HTTPServer{RateLimitByIP: 100},
+				Feature: Feature{MCP: MCP{MaxBodyBytes: 5}},
+			}
+			manager := NewMiddlewareManager(cfg, passthroughMiddleware, nil)
+			handler := manager.SetupMCPMiddlewares(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				called = true
+
+				body, err := io.ReadAll(r.Body)
+				if assert.NoError(t, err) {
+					received = string(body)
+				}
+
+				w.WriteHeader(http.StatusOK)
+			}))
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/mcp", strings.NewReader(tt.body))
+			if tt.unknownLength {
+				req.ContentLength = -1
+			}
+
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.wantStatus, rec.Code)
+			assert.Equal(t, tt.wantCalled, called)
+			if tt.wantCalled {
+				assert.Equal(t, tt.wantReceived, received)
+			}
+		})
+	}
+}
+
+func TestSetupMCPMiddlewaresRateLimitByIP(t *testing.T) {
+	cfg := &Configuration{
+		HTTP:    HTTPServer{RateLimitByIP: 2},
+		Feature: Feature{MCP: MCP{MaxBodyBytes: 1024}},
+	}
+	manager := NewMiddlewareManager(cfg, passthroughMiddleware, nil)
+	handler := manager.SetupMCPMiddlewares(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	tests := []struct {
+		name       string
+		ip         string
+		wantStatus int
+	}{
+		{name: "первый запрос с IP", ip: "203.0.113.7", wantStatus: http.StatusOK},
+		{name: "второй запрос с IP", ip: "203.0.113.7", wantStatus: http.StatusOK},
+		{name: "превышение лимита — 429", ip: "203.0.113.7", wantStatus: http.StatusTooManyRequests},
+		{name: "другой IP имеет свой лимит", ip: "203.0.113.8", wantStatus: http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/mcp", nil)
+			req.Header.Set("X-Real-IP", tt.ip)
+
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.wantStatus, rec.Code)
+		})
+	}
+}
+
+func TestSetupMCPMiddlewaresRecoversPanic(t *testing.T) {
+	cfg := &Configuration{
+		HTTP:    HTTPServer{RateLimitByIP: 100},
+		Feature: Feature{MCP: MCP{MaxBodyBytes: 1024}},
+	}
+	manager := NewMiddlewareManager(cfg, passthroughMiddleware, nil)
+	handler := manager.SetupMCPMiddlewares(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic("boom")
+	}))
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/mcp", nil))
+
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
 }
 
 func passthroughMiddleware(next http.Handler) http.Handler {

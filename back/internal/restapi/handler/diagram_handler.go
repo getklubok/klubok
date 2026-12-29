@@ -48,8 +48,8 @@ func (h *Diagram) DiagramCreate(ctx context.Context, req *oas.DiagramCreateReque
 		return &oas.DiagramCreateUnauthorized{}, nil
 	}
 
-	title := h.sanitizer.Sanitize(string(req.Title))
-	if title == "" {
+	title, valid := domain.SanitizeNonEmpty(h.sanitizer, string(req.Title))
+	if !valid {
 		zapctx.Grasp(ctx, h.log).Warn("Title is empty")
 		return &oas.DiagramCreateBadRequest{}, nil
 	}
@@ -119,24 +119,22 @@ func (h *Diagram) DiagramDelete(ctx context.Context, params oas.DiagramDeletePar
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-	})
+	err = h.permissionService.RequireOwner(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.DiagramDeleteNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram owner")
+			return &oas.DiagramDeleteForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
 		return &oas.DiagramDeleteInternalServerError{}, nil
-	}
-	if !ok {
-		log.Warn("User is not diagram owner")
-		return &oas.DiagramDeleteForbidden{}, nil
 	}
 
 	if err := h.diagramService.Delete(ctx, diagramID); err != nil {
@@ -172,15 +170,16 @@ func (h *Diagram) DiagramSetTitle(
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-		domain.DiagramCollaboratorPermissionEdit,
-	})
+	err = h.permissionService.RequireEdit(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.DiagramSetTitleNotFound{}, nil
+		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram owner or has not access edit to diagram")
+			return &oas.DiagramSetTitleForbidden{}, nil
 		}
 
 		log.Error("Check diagram collaborator permission",
@@ -188,13 +187,9 @@ func (h *Diagram) DiagramSetTitle(
 		)
 		return &oas.DiagramSetTitleInternalServerError{}, nil
 	}
-	if !ok {
-		log.Warn("User is not diagram owner or has not access edit to diagram")
-		return &oas.DiagramSetTitleForbidden{}, nil
-	}
 
-	title := h.sanitizer.Sanitize(string(req.Title))
-	if title == "" {
+	title, valid := domain.SanitizeNonEmpty(h.sanitizer, string(req.Title))
+	if !valid {
 		log.Warn("Title is empty")
 		return &oas.DiagramSetTitleBadRequest{}, nil
 	}
@@ -212,7 +207,7 @@ func (h *Diagram) DiagramSetTitle(
 // Info diagram.
 //
 // GET /diagrams/{diagramId}.
-func (h *Diagram) DiagramInfo(ctx context.Context, params oas.DiagramInfoParams) (oas.DiagramInfoRes, error) { //nolint:unparam // It's ok
+func (h *Diagram) DiagramInfo(ctx context.Context, params oas.DiagramInfoParams) (oas.DiagramInfoRes, error) { //nolint:unparam,dupl // It's ok
 	claims, err := domain.ClaimsFromContext(ctx)
 	if err != nil {
 		zapctx.Grasp(ctx, h.log).Error("Get claims from context",
@@ -228,26 +223,22 @@ func (h *Diagram) DiagramInfo(ctx context.Context, params oas.DiagramInfoParams)
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-		domain.DiagramCollaboratorPermissionView,
-		domain.DiagramCollaboratorPermissionEdit,
-	})
+	err = h.permissionService.RequireView(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.DiagramInfoNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram access")
+			return &oas.DiagramInfoForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
 		return &oas.DiagramInfoInternalServerError{}, nil
-	}
-	if !ok {
-		log.Warn("User is not diagram access")
-		return &oas.DiagramInfoForbidden{}, nil
 	}
 
 	d, err := h.diagramService.InfoByUser(ctx, diagramID, claims.UserID)
@@ -290,24 +281,22 @@ func (h *Diagram) DiagramStat(ctx context.Context, params oas.DiagramStatParams)
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-	})
+	err = h.permissionService.RequireOwner(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.DiagramStatNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram access")
+			return &oas.DiagramStatForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
 		return &oas.DiagramStatInternalServerError{}, nil
-	}
-	if !ok {
-		log.Warn("User is not diagram access")
-		return &oas.DiagramStatForbidden{}, nil
 	}
 
 	stat := h.wsManager.GetDiagramStats(diagramID)
@@ -337,26 +326,22 @@ func (h *Diagram) DiagramOnlineUsers(ctx context.Context, params oas.DiagramOnli
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-		domain.DiagramCollaboratorPermissionView,
-		domain.DiagramCollaboratorPermissionEdit,
-	})
+	err = h.permissionService.RequireView(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.DiagramOnlineUsersNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram owner")
+			return &oas.DiagramOnlineUsersForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
 		return &oas.DiagramOnlineUsersInternalServerError{}, nil
-	}
-	if !ok {
-		log.Warn("User is not diagram owner")
-		return &oas.DiagramOnlineUsersForbidden{}, nil
 	}
 
 	return &oas.DiagramOnlineUsersResponse{
@@ -369,7 +354,7 @@ func (h *Diagram) DiagramOnlineUsers(ctx context.Context, params oas.DiagramOnli
 // Clone a diagram with all its contents.
 //
 // POST /diagrams/{diagramId}/clone.
-func (h *Diagram) DiagramClone(ctx context.Context, params oas.DiagramCloneParams) (oas.DiagramCloneRes, error) { //nolint:unparam // It's ok
+func (h *Diagram) DiagramClone(ctx context.Context, params oas.DiagramCloneParams) (oas.DiagramCloneRes, error) { //nolint:unparam,dupl // It's ok
 	claims, err := domain.ClaimsFromContext(ctx)
 	if err != nil {
 		zapctx.Grasp(ctx, h.log).Error("Get claims from context",
@@ -385,25 +370,22 @@ func (h *Diagram) DiagramClone(ctx context.Context, params oas.DiagramCloneParam
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-		domain.DiagramCollaboratorPermissionEdit,
-	})
+	err = h.permissionService.RequireEdit(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.DiagramCloneNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram owner or has not access edit to diagram")
+			return &oas.DiagramCloneForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
 		return &oas.DiagramCloneInternalServerError{}, nil
-	}
-	if !ok {
-		log.Warn("User is not diagram owner or has not access edit to diagram")
-		return &oas.DiagramCloneForbidden{}, nil
 	}
 
 	d, err := h.diagramService.Clone(ctx, diagramID, claims.UserID)
@@ -443,26 +425,31 @@ func (h *Diagram) DiagramImport(ctx context.Context, req *oas.DiagramImportReque
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	title := h.sanitizer.Sanitize(string(req.Title))
-	if title == "" {
+	title, valid := domain.SanitizeNonEmpty(h.sanitizer, string(req.Title))
+	if !valid {
 		log.Warn("Title is empty")
 		return &oas.DiagramImportBadRequest{}, nil
 	}
 
 	// Sanitize shapes text
 	for i := range req.Shapes {
-		req.Shapes[i].Txt = h.sanitizer.Sanitize(req.Shapes[i].Txt)
-		if req.Shapes[i].Txt == "" {
+		text, ok := domain.SanitizeNonEmpty(h.sanitizer, req.Shapes[i].Txt)
+		if !ok {
 			log.Warn("Shape text is empty")
 			return &oas.DiagramImportBadRequest{}, nil
 		}
+
+		req.Shapes[i].Txt = text
 	}
 
 	shapes, err := diagramShapesToDomain(req.Shapes)
 	if err != nil {
-		log.Warn("Convert shapes to domain",
-			zap.Error(err),
-		)
+		if errors.Is(err, domain.ErrInvalidShape) {
+			log.Warn("Invalid shape", zap.Error(err))
+		} else {
+			log.Warn("Convert shapes to domain", zap.Error(err))
+		}
+
 		return &oas.DiagramImportBadRequest{Message: oas.NewOptString(err.Error())}, nil
 	}
 

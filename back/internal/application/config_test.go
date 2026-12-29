@@ -89,6 +89,8 @@ var allEnvList = []string{ //nolint:gochecknoglobals // it's ok
 	"FEATURE_IP_MASKING_V6_OCTETS",
 	"FEATURE_ALLOWED_EMAIL_DOMAINS_ENABLED",
 	"FEATURE_ALLOWED_EMAIL_DOMAINS_LIST",
+	"FEATURE_MCP_ENABLED",
+	"FEATURE_MCP_MAX_BODY_BYTES",
 }
 
 func TestLoadConfiguration(t *testing.T) {
@@ -205,6 +207,9 @@ func TestLoadConfiguration(t *testing.T) {
 
 				t.Setenv("FEATURE_ALLOWED_EMAIL_DOMAINS_ENABLED", "true")
 				t.Setenv("FEATURE_ALLOWED_EMAIL_DOMAINS_LIST", " example.com , Corp.Example.com , ")
+
+				t.Setenv("FEATURE_MCP_ENABLED", "true")
+				t.Setenv("FEATURE_MCP_MAX_BODY_BYTES", "2048")
 			},
 			want: &Configuration{
 				Environment: "local",
@@ -342,6 +347,10 @@ func TestLoadConfiguration(t *testing.T) {
 						Enabled:         true,
 						AllowedSuffixes: []string{"example.com", "corp.example.com"},
 					},
+					MCP: MCP{
+						Enabled:      true,
+						MaxBodyBytes: 2048,
+					},
 				},
 			},
 			wantErr: nil,
@@ -445,6 +454,9 @@ func TestLoadConfiguration(t *testing.T) {
 					IPMasking: IPMasking{
 						V4Octets: 3,
 						V6Octets: 7,
+					},
+					MCP: MCP{
+						MaxBodyBytes: 1048576,
 					},
 				},
 			},
@@ -863,6 +875,70 @@ func TestDiagram_LoadConfiguration(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got.Diagram)
+		})
+	}
+}
+
+func TestMCP_LoadConfiguration(t *testing.T) {
+	tests := []struct {
+		name    string
+		setEnv  func(t *testing.T)
+		want    MCP
+		wantErr string
+	}{
+		{
+			name:   "Should load default MCP config",
+			setEnv: func(t *testing.T) { t.Helper() },
+			want: MCP{
+				Enabled:      false,
+				MaxBodyBytes: 1048576,
+			},
+		},
+		{
+			name: "Should load custom MCP config",
+			setEnv: func(t *testing.T) {
+				t.Helper()
+				t.Setenv("FEATURE_MCP_ENABLED", "true")
+				t.Setenv("FEATURE_MCP_MAX_BODY_BYTES", "2048")
+			},
+			want: MCP{
+				Enabled:      true,
+				MaxBodyBytes: 2048,
+			},
+		},
+		{
+			name: "Should fail on zero max body bytes",
+			setEnv: func(t *testing.T) {
+				t.Helper()
+				t.Setenv("FEATURE_MCP_MAX_BODY_BYTES", "0")
+			},
+			wantErr: "validate mcp: FEATURE_MCP_MAX_BODY_BYTES must be positive",
+		},
+		{
+			name: "Should fail on negative max body bytes",
+			setEnv: func(t *testing.T) {
+				t.Helper()
+				t.Setenv("FEATURE_MCP_MAX_BODY_BYTES", "-1")
+			},
+			wantErr: "validate mcp: FEATURE_MCP_MAX_BODY_BYTES must be positive",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resetConfigEnv(t)
+			setValidBaseEnv(t)
+			tt.setEnv(t)
+
+			got, err := LoadConfiguration()
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got.Feature.MCP)
 		})
 	}
 }

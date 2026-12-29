@@ -43,6 +43,84 @@ func TestDiagramShapeWire(t *testing.T) {
 	}
 }
 
+func TestDiagramShapeValidate(t *testing.T) {
+	const imageID = "01KM5CJP5ZHAGX8MJ0CN6988AF"
+
+	tests := []struct {
+		name    string
+		shape   DiagramShape
+		wantErr bool
+	}{
+		{
+			name:  "square without img",
+			shape: DiagramShape{Type: DiagramShapeTypeSquare},
+		},
+		{
+			name:  "ellipse without img",
+			shape: DiagramShape{Type: DiagramShapeTypeEllipse},
+		},
+		{
+			name:  "diamond without img",
+			shape: DiagramShape{Type: DiagramShapeTypeDiamond},
+		},
+		{
+			name:  "box without img",
+			shape: DiagramShape{Type: DiagramShapeTypeBox},
+		},
+		{
+			name:  "text without img",
+			shape: DiagramShape{Type: DiagramShapeTypeText},
+		},
+		{
+			name:    "square with img",
+			shape:   DiagramShape{Type: DiagramShapeTypeSquare, Img: imageID},
+			wantErr: true,
+		},
+		{
+			name:    "text with img",
+			shape:   DiagramShape{Type: DiagramShapeTypeText, Img: imageID},
+			wantErr: true,
+		},
+		{
+			name:  "image with valid img",
+			shape: DiagramShape{Type: DiagramShapeTypeImage, Img: imageID},
+		},
+		{
+			name:    "image without img",
+			shape:   DiagramShape{Type: DiagramShapeTypeImage},
+			wantErr: true,
+		},
+		{
+			name:    "image with invalid img",
+			shape:   DiagramShape{Type: DiagramShapeTypeImage, Img: "not-an-ulid"},
+			wantErr: true,
+		},
+		{
+			name:    "unknown type without img",
+			shape:   DiagramShape{Type: DiagramShapeType("TRIANGLE")},
+			wantErr: true,
+		},
+		{
+			name:    "empty type",
+			shape:   DiagramShape{},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.shape.Validate()
+			if tt.wantErr {
+				require.ErrorIs(t, err, ErrInvalidShape)
+
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
+}
+
 // Wire-формат совпадает со схемой DiagramShape из openapi: компактный tp,
 // img и pv отсутствуют, когда пусты.
 func TestDiagramShapeWireJSON(t *testing.T) {

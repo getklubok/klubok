@@ -68,24 +68,22 @@ func (h *Collaborator) CollaboratorUpsert(
 
 	// Сначала проверяем владельца: не-владелец не должен различать, существует
 	// ли пользователь с таким ником.
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-	})
+	err = h.permissionService.RequireOwner(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.CollaboratorUpsertNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram owner")
+			return &oas.CollaboratorUpsertForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
 		return &oas.CollaboratorUpsertInternalServerError{}, nil
-	}
-	if !ok {
-		log.Warn("User is not diagram owner")
-		return &oas.CollaboratorUpsertForbidden{}, nil
 	}
 
 	foundUser, err := h.userService.FindByName(ctx, req.UserNameOrEmail)
@@ -170,24 +168,22 @@ func (h *Collaborator) CollaboratorList(ctx context.Context, params oas.Collabor
 		zap.String("user_id", claims.UserID.String()),
 	)
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-	})
+	err = h.permissionService.RequireOwner(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.CollaboratorListNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram owner")
+			return &oas.CollaboratorListForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
 		return &oas.CollaboratorListInternalServerError{}, nil
-	}
-	if !ok {
-		log.Warn("User is not diagram owner")
-		return &oas.CollaboratorListForbidden{}, nil
 	}
 
 	cs, err := h.diagramService.CollaboratorList(ctx, diagramID)
@@ -231,24 +227,22 @@ func (h *Collaborator) CollaboratorDelete(
 		return &oas.CollaboratorDeleteForbidden{}, nil
 	}
 
-	ok, err := h.permissionService.HasDiagramPermission(ctx, diagramID, claims.UserID, []domain.DiagramCollaboratorPermission{
-		domain.DiagramCollaboratorPermissionOwner,
-	})
+	err = h.permissionService.RequireOwner(ctx, diagramID, claims.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrDiagramNotFound) {
 			log.Warn("Diagram not found")
 
 			return &oas.CollaboratorDeleteNotFound{}, nil
 		}
+		if errors.Is(err, domain.ErrDiagramForbidden) {
+			log.Warn("User is not diagram owner")
+			return &oas.CollaboratorDeleteForbidden{}, nil
+		}
 
 		log.Error("Check diagram collaborator permission",
 			zap.Error(err),
 		)
 		return &oas.CollaboratorDeleteInternalServerError{}, nil
-	}
-	if !ok {
-		log.Warn("User is not diagram owner")
-		return &oas.CollaboratorDeleteForbidden{}, nil
 	}
 
 	if err := h.diagramService.CollaboratorDelete(ctx, diagramID, collaboratorID); err != nil {

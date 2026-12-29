@@ -186,53 +186,6 @@ func TestDiagramShapeFromDomainDefaultSize(t *testing.T) {
 	}
 }
 
-func TestValidateShape(t *testing.T) {
-	const imageID = "01KM5CJP5ZHAGX8MJ0CN6988AF"
-
-	tests := []struct {
-		name    string
-		shape   domain.DiagramShape
-		wantErr bool
-	}{
-		{
-			name:  "image shape with valid img",
-			shape: domain.DiagramShape{Type: domain.DiagramShapeTypeImage, Img: imageID},
-		},
-		{
-			name:    "image shape without img",
-			shape:   domain.DiagramShape{Type: domain.DiagramShapeTypeImage},
-			wantErr: true,
-		},
-		{
-			name:    "image shape with invalid img",
-			shape:   domain.DiagramShape{Type: domain.DiagramShapeTypeImage, Img: "not-an-ulid"},
-			wantErr: true,
-		},
-		{
-			name:  "square shape without img",
-			shape: domain.DiagramShape{Type: domain.DiagramShapeTypeSquare},
-		},
-		{
-			name:    "square shape with img",
-			shape:   domain.DiagramShape{Type: domain.DiagramShapeTypeSquare, Img: imageID},
-			wantErr: true,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := validateShape(tt.shape)
-			if tt.wantErr {
-				require.ErrorIs(t, err, ErrInvalidShape)
-
-				return
-			}
-
-			require.NoError(t, err)
-		})
-	}
-}
-
 func TestDiagramShapeType(t *testing.T) {
 	tests := []struct {
 		name       string

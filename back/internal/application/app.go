@@ -35,6 +35,7 @@ import (
 	"klubok/internal/db"
 	"klubok/internal/db/sqlc"
 	"klubok/internal/domain"
+	mcpapi "klubok/internal/mcp"
 	"klubok/internal/provider/sso"
 	"klubok/internal/provider/storage"
 	"klubok/internal/provider/yandex"
@@ -454,9 +455,26 @@ func buildApp( //nolint:gocognit,gocyclo,cyclop,maintidx // Сборка все�
 		return nil, fmt.Errorf("create server: %w", err)
 	}
 
-	mux := newMux(srv, muxMiddlewares{
+	var mcpHandler http.Handler
+	if cfg.Feature.MCP.Enabled {
+		mcpTools := mcpapi.NewTools(mcpapi.Deps{
+			Diagrams:    diagramService,
+			Permissions: permissionService,
+			Sanitizer:   sanitizer,
+			Logger:      log,
+		})
+		mcpHandler = mcpapi.NewHandler(securityHandler.AuthenticateCookie, mcpapi.Config{
+			CookieName:      cfg.HTTP.Cookie.Name,
+			MaxBodyBytes:    cfg.Feature.MCP.MaxBodyBytes,
+			Logger:          log,
+			ConfigureServer: mcpTools.Register,
+		})
+	}
+
+	mux := newMux(srv, mcpHandler, muxMiddlewares{
 		api:   middlewareManager.SetupAPIMiddlewares,
 		embed: middlewareManager.SetupEmbedMiddlewares,
+		mcp:   middlewareManager.SetupMCPMiddlewares,
 		web:   middlewareManager.SetupWebMiddlewares,
 	}, imageStaticDir, imagePrivacyPath)
 

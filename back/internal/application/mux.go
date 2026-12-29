@@ -36,24 +36,33 @@ const (
 type muxMiddlewares struct {
 	api   func(http.Handler) http.Handler
 	embed func(http.Handler) http.Handler
+	mcp   func(http.Handler) http.Handler
 	web   func(http.Handler) http.Handler
 }
 
 // newMux собирает HTTP-роутер приложения: API под /api/, SPA из staticDir, файл
 // политики по /privacy.md. Статика и политика получают только web-набор —
 // лимиты и метрики не должны распространяться на файлы.
+// mcpHandler равен nil при FEATURE_MCP_ENABLED=false: маршрут /api/mcp отвечает 404.
 func newMux(
 	srv http.Handler,
+	mcpHandler http.Handler,
 	middlewares muxMiddlewares,
 	staticDir string,
 	privacyPath string,
 ) http.Handler {
 	mux := http.NewServeMux()
 
+	if mcpHandler != nil && middlewares.mcp != nil {
+		mux.Handle("/api/mcp", middlewares.mcp(mcpHandler))
+	} else {
+		mux.Handle("/api/mcp", http.NotFoundHandler())
+	}
+
 	mux.Handle("/api/embed/", http.StripPrefix("/api", middlewares.embed(srv)))
-	mux.Handle("/robots.txt", middlewares.web(robotsTxtHandler()))
 	mux.Handle("/api/", http.StripPrefix("/api", middlewares.api(srv)))
 	mux.Handle("/privacy.md", middlewares.web(privacyHandler(privacyPath)))
+	mux.Handle("/robots.txt", middlewares.web(robotsTxtHandler()))
 	mux.Handle("/", middlewares.web(staticHandler(staticDir)))
 
 	return mux

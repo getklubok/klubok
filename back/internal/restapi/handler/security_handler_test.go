@@ -132,6 +132,124 @@ func TestHandleSessionCookie(t *testing.T) {
 	}
 }
 
+func TestSecurity_AuthenticateCookie(t *testing.T) {
+	session := domain.Session{
+		ID:        "session01",
+		CookieID:  "cookie123",
+		UserID:    "user01",
+		CheckedAt: time.Now(),
+		IsCurrent: true,
+	}
+
+	newSecurity := func(t *testing.T, setup func(cache *mocks.SessionCacheMock, service *mocks.SessionServiceMock)) *Security {
+		t.Helper()
+
+		sessionService := mocks.NewSessionServiceMock(t)
+		sessionCache := mocks.NewSessionCacheMock(t)
+		setup(sessionCache, sessionService)
+
+		return &Security{
+			sessionService: sessionService,
+			sessionCache:   sessionCache,
+			log:            zap.NewNop(),
+		}
+	}
+
+	tests := []struct {
+		name      string
+		rawCookie string
+		srv       func(t *testing.T) *Security
+		want      domain.Claims
+		wantErr   error
+	}{
+		{
+			name:      "valid cookie from cache",
+			rawCookie: "cookie123",
+			srv: func(t *testing.T) *Security {
+				t.Helper()
+
+				return newSecurity(t, func(cache *mocks.SessionCacheMock, _ *mocks.SessionServiceMock) {
+					cache.EXPECT().Get(domain.CookieID("cookie123")).Return(session, true)
+				})
+			},
+			want: domain.Claims{
+				SessionID: session.ID,
+				UserID:    session.UserID,
+			},
+		},
+		{
+			name:      "valid cookie fetched from service and cached",
+			rawCookie: "new-cookie",
+			srv: func(t *testing.T) *Security {
+				t.Helper()
+
+				return newSecurity(t, func(cache *mocks.SessionCacheMock, service *mocks.SessionServiceMock) {
+					cache.EXPECT().Get(domain.CookieID("new-cookie")).Return(domain.Session{}, false)
+					service.EXPECT().FindByCID(mock.Anything, domain.CookieID("new-cookie")).Return(session, nil)
+					cache.EXPECT().Add(domain.CookieID("new-cookie"), session).Return(false)
+				})
+			},
+			want: domain.Claims{
+				SessionID: session.ID,
+				UserID:    session.UserID,
+			},
+		},
+		{
+			name:      "missing cookie",
+			rawCookie: "",
+			srv: func(t *testing.T) *Security {
+				t.Helper()
+
+				return newSecurity(t, func(*mocks.SessionCacheMock, *mocks.SessionServiceMock) {})
+			},
+			wantErr: domain.ErrSessionNotFound,
+		},
+		{
+			name:      "unknown cookie",
+			rawCookie: "unknown",
+			srv: func(t *testing.T) *Security {
+				t.Helper()
+
+				return newSecurity(t, func(cache *mocks.SessionCacheMock, service *mocks.SessionServiceMock) {
+					cache.EXPECT().Get(domain.CookieID("unknown")).Return(domain.Session{}, false)
+					service.EXPECT().FindByCID(mock.Anything, domain.CookieID("unknown")).
+						Return(domain.Session{}, domain.ErrSessionNotFound)
+				})
+			},
+			wantErr: domain.ErrSessionNotFound,
+		},
+		{
+			name:      "expired cookie",
+			rawCookie: "expired",
+			srv: func(t *testing.T) *Security {
+				t.Helper()
+
+				return newSecurity(t, func(cache *mocks.SessionCacheMock, service *mocks.SessionServiceMock) {
+					cache.EXPECT().Get(domain.CookieID("expired")).Return(domain.Session{}, false)
+					service.EXPECT().FindByCID(mock.Anything, domain.CookieID("expired")).
+						Return(domain.Session{}, domain.ErrSessionNotFound)
+				})
+			},
+			wantErr: domain.ErrSessionNotFound,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			claims, err := tt.srv(t).AuthenticateCookie(t.Context(), tt.rawCookie)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Zero(t, claims)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, claims)
+		})
+	}
+}
+
 func TestSecurity_HandleSessionCookieCachesSession(t *testing.T) {
 	session := domain.Session{
 		ID:        "session01",
